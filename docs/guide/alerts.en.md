@@ -18,8 +18,10 @@ Page: **Alerts** (`/alerts`), under **System** in the sidebar. Cards in page ord
 | Alert channels | Notification targets, which can be added, edited, tested, enabled or disabled, and deleted |
 | SMTP | The mail server of email channels, see [SMTP](#smtp) |
 | Subscriptions | The sites and alert kinds each channel receives |
-| Recent events | The latest 100 alert events (fired or resolved), including cluster and DNS alerts |
 | Alert rules | The thresholds that raise alerts |
+| Active alerts / Recent events | Shows the affected object, alert kind, and start time for each active alert by default. Switch to **Recent events** for the latest 100 firing or recovery events, including cluster and DNS alerts |
+
+An alert stays in **Active alerts** until it resolves, even after its firing event drops out of the latest 100 events.
 
 ## Configure alert channels
 

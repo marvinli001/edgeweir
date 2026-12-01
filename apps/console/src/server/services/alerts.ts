@@ -407,6 +407,42 @@ export async function unsubscribeAlerts(app: AppContext, id: string, ctx: AlertC
     return { ok: true as const };
   });
 }
+export async function listActiveAlerts(app: AppContext) {
+  const { alertState: state, alertEvent: event, site } = schema;
+  // For alerts without a site the firing event holds the display name, until retention removes it.
+  const firingName = app.db
+    .select({ name: sql<string>`${event.payload}->>'siteName'` })
+    .from(event)
+    .where(
+      and(
+        isNull(event.siteId),
+        eq(event.kind, state.kind),
+        eq(event.resourceId, state.resourceId),
+        eq(event.status, "firing"),
+        eq(event.occurredAt, state.updatedAt),
+      ),
+    )
+    .orderBy(desc(event.ordinal))
+    .limit(1);
+  const rows = await app.db
+    .select({
+      key: state.key,
+      kind: state.kind,
+      resourceId: state.resourceId,
+      objectName: sql<string>`coalesce(${site.name}, nullif((${firingName}), ''), ${state.resourceId})`,
+      startedAt: state.updatedAt,
+    })
+    .from(state)
+    .leftJoin(site, eq(site.id, state.siteId))
+    .where(eq(state.active, true))
+    .orderBy(desc(state.updatedAt), state.key);
+  return rows.map((row) => ({
+    ...row,
+    kind: alertEventKind.parse(row.kind),
+    startedAt: row.startedAt.toISOString(),
+  }));
+}
+
 export async function listAlertEvents(app: AppContext, siteId?: string) {
   if (siteId) await findSite(app.db, siteId);
   const rows = await app.db

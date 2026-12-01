@@ -195,6 +195,7 @@ interface EventSeed {
   site?: string;
   /** Node, cluster or "rule · node" of an alert without a site. */
   name?: string;
+  resourceId?: string;
   firing: number;
   resolved?: number;
 }
@@ -203,13 +204,38 @@ const eventSeeds: EventSeed[] = [
   // The second origin of shop.example.com fails on a Singapore node (world.ts originHealthOf).
   { kind: "origin_unavailable", site: "shop.example.com", firing: 3 * MINUTE },
   // sin-edge-02 runs hot (87 % CPU) and still applies its revision.
-  { kind: "scheduling_action", name: "CPU over 85% · sin-edge-02", firing: 18 * MINUTE },
+  {
+    kind: "scheduling_action",
+    name: "CPU over 85% · sin-edge-02",
+    resourceId: `${id(32, 1)}:${nodeNamed("sin-edge-02").id}`,
+    firing: 18 * MINUTE,
+  },
   // fra-edge-03 stopped reporting 47 minutes ago.
-  { kind: "node_offline", name: "fra-edge-03", firing: 45 * MINUTE },
-  { kind: "scheduling_action", name: "Probe loss · fra-edge-03", firing: 46 * MINUTE },
-  { kind: "certificate_expiring", site: "blog.example.org", firing: 5.2 * HOUR },
+  {
+    kind: "node_offline",
+    name: "fra-edge-03",
+    resourceId: nodeNamed("fra-edge-03").id,
+    firing: 45 * MINUTE,
+  },
+  {
+    kind: "scheduling_action",
+    name: "Probe loss · fra-edge-03",
+    resourceId: `${id(32, 6)}:${nodeNamed("fra-edge-03").id}`,
+    firing: 46 * MINUTE,
+  },
+  {
+    kind: "certificate_expiring",
+    site: "blog.example.org",
+    resourceId: id(20, 8),
+    firing: 5.2 * HOUR,
+  },
   // sin-edge-02 runs without time sync (its clock is 94 s ahead).
-  { kind: "node_clock_skew", name: "sin-edge-02", firing: 7 * HOUR },
+  {
+    kind: "node_clock_skew",
+    name: "sin-edge-02",
+    resourceId: nodeNamed("sin-edge-02").id,
+    firing: 7 * HOUR,
+  },
   {
     kind: "dns_reconcile_failed",
     name: "apac-edge",
@@ -280,6 +306,21 @@ const events: AlertEvent[] = (() => {
   }
   return out.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
 })();
+
+const activeAlerts = eventSeeds
+  .filter((seed) => seed.resolved === undefined)
+  .map((seed) => {
+    const siteId = seed.site ? siteNamed(seed.site).id : null;
+    const objectName = seed.site ?? seed.name ?? "";
+    const resourceId = seed.resourceId ?? siteId ?? objectName;
+    return {
+      key: `${seed.kind}/${siteId ?? "platform"}/${resourceId}`,
+      kind: seed.kind,
+      objectName,
+      resourceId,
+      startedAt: ago(seed.firing),
+    };
+  });
 
 /** A site's alerts and the offline alerts of the nodes that serve it. */
 function eventsOf(siteId: string | undefined): AlertEvent[] {
@@ -1187,6 +1228,7 @@ export const systemFixtures: Fixtures = {
   alerts: {
     channels: () => channels,
     subscriptions: () => subscriptions,
+    active: () => activeAlerts,
     events: (input) => eventsOf(input.siteId),
     policy: () => ({
       nodeOfflineSeconds: 120,
