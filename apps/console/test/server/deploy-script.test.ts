@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 import { afterAll, describe, expect, it } from "vitest";
 import { MasterKey } from "../../src/server/lib/envelope";
 
@@ -379,6 +380,39 @@ describe("deploy.sh", () => {
   });
 
   describe("backups (P1-54)", () => {
+    const bin = directory({
+      date: '#!/bin/sh\nprintf "%s\\n" "$STAMP"\n',
+      docker: `#!/bin/sh
+case " $* " in
+  *" pg_dump "*)
+    printf '%s' "$DUMP"
+    if [ "$DUMP" = partial ]; then
+      ls -1 "$EDGEWEIR_DIR/backups" > "$EDGEWEIR_DIR/visible-during-dump"
+      exit 1
+    fi
+    if [ "$DUMP" = missing-compose ]; then rm "$EDGEWEIR_DIR/compose.yml"; fi ;;
+esac
+`,
+    });
+    execFileSync("chmod", ["+x", resolve(bin, "docker"), resolve(bin, "date")]);
+    const deployment = (files: Record<string, string> = {}) =>
+      directory({
+        ".env": "POSTGRES_PASSWORD=x\n",
+        "compose.yml": read("compose.baota.yml"),
+        ...files,
+      });
+    const backup = (dir: string, stamp: string, dump: string, keep = 2) =>
+      promisify(execFile)("/bin/bash", [script, "backup"], {
+        env: {
+          PATH: `${bin}:${process.env.PATH ?? ""}`,
+          EDGEWEIR_YES: "1",
+          EDGEWEIR_DIR: dir,
+          EDGEWEIR_BACKUP_KEEP: String(keep),
+          STAMP: stamp,
+          DUMP: dump,
+        },
+      });
+
     it("leave the master keys and the session secret out of the .env copy", () => {
       const dir = directory({
         ".env": [
@@ -410,7 +444,11 @@ describe("deploy.sh", () => {
         "20261001-080000-before-20261001-b2c3d4e",
       ];
       const dir = directory({
-        ...Object.fromEntries(names.map((n) => [`backups/${n}/edgeweir.dump`, "x"])),
+        ...Object.fromEntries(
+          names.flatMap((n) =>
+            ["edgeweir.dump", "env", "docker-compose.yaml"].map((f) => [`backups/${n}/${f}`, "x"]),
+          ),
+        ),
         "backups/manual/edgeweir.dump": "x",
       });
       sourced("DIR=$D; prune_backups 2", { D: dir });
@@ -420,6 +458,54 @@ describe("deploy.sh", () => {
       expect(sourced("backup_keep")).toBe("5");
       expect(sourced("backup_keep", { EDGEWEIR_BACKUP_KEEP: "08" })).toBe("8");
       expect(run("backup_keep", { EDGEWEIR_BACKUP_KEEP: "all" }).status).toBe(1);
+    });
+
+    it("keeps two valid backups across a failed dump and a legacy partial dump", async () => {
+      const first = "20261001-080000";
+      const legacy = "20261001-083000-before-restore";
+      const last = "20261001-100000";
+      const dir = deployment({ [`backups/${legacy}/edgeweir.dump`]: "truncated" });
+      const root = resolve(dir, "backups");
+      await backup(dir, first, "first");
+      const beforeFailure = readdirSync(root).sort();
+      await expect(backup(dir, "20261001-090000", "partial")).rejects.toThrow(/pg_dump/);
+      const visible = readFileSync(resolve(dir, "visible-during-dump"), "utf8").trim().split("\n");
+      expect(visible.filter((name) => /^\d/.test(name)).sort()).toEqual([first, legacy]);
+      expect(readdirSync(root).sort()).toEqual(beforeFailure);
+      await backup(dir, last, "last");
+      const published = readdirSync(root).filter((name) => /^\d/.test(name));
+      expect(published.sort()).toEqual([first, legacy, last]);
+      expect(readFileSync(resolve(root, first, "edgeweir.dump"), "utf8")).toBe("first");
+      expect(readFileSync(resolve(root, last, "edgeweir.dump"), "utf8")).toBe("last");
+
+      // A successful dump alone is insufficient if the configuration copy fails.
+      await expect(backup(dir, "20261001-110000", "missing-compose", 1)).rejects.toThrow();
+      expect(readdirSync(root).sort()).toEqual([first, legacy, last]);
+    });
+
+    it("publishes concurrent backups with the same timestamp to separate directories", async () => {
+      const dir = deployment();
+      const root = resolve(dir, "backups");
+      const stamp = "20261001-080000";
+      await Promise.all([backup(dir, stamp, "one"), backup(dir, stamp, "two")]);
+      const names = readdirSync(root).filter((name) => name.startsWith(stamp));
+      expect(names).toContain(stamp);
+      const dumps = names.map((name) => {
+        const path = resolve(root, name);
+        expect(statSync(path).mode & 0o777).toBe(0o700);
+        for (const file of ["edgeweir.dump", "env", "compose.yml"]) {
+          expect(statSync(resolve(path, file)).mode & 0o777).toBe(0o600);
+        }
+        return readFileSync(resolve(path, "edgeweir.dump"), "utf8");
+      });
+      expect(dumps.sort()).toEqual(["one", "two"]);
+
+      // The first path becomes available again when retention drops to one.
+      await backup(dir, stamp, "three", 1);
+      await backup(dir, stamp, "four", 1);
+      const kept = readdirSync(root).filter((name) => name.startsWith(stamp));
+      expect(kept).toHaveLength(1);
+      expect(readFileSync(resolve(root, kept[0] ?? "", "edgeweir.dump"), "utf8")).toBe("four");
     });
   });
 

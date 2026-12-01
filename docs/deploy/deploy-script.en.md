@@ -280,11 +280,11 @@ Values are unquoted. Changing a key keeps the other lines and mode 600. Other va
 
 | Item | Rule |
 | --- | --- |
-| Directory name | `YYYYMMDD-HHMMSS`; backups made by `update` get the suffix `-before-<target version>` |
+| Directory name | `YYYYMMDD-HHMMSS`. Further backups in the same second append a sequence number such as `.000000001` to the timestamp. Pre-upgrade backups also carry the suffix `-before-<target version>`. |
 | Modes | Directory 700, files 600 |
-| Precondition | In bundled mode the `postgres` container is running |
-| Failure | Aborts when `pg_dump` fails |
-| Retention | After a successful backup only the newest `EDGEWEIR_BACKUP_KEEP` are kept (default 5, `0` keeps all), older ones removed by directory name; other directories in `backups/` are left alone |
+| Prerequisites | The host provides `flock` and an `mv` that supports `-nT`. Backups run one at a time per deployment. Bundled mode also requires the `postgres` container to be running. |
+| Publication | The script writes the dump and configuration files to a private temporary directory under `backups/`, then atomically renames it after all writes succeed. A failed write leaves existing backups in place. |
+| Retention | After publication the script keeps the newest `EDGEWEIR_BACKUP_KEEP` complete backups by directory name (default 5, `0` keeps all). Rotation skips legacy directories missing the dump, `env`, or the main Compose file, and directories with unrelated names. |
 | Master key | Not in the backup: it is only in `.env` (or the file named by `EDGEWEIR_MASTER_KEY_FILE`); keep it offline separately, restoring the database needs it |
 | Scope | No ClickHouse data |
 

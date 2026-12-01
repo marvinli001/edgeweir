@@ -63,7 +63,7 @@ Expected: both counts are greater than 0.
 
 | Deployment | Backup method |
 | --- | --- |
-| `deploy.sh` | `./deploy.sh backup` (runs automatically before `update`): writes the same `edgeweir.dump`, a copy of `.env` (master key, `EDGEWEIR_MASTER_KEY_PREVIOUS`, and `BETTER_AUTH_SECRET` commented out), and the compose files; keeps the latest `EDGEWEIR_BACKUP_KEEP` backups (default 5); see the [deploy.sh reference](deploy-script.en.md#backups) |
+| `deploy.sh` | `./deploy.sh backup` (also run before `update`) writes `edgeweir.dump`, `env` (with the master key, `EDGEWEIR_MASTER_KEY_PREVIOUS`, and `BETTER_AUTH_SECRET` redacted), and the Compose files to a private temporary directory. Once all writes succeed, it publishes the timestamped directory under `backups/` and keeps the latest `EDGEWEIR_BACKUP_KEEP` complete backups (default 5). See the [deploy.sh reference](deploy-script.en.md#backups). |
 | Render | Database page **Recovery → Create export**; see [Render](render.en.md#upgrade) |
 | Zeabur | `pg_dump` in the `postgresql` service, or that service's **Backup** page; see [Zeabur](zeabur.en.md#upgrade) |
 | Other platforms | The platform database's snapshot or export, or `pg_dump` on a host that can reach the database |
