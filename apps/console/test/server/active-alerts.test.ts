@@ -2,7 +2,10 @@ import { schema } from "@edgeweir/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../src/server/app";
-import { raisePlatformAlert, resolvePlatformAlert } from "../../src/server/services/platform-alerts";
+import {
+  raisePlatformAlert,
+  resolvePlatformAlert,
+} from "../../src/server/services/platform-alerts";
 import { raiseCcAlert } from "../../src/server/services/security";
 import { type ApiClient, createTestContext, rpcClient, setupPlatform, signIn } from "./helpers";
 

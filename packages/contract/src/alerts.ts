@@ -231,19 +231,17 @@ export const alertsContract = {
     .route({ method: "DELETE", path: "/alerts/subscriptions/{id}", tags: ["alerts"] })
     .input(z.object({ id: uuid }))
     .output(z.object({ ok: z.literal(true) })),
-  active: oc
-    .route({ method: "GET", path: "/alerts/active", tags: ["alerts"] })
-    .output(
-      z.array(
-        z.object({
-          key: z.string(),
-          kind: alertEventKind,
-          objectName: z.string(),
-          resourceId: z.string(),
-          startedAt: isoDateTime,
-        }),
-      ),
+  active: oc.route({ method: "GET", path: "/alerts/active", tags: ["alerts"] }).output(
+    z.array(
+      z.object({
+        key: z.string(),
+        kind: alertEventKind,
+        objectName: z.string(),
+        resourceId: z.string(),
+        startedAt: isoDateTime,
+      }),
     ),
+  ),
   events: oc
     .route({ method: "GET", path: "/alerts/events", tags: ["alerts"] })
     .input(z.object({ siteId: uuid.optional() }))
