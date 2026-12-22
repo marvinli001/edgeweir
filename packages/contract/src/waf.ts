@@ -168,8 +168,7 @@ const wafTopRules = z.object({
 
 /**
  * Whether a feature can be turned on for a site now: `nodes` when an active
- * node of the site's cluster lacks it (it may still be required through the
- * API, which holds the cluster until its nodes are upgraded).
+ * node of the site's cluster lacks it.
  */
 const featureAvailability = z.object({
   available: z.boolean(),
@@ -235,6 +234,10 @@ export const siteFeatures = z.object({
   accessAuth: featureAvailability,
   /** Access control (access-control-v1). */
   accessControl: featureAvailability,
+  /** Absent on older consoles. */
+  geoCountry: featureAvailability.optional(),
+  geoSubdivision: featureAvailability.optional(),
+  geoAsn: featureAvailability.optional(),
   /** Encoded path exemptions (encoded-path-exemptions-v1). */
   encodedPaths: featureAvailability,
   /**

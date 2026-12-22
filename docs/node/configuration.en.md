@@ -47,6 +47,7 @@ EDGEWEIR_STREAM_SHUTDOWN_TIMEOUT=30m
 | `--nginx-user` | empty | User of the nginx workers when the agent runs as root; not needed with the systemd unit or the image, which do not run as root |
 | `--lua-dir` | `/usr/share/edgeweir-node/lua` | Directory containing `edgeweir/*.lua` |
 | `--worker-processes` | `auto` | nginx `worker_processes` |
+| `--reload-timeout` | `15s` | Time for workers to confirm the new configuration (60s below 1 GiB) |
 | `--default-port` | `80` | HTTP port served before any configuration, 1–65535 |
 | `--control-socket` | `/run/edgeweir-node/control.sock` | Data plane control API |
 | `--diag-socket` | `/run/edgeweir-node/diag.sock` | Diagnostics socket (0600); empty turns it off, and the agent and configuration checks of `diagnose` then fail |
@@ -107,16 +108,16 @@ The node reports `modsecurity-v1` when the module and the CRS exist and a load t
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--geoip-ipinfo` | `auto` | IPinfo Lite MMDB (countries, ASNs): `auto` (the image's bundled `/usr/share/edgeweir-node/geoip/ipinfo_lite.mmdb`, unused when absent), `off`, a path |
+| `--geoip-ipinfo` | `auto` | IPinfo Lite MMDB (countries, ASNs): `auto` (the bundled `/usr/share/edgeweir-node/geoip/ipinfo_lite.mmdb`, unused when absent), `off`, a path |
 | `--geoip-city` | empty | City MMDB (subdivisions; also countries IPinfo does not have) |
 | `--geoip-asn` | empty | ASN MMDB (ASNs IPinfo does not have) |
 
 | Item | Detail |
 | --- | --- |
-| Bundled data | Only the container image bundles IPinfo Lite; the deb, rpm and tar.gz carry no GeoIP data, so point `--geoip-ipinfo` or `--geoip-city` / `--geoip-asn` at files when needed |
+| Bundled data | Release images, deb, rpm and tar.gz include IPinfo Lite and a CC BY-SA 4.0 `NOTICE`. |
 | Lookups | Done on the node; no download at run time, visitor addresses are not sent to third parties |
 | Updates | Replace the file or pull a new image, then restart the node service |
-| Capabilities | `geoip-city-v1` with country data, `geoip-asn-v1` with ASN data, `geoip-subdivision-v1` with a City MMDB; a configuration whose rules read GeoIP fields the node has no data for is refused, see [Node capabilities](../guide/node-upgrades.en.md#node-capabilities) |
+| Capabilities | `geoip-country-v1` and `geoip-city-v1` with country data, `geoip-asn-v1` with ASN data, `geoip-subdivision-v1` with a City MMDB; a configuration whose rules read GeoIP fields the node has no data for is refused, see [Node capabilities](../guide/node-upgrades.en.md#node-capabilities) |
 | File access | Files must be readable by the `edgeweir` user; the systemd unit's file system is read-only except the state, cache and runtime directories, so keep the files under existing directories such as `/usr/share` or `/var/lib` |
 
 ### Image conversion
@@ -147,11 +148,11 @@ The node reports `modsecurity-v1` when the module and the CRS exist and a load t
 
 ### How long old workers stay
 
-After a reload, old workers serve existing connections (layer-4 sessions, HTTP keep-alive, WebSocket) until they end by default; frequent structural changes leave several generations of old workers.
+When effective memory (the smaller of physical RAM and cgroup v2 memory limits, excluding swap) is below 1 GiB, the node defaults to one nginx worker, one image worker (96 MiB) and one Markdown worker (64 MiB). The minimum interval between structural reloads increases from 2s to 30s. Flags override environment variables, which override these defaults. Old workers close remaining connections after 2 minutes by default, or 30 seconds below 1 GiB.
 
 | `--stream-shutdown-timeout` | Behavior |
 | --- | --- |
-| `0` (default) | No limit; old workers exit after their last connection ends |
+| `0` | No limit; old workers exit after their last connection ends |
 | A duration such as `30m` or `2h` | After that time the old workers close every connection they still serve (nginx `worker_shutdown_timeout`); layer-4, HTTP and WebSocket connections alike |
 
 ```bash title="/etc/default/edgeweir-node"

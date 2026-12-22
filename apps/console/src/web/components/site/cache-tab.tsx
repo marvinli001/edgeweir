@@ -49,7 +49,7 @@ import { CachePurgeCard } from "@/components/site/cache-purge-card";
 import { CompressionCard } from "@/components/site/compression-card";
 import { CharsetCard, PurgeMethodCard, XCacheCard } from "@/components/site/content-cards";
 import { DevelopmentModeCard } from "@/components/site/development-mode-card";
-import { ExpressionEditor, expressionFailure } from "@/components/site/expression-editor";
+import { ExpressionEditor, expressionFailure, GeoLocks } from "@/components/site/expression-editor";
 import { NumberField, SwitchField } from "@/components/site/fields";
 import { ImageConvertCard, ImageSavingsCard } from "@/components/site/image-convert-card";
 import { MarkdownCard, MarkdownStatsCard } from "@/components/site/markdown-card";
@@ -57,6 +57,7 @@ import { nextDraftKey, SaveBar, serializeDrafts, useSaveSite } from "@/component
 import { TieredCacheCard, TierSelectionCard } from "@/components/site/tiered-cache-card";
 import { SortableList, useSortableRow } from "@/components/sortable-list";
 import { localizeError } from "@/lib/errors";
+import { geoNotice, siteGeoLocks } from "@/lib/geoip";
 import { m } from "@/lib/i18n";
 import { splitList } from "@/lib/lists";
 import { orpc } from "@/lib/orpc";
@@ -363,6 +364,7 @@ const restrictToVerticalAxis: Modifier = ({ transform }) => ({ ...transform, x: 
 function CacheRulesCard({ site }: { site: Site }) {
   const features = useQuery(orpc.sites.features.queryOptions({ input: { id: site.id } }));
   const availability = features.data?.rulesV2;
+  const geo = siteGeoLocks(features.data);
   // Expressions beyond the builder and browser TTLs wait until the nodes run rules-v2.
   const locked = availability?.available === false;
   const contentLocked = features.data?.siteContent.available === false;
@@ -424,30 +426,38 @@ function CacheRulesCard({ site }: { site: Site }) {
         </PanelHeader>
         <PanelContent className="flex flex-col gap-3">
           <RulesV2Note availability={availability} />
+          {geo.size && rows.some((r) => r.mode === "advanced") ? (
+            <SafetyNote>{geoNotice(geo)}</SafetyNote>
+          ) : null}
           {rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">{m.sites_no_cache_rules()}</p>
           ) : null}
-          <SortableList position={position} onMove={onMove} modifiers={[restrictToVerticalAxis]}>
-            <SortableContext items={rows.map((r) => r.key)} strategy={verticalListSortingStrategy}>
-              {/* Flat rows split by hairlines, edge to edge in the card. */}
-              <ol
-                className="-mx-(--panel-pad) flex flex-col border-b"
-                data-testid="cache-rule-list"
+          <GeoLocks.Provider value={geo}>
+            <SortableList position={position} onMove={onMove} modifiers={[restrictToVerticalAxis]}>
+              <SortableContext
+                items={rows.map((r) => r.key)}
+                strategy={verticalListSortingStrategy}
               >
-                {rows.map((row, index) => (
-                  <SortableRule
-                    key={row.key}
-                    row={row}
-                    index={index}
-                    locked={locked}
-                    contentLocked={contentLocked}
-                    onChange={(change) => patch(row.key, change)}
-                    onRemove={() => setRows(rows.filter((r) => r.key !== row.key))}
-                  />
-                ))}
-              </ol>
-            </SortableContext>
-          </SortableList>
+                {/* Flat rows split by hairlines, edge to edge in the card. */}
+                <ol
+                  className="-mx-(--panel-pad) flex flex-col border-b"
+                  data-testid="cache-rule-list"
+                >
+                  {rows.map((row, index) => (
+                    <SortableRule
+                      key={row.key}
+                      row={row}
+                      index={index}
+                      locked={locked}
+                      contentLocked={contentLocked}
+                      onChange={(change) => patch(row.key, change)}
+                      onRemove={() => setRows(rows.filter((r) => r.key !== row.key))}
+                    />
+                  ))}
+                </ol>
+              </SortableContext>
+            </SortableList>
+          </GeoLocks.Provider>
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"

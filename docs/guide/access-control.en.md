@@ -226,6 +226,7 @@ While on, at least one country, subdivision or ASN is required.
 | No record | An address the GeoIP data does not know (no country, ASN 0) matches nothing: "Allow listed only" answers 403 |
 | Denied | 403 with the site's 403 error page, `X-Edgeweir-Error: geo-denied` |
 | GeoIP unavailable | 503 (`X-Edgeweir-Error: policy-unavailable`), as for rules; only requests in scope look GeoIP up |
+| Saving | Enabling geo access requires data for the selected fields on every active cluster node. Missing data returns `NODE_CAPABILITY_REQUIRED`. You can still clear unsupported conditions or turn geo access off |
 | Data | The node's local GeoIP data, see [GeoIP databases](rules.en.md#configure-geoip-databases); subdivisions need a City MMDB |
 
 ## CORS

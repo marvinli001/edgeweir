@@ -22,7 +22,8 @@ With Tiered Cache a node (lower tier) that misses its cache first fetches from a
 | Regional | The upper tier of Smart; in every other region the fastest node is a regional tier, through which the region's nodes reach the upper tier (two hops at most). |
 | Custom | The selected nodes and the nodes of the selected node groups are upper tiers of every other node, at most 3 each: those of the node's region first, then by round trip time. |
 
-- A chosen upper tier stays while its round trip time is at most 120% of the fastest node's plus 5 ms, so measurement noise does not move it.
+- Smart, Regional and Generic keep an eligible upper tier for at least 10 minutes. Selection runs immediately if the upper goes offline, loses eligibility or no longer meets the measurement requirements. Changing the topology or measurement target also resets the choice.
+- Each new successful sample has a 25% weight in the smoothed RTT. A single sample can raise the estimate by at most 20% of its previous value plus 4 ms. After the hold, a switch requires the current RTT to exceed 135% of the fastest candidate’s RTT plus 10 ms.
 - The console chooses again every minute and publishes a revision when upper tiers change (reason "Upper tiers of N sites changed").
 
 ## Turning it on
@@ -40,7 +41,7 @@ With Tiered Cache a node (lower tier) that misses its cache first fetches from a
 | `tier-upper-v1` | The node can be an upper tier: its node certificate serves TLS. Nodes with an older certificate renew it once within a day. |
 | Scheduling address | An upper tier accepts lower tiers on its first primary scheduling address (IPv4 first); nodes without one are not upper tiers. |
 | Port | Lower tiers must reach the upper tiers on the "Upper tier port" (TCP). It cannot be a listener port. |
-| Online | Only nodes with a heartbeat in the last 10 minutes take part; measurements older than 10 minutes do not count. |
+| Online | Upper tiers need a heartbeat in the last 10 minutes. Automatic selection retains existing routes for temporarily offline lower tiers. Measurements expire after 10 minutes. |
 
 ## Behaviour
 

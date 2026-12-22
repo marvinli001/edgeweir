@@ -511,7 +511,7 @@ API: `GET` and `POST /api/v1/ip-lists`, `PUT` and `DELETE /api/v1/ip-lists/{id}`
 | Direct peer | Configurations that read `ip.peer` need `client-ip-v1` |
 | WAF actions and request bodies | Ban, Custom response, Close connection, Skip, Write access log, Ban when exceeded and the **OWASP CRS** override need `waf-v2`; request body fields, `form_value` and `json_value` need `rules-body-v1`; `http.request.bot.*` needs `challenge-v2`. Configurations without them do not change |
 | Existing configurations | Configurations that use none of the extensions stay as they were and do not need `rules-v2`; cache rules in the builder's shape are still sent as the former structured conditions; configurations that use none of the `rules-v3` items stay byte for byte the same as well |
-| Console and AccessKeys | A save is published even when an active node of the cluster lacks a required capability; such nodes keep their last-known-good configuration and **Clusters & nodes** shows **Upgrade required**, see [Node upgrades](node-upgrades.en.md) |
+| Console and AccessKeys | Enabled rules require GeoIP data on every active node in the target cluster. Global rules check all clusters. Missing data blocks saves, copies and restores with `NODE_CAPABILITY_REQUIRED`. Rules can still be disabled or removed. Other missing capabilities allow publication; such nodes keep their last-known-good configuration and **Clusters & nodes** shows **Upgrade required**, see [Node upgrades](node-upgrades.en.md) |
 | Service accounts and background jobs | When a configuration they publish introduces a new capability, every active node of the cluster is checked, including temporarily offline ones; if any lacks it, the publish is refused (`NODE_CAPABILITY_REQUIRED`, "Nodes do not support … yet: `<nodes>`") and the configuration and revision stay unchanged |
 | UI | While an active node of the cluster lacks `rules-v2`, the **Rules**, **Cache**, and **Bulk redirects** views show "Some nodes in the cluster do not support rule extensions"; the extensions cannot be picked there (the **Origin override** and **Compression algorithms** actions, **Add rule** of the compression phase, the overrides of the configuration phase only, and so on), and settings already in place can still be changed or cleared; **Bulk redirects** is read-only. Otherwise, while one lacks `rules-v3`, `waf-v2`, `rules-body-v1`, or `challenge-v2`, the **Rules** view shows "Some nodes in the cluster do not support it": without `rules-v3` the menus leave out the `rules-v3` fields and conditions, and **Expression** values, **Append**, and 303 cannot be newly picked; without `waf-v2` Ban, Custom response, Close connection, and Skip cannot be newly picked, and **Write access log**, **Ban when exceeded (seconds)**, and the **OWASP CRS** override cannot be newly set; without `rules-body-v1` or `challenge-v2` the menus leave out the request body or crawler fields and conditions. Settings already in place can still be changed or cleared. The **Error pages** view leaves out `{{time}}` and `{{path}}` and shows the same note when a template uses them. The global rules page makes none of these checks |
 | Unknown capabilities | Nodes reject configurations with unknown capabilities or enum values and keep last-known-good |
@@ -522,7 +522,7 @@ GeoIP fields read MMDB files on the node. Nodes download no updates and send no 
 
 | Database | Fields | Source | License and updates | Attribution |
 | --- | --- | --- | --- | --- |
-| [IPinfo Lite](https://ipinfo.io/lite) | Country, ASN | Bundled in node release images; package and archive nodes download it from IPinfo (free account) | CC BY-SA 4.0; IPinfo updates daily, images carry a snapshot from their build day | IP address data is powered by [IPinfo](https://ipinfo.io) |
+| [IPinfo Lite](https://ipinfo.io/lite) | Country, ASN | Bundled in release images and in packages and archives that include the database | CC BY-SA 4.0; IPinfo updates daily, images carry a snapshot from their build day | IP address data is powered by [IPinfo](https://ipinfo.io) |
 | City MMDB, e.g. [DB-IP Lite](https://db-ip.com/db/lite.php) City | Country, first-level subdivision | Downloaded by the operator | DB-IP Lite: CC BY 4.0, monthly updates | [IP Geolocation by DB-IP](https://db-ip.com) |
 | ASN MMDB, e.g. DB-IP Lite ASN | ASN | Downloaded by the operator | Same as above | Same as above |
 
@@ -534,7 +534,7 @@ GeoIP fields read MMDB files on the node. Nodes download no updates and send no 
 | Console | The **GeoIP databases** card under **Access control → Protection settings** (`/protection`): a row per node with **Country**, **Subdivision**, and **ASN** showing **Ready** or **Unavailable** (the node's `geoip-city-v1`, `geoip-subdivision-v1`, and `geoip-asn-v1`), refreshed every 30 seconds; **Configure databases** beside the title links to this page, and the IPinfo attribution link is at the bottom |
 
 1. Container nodes running a release image need no configuration for country and ASN; for newer data, pull a newer image, or mount a separately downloaded copy and set `EDGEWEIR_GEOIP_IPINFO`.
-2. Package or archive nodes: download `ipinfo_lite.mmdb` from IPinfo. To match on subdivisions, also download a City MMDB. Check source, license, and integrity, and record the download date.
+2. After `install.sh` installs a `.deb`, `.rpm` or `.tar.gz` containing IPinfo Lite, the node loads it automatically. Download `ipinfo_lite.mmdb` from IPinfo only if it was omitted or needs updating. To match on subdivisions, also download a City MMDB. Check source, license, and integrity, and record the download date.
 3. Put the files in a read-only directory the node can read, and set the node environment variables:
 
    ```bash title="/etc/default/edgeweir-node"
@@ -553,7 +553,7 @@ GeoIP fields read MMDB files on the node. Nodes download no updates and send no 
 
 | Variable | Flag | Default | Description |
 | --- | --- | --- | --- |
-| `EDGEWEIR_GEOIP_IPINFO` | `--geoip-ipinfo` | `auto` | IPinfo Lite MMDB path; `auto` uses the database bundled in the image when present, `off` disables it |
+| `EDGEWEIR_GEOIP_IPINFO` | `--geoip-ipinfo` | `auto` | IPinfo Lite MMDB path; `auto` uses the bundled database when present, `off` disables it |
 | `EDGEWEIR_GEOIP_CITY` | `--geoip-city` | Empty | City MMDB path |
 | `EDGEWEIR_GEOIP_ASN` | `--geoip-asn` | Empty | ASN MMDB path |
 

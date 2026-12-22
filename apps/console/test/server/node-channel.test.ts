@@ -28,7 +28,7 @@ import {
   WatchEvent,
 } from "@edgeweir/proto";
 import * as x509 from "@peculiar/x509";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type NodeChannel, startNodeChannel } from "../../src/server/node-channel/server";
 import { MAX_WATCH_STREAMS } from "../../src/server/node-channel/service";
@@ -1495,6 +1495,10 @@ describe("node channel", async () => {
     const upgradeRequired = async () =>
       (await listNodes(ctx.db, clusterId)).find((n) => n.id === nodeId)?.upgradeRequired;
     const platform = { actor };
+    // Install the rule while all active nodes have City, then lose that database.
+    await ctx.db.update(schema.node).set({
+      supportedFeatures: sql`${schema.node.supportedFeatures} || ARRAY['geoip-city-v1','geoip-subdivision-v1']`,
+    });
     await saveRules(
       ctx,
       null,
@@ -1519,7 +1523,10 @@ describe("node channel", async () => {
     await report(["geoip-country-v1", "geoip-city-v1", "geoip-subdivision-v1"]);
     expect((await mtls.getConfig({})).payload.case).toBe("snapshot");
     expect(await upgradeRequired()).toBe(false);
+    await report([]);
+    await expect(mtls.getConfig({})).rejects.toMatchObject({ code: Code.FailedPrecondition });
     await saveRules(ctx, null, [], platform);
+    expect((await mtls.getConfig({})).payload.case).toBe("snapshot");
   });
   it("accounts exact NIC counters through authenticated heartbeats and keeps reporting after a quota removes scheduling", async () => {
     const { mtls, nodeId } = await enroll("nic-accounting");

@@ -1,9 +1,11 @@
 import type { RuleDto, Site } from "@edgeweir/contract";
 import { useQuery } from "@tanstack/react-query";
+import { GeoLocks } from "@/components/site/expression-editor";
 import { RulesEditor } from "@/components/site/rules/editor";
 import { ContentLock, LocksContext, type SiteFeatures } from "@/components/site/rules/labels";
 import { RulesBodyLimitCard } from "@/components/site/rules-body-limit-card";
 import { QueryView } from "@/components/states";
+import { platformGeoLocks, siteGeoLocks } from "@/lib/geoip";
 import { orpc } from "@/lib/orpc";
 
 /**
@@ -31,6 +33,7 @@ export function RulesTab({
     ...orpc.sites.features.queryOptions({ input: { id: siteId ?? "" } }),
     enabled: !!siteId,
   });
+  const nodes = useQuery({ ...orpc.nodes.list.queryOptions({ input: {} }), enabled: !siteId });
   const editor = (rules: RuleDto[], available?: SiteFeatures) => (
     <ContentLock.Provider value={available?.siteContent.available === false}>
       <LocksContext.Provider
@@ -54,15 +57,26 @@ export function RulesTab({
       </LocksContext.Provider>
     </ContentLock.Provider>
   );
-  // Platform rules have no site features to wait for.
   return (
     <div className="flex flex-col gap-5">
       <QueryView query={query}>
         {(rules) =>
           siteId ? (
-            <QueryView query={features}>{(available) => editor(rules, available)}</QueryView>
+            <QueryView query={features}>
+              {(available) => (
+                <GeoLocks.Provider value={siteGeoLocks(available)}>
+                  {editor(rules, available)}
+                </GeoLocks.Provider>
+              )}
+            </QueryView>
           ) : (
-            editor(rules)
+            <QueryView query={nodes}>
+              {(list) => (
+                <GeoLocks.Provider value={platformGeoLocks(list)}>
+                  {editor(rules)}
+                </GeoLocks.Provider>
+              )}
+            </QueryView>
           )
         }
       </QueryView>

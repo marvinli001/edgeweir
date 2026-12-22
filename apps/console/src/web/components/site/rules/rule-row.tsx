@@ -7,7 +7,7 @@ import * as React from "react";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { FormSelect } from "@/components/form-select";
-import { ExpressionEditor } from "@/components/site/expression-editor";
+import { ExpressionEditor, GeoLocks } from "@/components/site/expression-editor";
 import { SwitchField } from "@/components/site/fields";
 import { StatusSelect } from "@/components/site/rules/fields/common";
 import {
@@ -26,6 +26,7 @@ import { HeaderFields, TargetFields } from "@/components/site/rules/fields/trans
 import { RuleHistoryButton } from "@/components/site/rules/history";
 import { actionLabel, kinds, LocksContext, v2Kinds } from "@/components/site/rules/labels";
 import { useSortableRow } from "@/components/sortable-list";
+import { geoRuleLocked } from "@/lib/geoip";
 import { m } from "@/lib/i18n";
 import { challengeKindOptions } from "@/lib/protection";
 import {
@@ -63,6 +64,7 @@ export function RuleRow({
     isDragging,
   } = useSortableRow(row.id);
   const locks = React.useContext(LocksContext);
+  const geo = React.useContext(GeoLocks);
   const a = row.action;
   const kindOptions = kinds[row.phase]
     .filter(
@@ -145,6 +147,7 @@ export function RuleRow({
           id={`enabled-${row.id}`}
           label={m.rules_enabled()}
           checked={row.enabled}
+          disabled={!row.enabled && geoRuleLocked(geo, row)}
           onCheckedChange={(enabled) => patch({ enabled })}
         />
         <ActionFields

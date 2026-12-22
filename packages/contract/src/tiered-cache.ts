@@ -107,7 +107,7 @@ const tierUpper = z.object({
   nodeId: uuid,
   nodeName: z.string(),
   reason: z.enum(TIER_REASONS),
-  /** The node's round trip time to the origin (ms); null without a measurement. */
+  /** The node's smoothed round trip time to the origin (ms); null without a measurement. */
   rttMs: z.number().int().nullable(),
 });
 

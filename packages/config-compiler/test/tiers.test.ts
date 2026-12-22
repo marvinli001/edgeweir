@@ -48,7 +48,7 @@ describe("chooseTiers", () => {
       rtt: rtts({ e1: 20, u1: 50 }),
     });
     expect(first.hops[0]?.uppers[0]?.nodeId).toBe("e1");
-    // u1 is now faster, but within 20 % + 5 ms: e1 stays.
+    // u1 is now faster, but within the hysteresis margin: e1 stays.
     const noisy = chooseTiers({
       topology: "smart",
       candidates: cluster,
@@ -74,6 +74,50 @@ describe("chooseTiers", () => {
     expect(gone.hops[0]?.uppers[0]?.nodeId).toBe("u1");
   });
 
+  it.each(["smart", "regional", "generic"] as const)(
+    "holds eligible %s upper tiers, never offline ones",
+    (topology) => {
+      const candidates = [...cluster, node("a1", "ap", false)];
+      const first = chooseTiers({
+        topology,
+        candidates,
+        rtt: rtts({ e1: 5, e2: 20, u1: 30, u2: 40 }),
+      });
+      const input = {
+        topology,
+        candidates,
+        previous: first.hops,
+        hold: true,
+        rtt: rtts({ e1: 100, e2: 5, u1: 120, u2: 1 }),
+      };
+      expect(uppersOf(chooseTiers(input).hops)).toEqual(uppersOf(first.hops));
+      expect(uppersOf(chooseTiers({ ...input, hold: false }).hops)).not.toEqual(
+        uppersOf(first.hops),
+      );
+      const gone = chooseTiers({ ...input, candidates: candidates.filter((n) => n.id !== "e1") });
+      expect(gone.hops.some((hop) => hop.uppers.some((upper) => upper.nodeId === "e1"))).toBe(
+        false,
+      );
+      expect(gone.hops.length).toBeGreaterThan(0);
+    },
+  );
+
+  it("keeps the previous generic upper for a region without one through small RTT changes", () => {
+    const candidates = [...cluster, node("a1", "ap", false)];
+    const previous = chooseTiers({
+      topology: "generic",
+      candidates,
+      rtt: rtts({ e1: 10, u1: 12 }),
+    }).hops;
+    const choice = chooseTiers({
+      topology: "generic",
+      candidates,
+      previous,
+      rtt: rtts({ e1: 20, u1: 9 }),
+    });
+    expect(uppersOf(choice.hops).a1).toEqual(["e1:region_upper"]);
+  });
+
   it("generic: each region's fastest capable node, by id without measurements", () => {
     const choice = chooseTiers({
       topology: "generic",
@@ -86,6 +130,15 @@ describe("chooseTiers", () => {
       e3: ["e1:region_upper"],
       u1: ["u2:region_upper"],
     });
+  });
+
+  it("regional keeps a fallback for direct lowers in a region without a hub", () => {
+    const choice = chooseTiers({
+      topology: "regional",
+      candidates: [node("e1", "eu"), node("u1", "us"), node("a1", "ap", false)],
+      rtt: rtts({ e1: 10, u1: 20 }),
+    });
+    expect(uppersOf(choice.hops).a1).toEqual(["e1:lowest_latency", "u1:fallback_region"]);
   });
 
   it("regional: regional tiers in front of the upper tier, two hops at most", () => {

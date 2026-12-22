@@ -47,6 +47,7 @@ EDGEWEIR_STREAM_SHUTDOWN_TIMEOUT=30m
 | `--nginx-user` | 空 | agent 以 root 运行时 nginx worker 的用户；systemd 单元与镜像不以 root 运行，不需要 |
 | `--lua-dir` | `/usr/share/edgeweir-node/lua` | `edgeweir/*.lua` 所在目录 |
 | `--worker-processes` | `auto` | nginx `worker_processes` |
+| `--reload-timeout` | `15s` | 等待 worker 确认新配置，低于 1 GiB 时默认 60 秒 |
 | `--default-port` | `80` | 收到配置前的 HTTP 端口，1–65535 |
 | `--control-socket` | `/run/edgeweir-node/control.sock` | 数据面控制 API |
 | `--diag-socket` | `/run/edgeweir-node/diag.sock` | 诊断 socket（0600）；空值关闭，`diagnose` 的 agent 与配置两项随之失败 |
@@ -107,16 +108,16 @@ EDGEWEIR_STREAM_SHUTDOWN_TIMEOUT=30m
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| `--geoip-ipinfo` | `auto` | IPinfo Lite MMDB（国家、ASN）：`auto`（使用镜像内置的 `/usr/share/edgeweir-node/geoip/ipinfo_lite.mmdb`，不存在时不使用）、`off`、文件路径 |
+| `--geoip-ipinfo` | `auto` | IPinfo Lite MMDB（国家、ASN）：`auto`（使用内置的 `/usr/share/edgeweir-node/geoip/ipinfo_lite.mmdb`，不存在时不使用）、`off`、文件路径 |
 | `--geoip-city` | 空 | City MMDB（一级行政区；IPinfo 查不到时也提供国家） |
 | `--geoip-asn` | 空 | ASN MMDB（IPinfo 查不到时提供 ASN） |
 
 | 项目 | 说明 |
 | --- | --- |
-| 内置数据 | 只有容器镜像内置 IPinfo Lite；deb、rpm、tar.gz 不含 GeoIP 数据，需要时以 `--geoip-ipinfo` 或 `--geoip-city` / `--geoip-asn` 指定文件 |
+| 内置数据 | 正式发布的镜像、deb、rpm 和 tar.gz 均含 IPinfo Lite 与 CC BY-SA 4.0 `NOTICE`。 |
 | 查询 | 在节点本机完成，运行时不下载数据，不向第三方发送访客地址 |
 | 更新 | 替换文件或拉取新镜像后重启节点服务 |
-| 能力 | 有国家数据时上报 `geoip-city-v1`，有 ASN 时上报 `geoip-asn-v1`，有 City MMDB 时上报 `geoip-subdivision-v1`；规则用到的 GeoIP 字段节点没有数据时配置被拒绝，见 [节点能力](../guide/node-upgrades.md#节点能力) |
+| 能力 | 有国家数据时上报 `geoip-country-v1` 和 `geoip-city-v1`，有 ASN 时上报 `geoip-asn-v1`，有 City MMDB 时上报 `geoip-subdivision-v1`；规则用到的 GeoIP 字段节点没有数据时配置被拒绝，见 [节点能力](../guide/node-upgrades.md#节点能力) |
 | 文件权限 | 文件须对 `edgeweir` 用户可读；systemd 单元的文件系统除状态、缓存与运行目录外只读，放在 `/usr/share`、`/var/lib` 等已有目录下 |
 
 ### 图片转换
@@ -147,11 +148,11 @@ EDGEWEIR_STREAM_SHUTDOWN_TIMEOUT=30m
 
 ### 旧 worker 的关闭时间
 
-reload 后，旧 worker 默认服务已有的连接（四层长连接、HTTP keep-alive、WebSocket）直到连接结束；频繁的结构性变更会留下多组旧 worker。
+有效内存取物理内存与 cgroup v2 内存上限的较小值，不计 Swap。低于 1 GiB 时默认使用 1 个 nginx worker，图片和 Markdown 各 1 个转换进程，预算分别为 96 MiB 和 64 MiB。结构性重载最小间隔从 2 秒增至 30 秒。命令行参数优先于环境变量，两者均可覆盖对应默认值。重载后旧 worker 默认在 2 分钟后关闭剩余连接，低于 1 GiB 时默认 30 秒。
 
 | `--stream-shutdown-timeout` | 行为 |
 | --- | --- |
-| `0`（默认） | 不限时，旧 worker 在最后一个连接结束后退出 |
+| `0` | 不限时，旧 worker 在最后一个连接结束后退出 |
 | 时长，如 `30m`、`2h` | 到时后旧 worker 关闭仍在服务的全部连接（nginx `worker_shutdown_timeout`），四层、HTTP 与 WebSocket 连接都受影响 |
 
 ```bash title="/etc/default/edgeweir-node"

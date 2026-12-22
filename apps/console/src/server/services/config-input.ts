@@ -21,6 +21,7 @@ import {
   nodeSupportsFeature,
   patternOrder,
   ruleAction,
+  ruleValueSources,
   tlsSettings,
 } from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
@@ -493,15 +494,10 @@ function tryCompileRuleModel(
   let action: RuleModel["action"];
   try {
     expression = parseExpression(row.expression, row.phase as Phase);
-    action = ruleAction.parse(row.action);
-    // Value expressions: targets and set query parameters, header values (rules-v3).
-    const values =
-      action.kind === "redirect" || action.kind === "rewrite"
-        ? [action.target, ...(action.setQuery ?? []).map((param) => param.expression)]
-        : action.kind === "request_header" || action.kind === "response_header"
-          ? [action.expression]
-          : [];
-    for (const source of values) if (source) parseValueExpression(source, row.phase as Phase);
+    const parsed = ruleAction.parse(row.action);
+    for (const source of ruleValueSources(parsed))
+      if (source) parseValueExpression(source, row.phase as Phase);
+    action = parsed;
   } catch (error) {
     return { invalid: (error as Error).message };
   }

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -66,6 +67,74 @@ function run(args: string[], env: Record<string, string> = {}, input = script) {
 const valid = ["--server", "https://console.example.com:8443", "--ca-sha256", CA];
 
 describe("install.sh", () => {
+  it("installs tarball IPinfo data and attribution together, accepting older archives", () => {
+    const work = mkdtempSync(join(stubs, "tar-"));
+    const top = "edgeweir-node_1.0.0_linux_amd64";
+    const root = join(work, top);
+    mkdirSync(join(root, "lua", "edgeweir"), { recursive: true });
+    mkdirSync(join(root, "systemd"));
+    writeFileSync(join(root, "edgeweir-node"), "binary");
+    writeFileSync(join(root, "systemd", "edgeweir-node.service"), "unit");
+    const install = script.replace(
+      /main "\$@"\s*$/,
+      `constants
+VERSION=1.0.0 ARCH=amd64 ARTIFACT=test.tar.gz
+LUA_DIR="$WORK/lua" GEOIP_DIR="$WORK/geoip"
+getent() { return 0; }
+tar() { /usr/bin/tar "$@"; }
+die() { echo "$*" >&2; exit 25; }
+install() {
+  case "\${!#}" in "$GEOIP_DIR"|"$GEOIP_DIR/") command install "$@" ;; esac
+}
+install_tarball`,
+    );
+    const unpack = () => {
+      rmSync(join(work, "extract"), { recursive: true, force: true });
+      const archive = spawnSync("tar", ["-czf", "test.tar.gz", top], { cwd: work });
+      expect(archive.status).toBe(0);
+      return run([], { WORK: work }, install);
+    };
+    expect(unpack().status).toBe(0);
+    mkdirSync(join(root, "geoip"));
+    writeFileSync(join(root, "geoip", "ipinfo_lite.mmdb"), "database");
+    expect(unpack().status).toBe(25);
+    writeFileSync(join(root, "geoip", "NOTICE"), "attribution");
+    expect(unpack().status).toBe(0);
+    expect(readFileSync(join(work, "geoip", "ipinfo_lite.mmdb"), "utf8")).toBe("database");
+    expect(readFileSync(join(work, "geoip", "NOTICE"), "utf8")).toBe("attribution");
+    expect(statSync(join(work, "geoip")).mode & 0o777).toBe(0o755);
+    for (const file of ["NOTICE", "ipinfo_lite.mmdb"])
+      expect(statSync(join(work, "geoip", file)).mode & 0o777).toBe(0o644);
+    rmSync(join(root, "geoip"), { recursive: true });
+    expect(unpack().status).toBe(0);
+    expect(readFileSync(join(work, "geoip", "ipinfo_lite.mmdb"), "utf8")).toBe("database");
+  });
+
+  it.each(["deb", "rpm"])("keeps the %s database readable by the service on upgrade", (format) => {
+    const work = mkdtempSync(join(stubs, "package-"));
+    const dir = join(work, "geoip");
+    mkdirSync(dir, { mode: 0o700 });
+    for (const file of ["NOTICE", "ipinfo_lite.mmdb"])
+      writeFileSync(join(dir, file), file, { mode: 0o600 });
+    const install = script.replace(
+      /main "\$@"\s*$/,
+      `constants
+FORMAT=${format} ARTIFACT=test.${format}
+STATE_DIR="$WORK" GEOIP_DIR="$WORK/geoip"
+getent() { return 0; }
+apt_install() { return 0; }
+dnf() { return 0; }
+install_package`,
+    );
+    const result = run([], { WORK: work }, install);
+    expect(result.status, result.stderr).toBe(0);
+    expect(statSync(dir).mode & 0o777).toBe(0o755);
+    for (const file of ["NOTICE", "ipinfo_lite.mmdb"]) {
+      expect(statSync(join(dir, file)).mode & 0o777).toBe(0o644);
+      expect(readFileSync(join(dir, file), "utf8")).toBe(file);
+    }
+  });
+
   it("parses as bash", () => {
     expect(spawnSync("bash", ["-n"], { input: script }).status).toBe(0);
   });

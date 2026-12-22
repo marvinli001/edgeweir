@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  geoRuleRequirements,
   type IpListDto,
   type IpListInput,
   type RuleDto,
@@ -22,6 +23,7 @@ import type { AppContext } from "../lib/context";
 import { fail } from "../lib/errors";
 import { assertHostHeader } from "../lib/host-header";
 import { lockIpLists, lockPlatformRules } from "../lib/locks";
+import { assertGeoFeatures } from "../lib/node-features";
 import { type Actor, recordAudit } from "./audit";
 import { listBindings } from "./config-input";
 import { type Executor, publishClusters, type Tx } from "./revisions";
@@ -121,8 +123,10 @@ async function writeRules(
   const before = await tx.select().from(schema.edgeRule).where(ruleScope(siteId));
   const owned = new Set(before.map((row) => row.id));
   if (ctx.restored) owned.add(ctx.restored.ruleId);
+  const geo: string[] = [];
   const rows = rules.map((rule, priority) => {
     const expression = parseExpression(rule.expression, rule.phase);
+    if (rule.enabled) geo.push(...geoRuleRequirements(rule, expression));
     const names = listReferences(expression);
     failUnknownLists(names.filter((name) => !bindings[name]));
     return {
@@ -137,21 +141,18 @@ async function writeRules(
       listIds: names.map((name) => bindings[name] as string),
     };
   });
+  const clusterIds = site
+    ? [site.clusterId]
+    : (await tx.select({ id: schema.cluster.id }).from(schema.cluster)).map((c) => c.id);
+  await assertGeoFeatures(tx, clusterIds, geo);
   await tx.delete(schema.edgeRule).where(ruleScope(siteId));
   if (rows.length) await tx.insert(schema.edgeRule).values(rows);
   await recordRuleVersions(tx, siteId, before, rows, ctx);
-  const clusters = site
-    ? [{ id: site.clusterId }]
-    : await tx.select({ id: schema.cluster.id }).from(schema.cluster);
-  await publishClusters(
-    tx,
-    clusters.map((c) => c.id),
-    {
-      reason: { code: "rules_updated", params: {} },
-      actor: ctx.actor,
-      site: site?.id,
-    },
-  );
+  await publishClusters(tx, clusterIds, {
+    reason: { code: "rules_updated", params: {} },
+    actor: ctx.actor,
+    site: site?.id,
+  });
   const restored = ctx.restored;
   await recordAudit(tx, ctx.actor, {
     action: restored

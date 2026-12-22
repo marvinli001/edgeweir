@@ -226,6 +226,7 @@ echo "https://www.example.com${path}?sign=${sign}&t=${ts}"
 | 没有记录 | GeoIP 没有该地址的记录时（国家为空、ASN 为 0）不命中任何条目：「仅允许」时返回 403 |
 | 拒绝 | 403，网站的 403 错误页，`X-Edgeweir-Error: geo-denied` |
 | GeoIP 不可用 | 与规则相同返回 503（`X-Edgeweir-Error: policy-unavailable`）；只有生效范围内的请求查询 GeoIP |
+| 保存 | 启用时，集群所有活动节点都须具备所选地区字段的数据。缺少数据时返回 `NODE_CAPABILITY_REQUIRED`，仍可清除不支持的条件或关闭地区访问控制 |
 | 数据 | 节点本地的 GeoIP 数据，见[配置 GeoIP 数据库](rules.md#配置-geoip-数据库)；一级行政区需要 City MMDB |
 
 ## CORS

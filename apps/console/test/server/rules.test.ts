@@ -206,7 +206,7 @@ describe("M4 rules and IP list boundaries", async () => {
       (await rpcError(admin.clusters.rollback({ id: clusterId, revision: target }))).code,
     ).toBe("ROLLBACK_RESOURCE_UNAVAILABLE");
   });
-  it("admits capabilities without the operator only after all active nodes support them; the operator may require them", async () => {
+  it("checks GeoIP capabilities for every writer, including copies, platform rules and restores", async () => {
     const [node] = await ctx.db
       .insert(schema.node)
       .values({
@@ -269,19 +269,96 @@ describe("M4 rules and IP list boundaries", async () => {
       .update(schema.node)
       .set({ supportedFeatures: ["rules-v1", "geoip-city-v1"] })
       .where(eq(schema.node.id, node.id));
-    await saveRules(ctx, otherSiteId, subdivision, service);
+    const [saved] = await saveRules(ctx, otherSiteId, subdivision, service);
     expect((await config()).requiredFeatures).not.toContain("geoip-subdivision-v1");
-    // The operator may deliberately require an upgrade the nodes lack.
-    await admin.rules.save({ id: otherSiteId, rules: [] });
-    expect((await config()).requiredFeatures).not.toContain("geoip-city-v1");
     await ctx.db
       .update(schema.node)
       .set({ supportedFeatures: ["rules-v1"] })
       .where(eq(schema.node.id, node.id));
-    await admin.rules.save({ id: otherSiteId, rules });
-    expect((await config()).requiredFeatures).toContain("geoip-city-v1");
+    const held = (await config()).revision;
+    const copy = { id: otherSiteId, targetIds: [siteId], parts: ["rules" as const] };
+    expect((await admin.sites.copySettingsPreview(copy)).targets[0]?.error?.code).toBe(
+      "NODE_CAPABILITY_REQUIRED",
+    );
+    expect((await admin.sites.copySettings(copy)).targets[0]?.error?.code).toBe(
+      "NODE_CAPABILITY_REQUIRED",
+    );
+    const missing = { code: "NODE_CAPABILITY_REQUIRED", data: { nodes: node.name } };
+    await expect(admin.rules.save({ id: siteId, rules })).rejects.toMatchObject(missing);
+    await expect(admin.platformRules.save({ rules })).rejects.toMatchObject(missing);
+    await expect(
+      admin.sites.update({
+        id: siteId,
+        cacheRules: [{ expression: "ip.geoip.asnum eq 64512", action: "bypass" }],
+      }),
+    ).rejects.toMatchObject(missing);
+    expect((await config()).revision).toBe(held);
+    if (!saved) throw new Error("missing rule");
+    await admin.rules.save({ id: otherSiteId, rules: [{ ...saved, enabled: false }] });
+    expect((await config()).requiredFeatures).not.toContain("geoip-city-v1");
+    await expect(
+      admin.rules.restore({ id: otherSiteId, ruleId: saved.id, version: 1 }),
+    ).rejects.toMatchObject(missing);
+    expect((await admin.rules.get({ id: otherSiteId }))[0]?.enabled).toBe(false);
+    for (const expression of ['lower(ip.geoip.as_name) eq "test"', "ip.geoip.asnum eq 64512"]) {
+      const rule = ruleInput.parse({ ...rules[0], expression });
+      await expect(admin.rules.save({ id: otherSiteId, rules: [rule] })).rejects.toMatchObject({
+        ...missing,
+        data: { features: "geoip-asn-v1", nodes: node.name },
+      });
+    }
+    await expect(
+      admin.rules.save({
+        id: otherSiteId,
+        rules: [
+          {
+            name: "header",
+            phase: "origin",
+            enabled: true,
+            expression: "true",
+            action: { kind: "request_header", header: "x-country", expression: "ip.geoip.country" },
+          },
+        ],
+      }),
+    ).rejects.toMatchObject(missing);
+    await admin.rules.save({
+      id: otherSiteId,
+      rules: [ruleInput.parse({ ...rules[0], expression: 'http.host eq "ip.geoip.country"' })],
+    });
     await admin.rules.save({ id: otherSiteId, rules: [] });
     await ctx.db.delete(schema.node).where(eq(schema.node.id, node.id));
+  });
+  it("requires GeoIP in the target cluster only for site rules and everywhere for platform rules", async () => {
+    const other = await admin.clusters.create({ name: "no-geo" });
+    const [node] = await ctx.db
+      .insert(schema.node)
+      .values({
+        clusterId: other.id,
+        name: "no-data",
+        supportedFeatures: ["rules-v1"],
+      })
+      .returning();
+    const rules = [
+      ruleInput.parse({
+        name: "network",
+        phase: "waf-custom",
+        enabled: true,
+        expression: "ip.geoip.asnum eq 64512",
+        action: { kind: "log" },
+      }),
+    ];
+    await admin.rules.save({ id: otherSiteId, rules });
+    await expect(admin.platformRules.save({ rules })).rejects.toMatchObject({
+      code: "NODE_CAPABILITY_REQUIRED",
+      data: { features: "geoip-asn-v1", nodes: "no-data" },
+    });
+    await ctx.db
+      .update(schema.node)
+      .set({ status: "disabled" })
+      .where(eq(schema.node.id, node?.id as string));
+    await admin.platformRules.save({ rules });
+    await admin.platformRules.save({ rules: [] });
+    await admin.rules.save({ id: otherSiteId, rules: [] });
   });
   it("copies rules read from one site to another, keeping ids only within a scope", async () => {
     const saved = await admin.rules.save({

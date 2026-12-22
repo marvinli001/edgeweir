@@ -173,16 +173,14 @@ export async function insertRevision(
   const addedFeatures = nodeRequirements(config).filter(
     (feature) => !previousFeatures.has(feature),
   );
-  // Only the operator may deliberately require an upgrade across the cluster;
-  // service accounts and background changes must keep every site delivered.
-  if (!userId) {
-    await assertNodeFeatures(
-      tx,
-      [clusterId],
-      addedFeatures,
-      "cluster nodes do not support this change",
-    );
-  }
+  // Imports, site activation and rollback can introduce GeoIP requirements too.
+  // Check additions only so removing unsupported settings can restore delivery.
+  await assertNodeFeatures(
+    tx,
+    [clusterId],
+    userId ? addedFeatures.filter((feature) => feature.startsWith("geoip-")) : addedFeatures,
+    "cluster nodes do not support this change",
+  );
   const [row] = await tx
     .insert(schema.configRevision)
     .values({
@@ -238,8 +236,8 @@ export async function publishRevision(
   opts: PublishOptions & { clusterId: string },
 ): Promise<{ row: RevisionRow; created: boolean }> {
   await lockClusterPublish(tx, opts.clusterId);
-  // Upper tiers are chosen again with every revision of the cluster (ADR-0073).
-  await syncTierSelections(tx, opts.clusterId);
+  // The minute job already chose the routes under this same publish lock.
+  if (opts.reason.code !== "tier_selection_changed") await syncTierSelections(tx, opts.clusterId);
   const input = await loadConfigInput(tx, opts.clusterId, { site: opts.site });
   // A cluster gets its challenge keys the first time its configuration uses
   // challenges or session affinity.

@@ -1,6 +1,7 @@
 import { decodeNodeConfig } from "@edgeweir/config-compiler";
 import { TIER_UPPER_FEATURE, TIERED_CACHE_FEATURE } from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../src/server/app";
 import { needsTierCertificate } from "../../src/server/node-channel/service";
@@ -35,10 +36,10 @@ describe("tiered cache", async () => {
 
   const config = async () =>
     decodeNodeConfig((await latestRevision(ctx.db, clusterId))?.ir ?? new Uint8Array());
-  const measure = async (rtts: Record<string, number>, targetId: string) => {
+  const measure = async (rtts: Record<string, number>, targetId: string, at = Date.now()) => {
     for (const [name, rttMs] of Object.entries(rtts))
       await recordTierLatencies(ctx.db, nodes[name] as string, [
-        { targetId, rttMs, ok: true, measuredAt: new Date() },
+        { targetId, rttMs, ok: true, measuredAt: new Date(at) },
       ]);
   };
   const uppers = async () => {
@@ -166,17 +167,66 @@ describe("tiered cache", async () => {
     ).toBe("tier_selection_changed");
   });
 
-  it("keeps the upper tier while it is not clearly slower, and follows a clear change", async () => {
+  it("holds through minute-by-minute jitter and switches once for a sustained gain", async () => {
     const targetId = (await config()).tieredCache?.latencyTargets[0]?.id ?? "";
-    const revision = (await latestRevision(ctx.db, clusterId))?.revision;
-    await measure({ e1: 9, e2: 12 }, targetId);
-    expect(await selectTiers(ctx.db)).toEqual([]);
-    expect((await latestRevision(ctx.db, clusterId))?.revision).toBe(revision);
+    const revision = (await config()).revision;
+    const { chosenAt } = await admin.tieredCache.site.selection({ id: siteId });
+    const start = Date.parse(chosenAt as string);
+    const tick = async (minute: number, e1: number, e2: number) => {
+      const now = start + minute * 60_000;
+      await ctx.db.update(schema.node).set({ lastSeenAt: new Date(now) });
+      await measure({ e1, e2, u1: 50 }, targetId, now);
+      return selectTiers(ctx.db, now);
+    };
+    for (let i = 1; i <= 12; i++)
+      expect(await tick(i, i % 2 ? 9 : 15, i % 2 ? 16 : 10)).toEqual([]);
+    expect(await tick(13, 10, 2000)).toEqual([]);
+    expect((await config()).revision).toBe(revision);
+    expect((await admin.tieredCache.site.selection({ id: siteId })).chosenAt).toBe(chosenAt);
     expect((await uppers()).e1?.[0]).toBe("e2:lowest_latency");
 
-    await measure({ e1: 2, e2: 40 }, targetId);
-    expect(await selectTiers(ctx.db)).toEqual([clusterId]);
+    const moves = [];
+    for (let i = 14; i <= 18; i++) moves.push(...(await tick(i, 2, 40)));
+    expect(moves).toEqual([clusterId]);
     expect((await uppers()).e2).toEqual(["e1:lowest_latency", "u1:fallback_region"]);
+    for (let i = 19; i <= 23; i++) expect(await tick(i, 100, 1)).toEqual([]);
+    expect((await config()).revision).toBe(revision + 1n);
+    const now = start + 23 * 60_000;
+    const seen = (name: string, time: number) =>
+      ctx.db
+        .update(schema.node)
+        .set({ lastSeenAt: new Date(time) })
+        .where(eq(schema.node.id, nodes[name] as string));
+    await seen("u2", start);
+    expect(await selectTiers(ctx.db, now)).toEqual([]);
+    await seen("u2", now);
+    expect(await selectTiers(ctx.db, now)).toEqual([]);
+    await seen("e1", start);
+    expect(await selectTiers(ctx.db, now)).toEqual([clusterId]);
+    expect((await uppers()).u1?.[0]).toBe("e2:lowest_latency");
+    expect((await config()).revision).toBe(revision + 2n);
+    await seen("e1", now);
+    expect(await selectTiers(ctx.db, now)).toEqual([]);
+    expect((await uppers()).e1?.[0]).toBe("e2:lowest_latency");
+    await ctx.db.update(schema.node).set({ lastSeenAt: new Date() });
+  });
+
+  it("smooths each measurement once and ignores reordered heartbeats", async () => {
+    const at = Date.now();
+    const targetId = "repeated";
+    const report = (rttMs: number, offset: number) =>
+      recordTierLatencies(ctx.db, nodes.e1 as string, [
+        { targetId, rttMs, ok: true, measuredAt: new Date(at + offset) },
+      ]);
+    await report(20, 0);
+    await report(40, 60_000);
+    await report(40, 60_000);
+    await report(600, 0);
+    const [measurement] = await ctx.db
+      .select()
+      .from(schema.tierLatency)
+      .where(eq(schema.tierLatency.targetId, targetId));
+    expect(measurement?.rttMs).toBe(25);
   });
 
   it("custom and per-site settings, audited and published", async () => {

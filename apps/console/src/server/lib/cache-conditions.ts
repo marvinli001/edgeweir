@@ -1,4 +1,4 @@
-import { cacheRuleExpression } from "@edgeweir/contract";
+import { cacheRuleExpression, geoExpressionRequirements } from "@edgeweir/contract";
 import {
   type Expression,
   listReferences,
@@ -6,6 +6,9 @@ import {
   type StructuredCacheCondition,
   structuredCacheCondition,
 } from "@edgeweir/rule-engine";
+import type { Executor } from "../services/revisions";
+import { fail } from "./errors";
+import { assertGeoFeatures } from "./node-features";
 
 /**
  * Longest stored cache rule condition. Input expressions are at most 16384
@@ -38,7 +41,15 @@ export function structuredForm(source: string): StructuredCacheCondition | null 
   }
 }
 
-/** Names of the IP lists a condition references (`$name`). */
-export function cacheConditionLists(source: string): string[] {
-  return listReferences(parseCacheCondition(source));
+/** Validate conditions before storing them and resolve their list references. */
+export async function checkCacheConditions(tx: Executor, clusterId: string, sources: string[]) {
+  const expressions = sources.map((source) => {
+    try {
+      return parseCacheCondition(source);
+    } catch (error) {
+      return fail("RULE_INVALID", `invalid cache rule condition: ${(error as Error).message}`);
+    }
+  });
+  await assertGeoFeatures(tx, [clusterId], expressions.flatMap(geoExpressionRequirements));
+  return expressions.map(listReferences);
 }

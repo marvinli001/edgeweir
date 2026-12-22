@@ -1459,7 +1459,7 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 
 ### 网站能力对象
 
-每个字段为 `{ available, reason }`：`available` 为 boolean；集群有活动节点缺少对应能力时 `available` 为 `false`、`reason` 为 `nodes`，否则 `reason` 为 `null`。`available` 为 `false` 时运营者仍可经 API 开启，缺少能力的节点保留原配置。
+每个字段为 `{ available, reason }`：`available` 为 boolean；集群有活动节点缺少对应能力时 `available` 为 `false`、`reason` 为 `nodes`，否则 `reason` 为 `null`。保存启用的地区访问控制或规则时，缺少所需 GeoIP 数据会返回 409 `NODE_CAPABILITY_REQUIRED`，可关闭或删除对应配置。
 
 | 字段 | 节点能力 | 功能 |
 | --- | --- | --- |
@@ -1485,6 +1485,9 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `clientCertificate` | `client-cert-v1` | 客户端证书与 `tls.client.*` 字段 |
 | `accessAuth` | `access-auth-v1` | 访问鉴权 |
 | `accessControl` | `access-control-v1` | 访问控制 |
+| `geoCountry` | `geoip-city-v1` | 国家 |
+| `geoSubdivision` | `geoip-city-v1`、`geoip-subdivision-v1` | 一级行政区。未上报 `geoip-country-v1` 的旧节点只需 `geoip-city-v1` |
+| `geoAsn` | `geoip-asn-v1` | ASN 与自治系统名称 |
 | `encodedPaths` | `encoded-path-exemptions-v1` | 编码路径例外 |
 | `wafV2` | `waf-v2` | WAF 动作 ban、respond、close、skip，日志规则的访问日志，限速封禁，配置规则覆盖 CRS，CRS 按路径或目标排除 |
 | `rulesBody` | `rules-body-v1` | 规则中的请求体字段与 `form_value` / `json_value` |

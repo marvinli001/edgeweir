@@ -62,8 +62,9 @@ export const getTieredCache = tieredCacheSetting.read;
 
 /** Measurements older than this do not count (a node measures every minute). */
 const TIER_LATENCY_MAX_AGE_MS = 10 * 60_000;
-/** Nodes not seen for this long take no part. */
+/** Nodes not seen for this long cannot serve as upper tiers. */
 const TIER_NODE_MAX_SILENCE_MS = 10 * 60_000;
+const TIER_MIN_RESIDENCE_MS = 10 * 60_000;
 
 export function readSiteTieredCache(stored: unknown): SiteTieredCacheSettings {
   if (!stored || typeof stored !== "object")
@@ -148,6 +149,13 @@ async function loadTierNodes(db: Executor, clusterId: string, now: number) {
     upper: nodeSupportsFeature(n.features, TIER_UPPER_FEATURE) && addresses[n.id] !== "",
     groupIds: n.nodeGroupId ? [n.nodeGroupId] : [],
   }));
+  // A silent lower can keep its route. Never send another node to it as an upper.
+  const silent = nodes.filter(
+    (n) =>
+      nodeSupportsFeature(n.features, TIERED_CACHE_FEATURE) &&
+      n.lastSeenAt &&
+      now - n.lastSeenAt.getTime() > TIER_NODE_MAX_SILENCE_MS,
+  );
   const latencyRows = participants.length
     ? await db
         .select()
@@ -167,7 +175,7 @@ async function loadTierNodes(db: Executor, clusterId: string, now: number) {
   for (const row of latencyRows) latency.set(`${row.nodeId}|${row.targetId}`, row.rttMs);
   const rttFor = (targetId: string) => (nodeId: string) =>
     targetId ? (latency.get(`${nodeId}|${targetId}`) ?? null) : null;
-  return { nodes, candidates, addresses, rttFor };
+  return { nodes, candidates, silent, addresses, rttFor };
 }
 
 interface TierSite {
@@ -230,7 +238,7 @@ const tiered = (site: TierSite) => site.enabled && site.settings.topology !== "o
 
 /** The structure the nodes see: which node uses which upper tiers, in order. */
 const structure = (hops: readonly TierHopModel[]) =>
-  JSON.stringify(hops.map((h) => [h.nodeId, h.uppers.map((u) => [u.nodeId, u.reason])]));
+  JSON.stringify(hops.map((h) => [h.nodeId, h.uppers.map((u) => u.nodeId)]));
 
 /**
  * Chooses the upper tiers of the cluster's sites again and stores the
@@ -272,13 +280,25 @@ export async function syncTierSelections(
     const topology = site.settings.topology as Exclude<TierTopology, "off">;
     const targetId = site.target?.id ?? "";
     const comparable = before && before.topology === topology && before.targetId === targetId;
+    const previousHops = comparable ? (before.hops as TierHopModel[]) : null;
+    let candidates = cluster.candidates;
+    if (topology !== "custom" && previousHops?.length && cluster.silent.length) {
+      const participants = new Set(
+        previousHops.flatMap((h) => [h.nodeId, ...h.uppers.map((upper) => upper.nodeId)]),
+      );
+      candidates = [...candidates];
+      for (const n of cluster.silent)
+        if (participants.has(n.id))
+          candidates.push({ id: n.id, regionId: n.regionId, upper: false, groupIds: [] });
+    }
     const choice = chooseTiers({
       topology,
-      candidates: cluster.candidates,
+      candidates,
       rtt: cluster.rttFor(targetId),
       upperNodeIds: site.settings.upperNodeIds,
       upperNodeGroupIds: site.settings.upperNodeGroupIds,
-      previous: comparable ? (before.hops as TierHopModel[]) : null,
+      previous: previousHops,
+      hold: comparable && now - before.chosenAt.getTime() < TIER_MIN_RESIDENCE_MS,
     });
     const moved = structure(choice.hops) !== structure((before?.hops ?? []) as TierHopModel[]);
     if (moved) changed++;
@@ -293,7 +313,7 @@ export async function syncTierSelections(
       topology,
       hops: choice.hops,
       targetId,
-      ...(moved || !before ? { chosenAt: new Date(now) } : {}),
+      ...(moved || !comparable ? { chosenAt: new Date(now) } : {}),
     };
     await tx
       .insert(schema.tierSelection)
@@ -358,12 +378,12 @@ export async function selectTiers(db: Database, now = Date.now()): Promise<strin
       await lockClusterPublish(tx, id);
       const changed = await syncTierSelections(tx, id, now);
       if (changed === 0) return;
-      await publishRevision(tx, {
+      const { created } = await publishRevision(tx, {
         clusterId: id,
         reason: { code: "tier_selection_changed", params: { count: changed } },
         actor: systemActor,
       });
-      published.push(id);
+      if (created) published.push(id);
     });
   }
   return published;
@@ -548,7 +568,8 @@ export async function tierStats(
 
 /**
  * Stores a node's round trip times to the latency targets
- * (ReportStatusRequest.tier_latencies): the latest per target.
+ * (ReportStatusRequest.tier_latencies). Heartbeats repeat each sample.
+ * Smooth fresh successes once (25% weight), bounding the rise from a single spike.
  */
 export async function recordTierLatencies(
   tx: Tx | Executor,
@@ -556,7 +577,11 @@ export async function recordTierLatencies(
   latencies: readonly { targetId: string; rttMs: number; ok: boolean; measuredAt: Date }[],
 ): Promise<void> {
   const seen = new Map<string, (typeof latencies)[number]>();
-  for (const l of latencies) if (/^[A-Za-z0-9_-]{1,64}$/.test(l.targetId)) seen.set(l.targetId, l);
+  for (const l of latencies) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(l.targetId)) continue;
+    const previous = seen.get(l.targetId);
+    if (!previous || previous.measuredAt < l.measuredAt) seen.set(l.targetId, l);
+  }
   if (seen.size === 0) return;
   await tx
     .delete(schema.tierLatency)
@@ -573,13 +598,18 @@ export async function recordTierLatencies(
     ok: l.ok,
     measuredAt: l.measuredAt,
   }));
+  const t = schema.tierLatency;
   await tx
-    .insert(schema.tierLatency)
+    .insert(t)
     .values(rows)
     .onConflictDoUpdate({
-      target: [schema.tierLatency.nodeId, schema.tierLatency.targetId],
+      target: [t.nodeId, t.targetId],
+      setWhere: sql`excluded.measured_at > ${t.measuredAt}`,
       set: {
-        rttMs: sql`excluded.rtt_ms`,
+        rttMs: sql`case when ${t.ok} and excluded.ok
+          and excluded.measured_at - ${t.measuredAt} < ${TIER_LATENCY_MAX_AGE_MS} * interval '1 millisecond'
+          then round(least(0.75 * ${t.rttMs} + 0.25 * excluded.rtt_ms, 1.2 * ${t.rttMs} + 4))
+          else excluded.rtt_ms end`,
         ok: sql`excluded.ok`,
         measuredAt: sql`excluded.measured_at`,
       },

@@ -4,6 +4,15 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Executor } from "../services/revisions";
 import { fail } from "./errors";
 
+export function assertGeoFeatures(tx: Executor, clusterIds: string[], features: string[]) {
+  return assertNodeFeatures(
+    tx,
+    clusterIds,
+    [...new Set(features)],
+    "active nodes lack the required GeoIP data",
+  );
+}
+
 /**
  * Refuses with NODE_CAPABILITY_REQUIRED while an active node of the clusters lacks one of
  * `features`, naming the missing features and (the first five of) the nodes that lack them.

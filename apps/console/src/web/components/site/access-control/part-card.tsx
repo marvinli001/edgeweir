@@ -31,6 +31,7 @@ interface PartError {
 /** What a card's fields render from. */
 export interface PartFields<D> {
   draft: D;
+  features: SiteFeatures;
   /** Changes fields of the draft (and clears the last error). */
   set: (change: Partial<D>) => void;
   /** The cluster's nodes cannot turn the part on yet and it is off: its fields wait. */
@@ -136,11 +137,11 @@ interface PartCardProps<P extends AccessControlPart, D> {
   /** Whether the part does anything (the nodes need the feature for it). */
   inUse: (value: PartValue<P>) => boolean;
   /** The node feature the part needs; accessControl (access-control-v1) by default. */
-  feature?: keyof SiteFeatures;
+  feature?: "accessControl" | "encodedPaths";
   /** Labels of the part's fields, by their name in the contract, for errors that point at one. */
   labels: Record<string, () => string>;
   /** A check the API makes that the contract's schema does not, on the parsed part. */
-  check?: (value: PartValue<P>) => PartError | null;
+  check?: (value: PartValue<P>, features: SiteFeatures) => PartError | null;
   contentClassName?: string;
   children: (fields: PartFields<D>) => React.ReactNode;
 }
@@ -176,6 +177,7 @@ export function AccessPartCard<P extends AccessControlPart, D>({
             siteId={siteId}
             testId={testId}
             data={data}
+            features={available}
             availability={available[feature]}
             onSaved={() => setSaves((n) => n + 1)}
           />
@@ -190,6 +192,7 @@ function PartForm<P extends AccessControlPart, D>({
   part,
   testId,
   data,
+  features,
   availability,
   toDraft,
   toPart,
@@ -201,6 +204,7 @@ function PartForm<P extends AccessControlPart, D>({
   onSaved,
 }: Omit<PartCardProps<P, D>, "title" | "index" | "feature"> & {
   data: SiteAccessControl;
+  features: SiteFeatures;
   availability: FeatureAvailability;
   onSaved: () => void;
 }) {
@@ -213,6 +217,7 @@ function PartForm<P extends AccessControlPart, D>({
   const blocked = !availability.available && !inUse(server);
   const fields: PartFields<D> = {
     draft,
+    features,
     set: (change) => {
       setDraft({ ...draft, ...change });
       setError(null);
@@ -232,7 +237,7 @@ function PartForm<P extends AccessControlPart, D>({
           setError(partError(parsed.error, labels));
           return;
         }
-        const refused = check?.(parsed.data[part] as PartValue<P>);
+        const refused = check?.(parsed.data[part] as PartValue<P>, features);
         if (refused) {
           setError(refused);
           return;

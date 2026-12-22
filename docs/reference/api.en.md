@@ -103,7 +103,7 @@ When the changed configuration needs a feature an active node of the cluster lac
 
 | Caller | Result |
 | --- | --- |
-| The operator (session or AccessKey) | Saved and published; nodes lacking the feature keep their configuration and show "Upgrade required" in **Clusters & nodes** |
+| The operator (session or AccessKey) | Missing GeoIP data returns 409 `NODE_CAPABILITY_REQUIRED`. Other capabilities can still be saved and published; nodes lacking the feature keep their configuration and show "Upgrade required" in **Clusters & nodes** |
 | A service account, the console's automatic jobs | 409 `NODE_CAPABILITY_REQUIRED`; `data.features` lists the missing features (comma-separated), `data.nodes` the nodes lacking them (first 5, then `+N`); nothing is saved |
 
 Upgrading nodes: [Node upgrades](../guide/node-upgrades.en.md).

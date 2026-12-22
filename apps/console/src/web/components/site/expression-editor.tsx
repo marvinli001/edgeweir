@@ -34,6 +34,7 @@ import {
   TEMPLATE_VALUES,
   templateInPhase,
 } from "@/lib/expressions";
+import { geoFieldLocked } from "@/lib/geoip";
 import { m } from "@/lib/i18n";
 import { orpc } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,8 @@ const MAX_LENGTH: Record<ExpressionKind, number> = {
   value: 4096,
   cacheRule: 16384,
 };
+
+export const GeoLocks = React.createContext<ReadonlySet<string>>(new Set());
 
 const KEYWORDS = [
   "and",
@@ -188,6 +191,7 @@ export function ExpressionEditor({
   let offset = 0;
   // Cache rule conditions are judged in the phase cache.
   const fieldPhase = kind === "cacheRule" ? "cache" : phase;
+  const geo = React.useContext(GeoLocks);
   const available = Object.keys(fields).filter(
     (field) =>
       (!field.startsWith("http.response.") || responsePhases.has(fieldPhase)) &&
@@ -197,7 +201,8 @@ export function ExpressionEditor({
       (kind !== "value" || fields[field] === "string") &&
       !(hideRulesV3 && rulesV3Fields.has(field)) &&
       !(hideRulesBody && bodyFields.has(field)) &&
-      !(hideBotFields && botFields.has(field)),
+      !(hideBotFields && botFields.has(field)) &&
+      !geoFieldLocked(geo, field),
   );
   const namedKinds = (Object.keys(NAMED_FIELDS) as NamedField[]).filter(
     (key) => !(hideRulesV3 && NAMED_FIELDS[key].v3),
@@ -228,6 +233,8 @@ export function ExpressionEditor({
                   .filter(
                     (template) =>
                       templateInPhase(template, phase) &&
+                      !(template === "country" && geoFieldLocked(geo, "ip.geoip.country")) &&
+                      !(template === "asn" && geoFieldLocked(geo, "ip.geoip.asnum")) &&
                       !(hideRulesV3 && RULES_V3_TEMPLATES.has(template)) &&
                       !(hideRulesBody && RULES_BODY_TEMPLATES.has(template)) &&
                       !(hideBotFields && BOT_TEMPLATES.has(template)),

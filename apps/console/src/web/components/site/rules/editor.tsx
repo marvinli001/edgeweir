@@ -10,6 +10,7 @@ import { Button } from "@/components/arc/button/button";
 import { DisabledHint } from "@/components/disabled-hint";
 import { SafetyNote } from "@/components/safety-note";
 import { followSiteDelivery } from "@/components/site/delivery-toast";
+import { GeoLocks } from "@/components/site/expression-editor";
 import { DeletedRules, RuleHistoryContext } from "@/components/site/rules/history";
 import {
   kinds,
@@ -22,6 +23,7 @@ import { RuleRow } from "@/components/site/rules/rule-row";
 import { SaveBar } from "@/components/site/save-site";
 import { SortableList } from "@/components/sortable-list";
 import { EmptyState } from "@/components/states";
+import { geoNotice, geoRuleLocked } from "@/lib/geoip";
 import { m } from "@/lib/i18n";
 import { invalidHostHeader } from "@/lib/lists";
 import { client, errorMessage, orpc } from "@/lib/orpc";
@@ -81,6 +83,7 @@ export function RulesEditor({
   lockedV3: boolean;
 }) {
   const queryClient = useQueryClient();
+  const geo = React.useContext(GeoLocks);
   const navigate = useNavigate();
   const [rows, setRows] = React.useState(initial);
   const [error, setError] = React.useState<string | null>(null);
@@ -152,6 +155,10 @@ export function RulesEditor({
               return;
             }
             const { action } = parsed.data;
+            if (row.enabled && geoRuleLocked(geo, parsed.data)) {
+              setError(m.rules_geo_unavailable({ name: row.name }));
+              return;
+            }
             if (action.kind === "origin" && invalidHostHeader(action.hostHeader)) {
               setError(m.rules_check_rule({ name: row.name, field: m.site_form_host_header() }));
               return;
@@ -166,6 +173,9 @@ export function RulesEditor({
         }}
       >
         <UnavailableNote features={features} />
+        {geo.size ? (
+          <SafetyNote data-testid="rules-geo-unavailable">{geoNotice(geo)}</SafetyNote>
+        ) : null}
         <DeletedRules />
         {rows.length === 0 ? <EmptyState title={m.rules_empty()} /> : null}
         <SortableList

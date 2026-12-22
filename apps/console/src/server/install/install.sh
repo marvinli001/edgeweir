@@ -62,6 +62,7 @@ constants() {
   STATE_DIR="/var/lib/edgeweir-node"
   CACHE_DIR="/var/cache/edgeweir-node"
   LUA_DIR="/usr/share/edgeweir-node/lua"
+  GEOIP_DIR="/usr/share/edgeweir-node/geoip"
   # OpenResty built for Edgeweir, released with edgeweir-node (deb and rpm only).
   OPENRESTY_PACKAGE="edgeweir-openresty"
   MODSECURITY_PACKAGE="edgeweir-openresty-modsecurity"
@@ -614,6 +615,10 @@ install_tarball() {
     || [ ! -d "${dir}/lua/edgeweir" ]; then
     die "unexpected archive layout in ${ARTIFACT}"
   fi
+  # Earlier releases and developer snapshots may have no database.
+  if [ -d "${dir}/geoip" ] && { [ ! -s "${dir}/geoip/ipinfo_lite.mmdb" ] || [ ! -s "${dir}/geoip/NOTICE" ]; }; then
+    die "incomplete IPinfo Lite bundle in ${ARTIFACT}"
+  fi
   if ! getent group edgeweir >/dev/null 2>&1; then
     groupadd --system edgeweir
   fi
@@ -627,6 +632,10 @@ install_tarball() {
   rm -rf "${LUA_DIR}/edgeweir"
   install -d -m 0755 "${LUA_DIR}/edgeweir"
   install -m 0644 "${dir}"/lua/edgeweir/*.lua "${LUA_DIR}/edgeweir/"
+  if [ -d "${dir}/geoip" ]; then
+    install -d -m 0755 "$GEOIP_DIR"
+    install -m 0644 "${dir}/geoip/NOTICE" "${dir}/geoip/ipinfo_lite.mmdb" "${GEOIP_DIR}/"
+  fi
   install -D -m 0644 "${dir}/systemd/edgeweir-node.service" /etc/systemd/system/edgeweir-node.service
   install -d -o edgeweir -g edgeweir -m 0700 "$STATE_DIR"
   install -d -o edgeweir -g edgeweir -m 0750 "$CACHE_DIR"
@@ -653,6 +662,14 @@ install_package() {
       ;;
     tar) install_tarball ;;
   esac
+  # Package upgrades can keep an existing directory's restrictive mode.
+  if [ -f "${GEOIP_DIR}/ipinfo_lite.mmdb" ]; then
+    chmod 0755 "$GEOIP_DIR"
+    chmod 0644 "${GEOIP_DIR}/ipinfo_lite.mmdb"
+    if [ -f "${GEOIP_DIR}/NOTICE" ]; then
+      chmod 0644 "${GEOIP_DIR}/NOTICE"
+    fi
+  fi
   getent passwd edgeweir >/dev/null 2>&1 || die "the package did not create the edgeweir user"
   [ -d "$STATE_DIR" ] || die "the package did not create ${STATE_DIR}"
 }

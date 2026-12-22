@@ -1459,7 +1459,7 @@ Content settings other than the defaults need node capability `site-content-v1`.
 
 ### Site features object
 
-Each field is `{ available, reason }`: `available` is a boolean; when an active node of the cluster lacks the capability, `available` is `false` and `reason` is `nodes`, else `reason` is `null`. With `available` `false` the operator can still turn the feature on through the API; nodes without the capability keep their configuration.
+Each field is `{ available, reason }`: `available` is a boolean; when an active node of the cluster lacks the capability, `available` is `false` and `reason` is `nodes`, else `reason` is `null`. Saving enabled geo access or rules without the required GeoIP data returns 409 `NODE_CAPABILITY_REQUIRED`. You can still disable or remove them.
 
 | Field | Node capability | Feature |
 | --- | --- | --- |
@@ -1485,6 +1485,9 @@ Each field is `{ available, reason }`: `available` is a boolean; when an active 
 | `clientCertificate` | `client-cert-v1` | Client certificates and the `tls.client.*` fields |
 | `accessAuth` | `access-auth-v1` | Access authentication |
 | `accessControl` | `access-control-v1` | Access control |
+| `geoCountry` | `geoip-city-v1` | Country |
+| `geoSubdivision` | `geoip-city-v1`, `geoip-subdivision-v1` | First-level subdivision. Older nodes without `geoip-country-v1` need only `geoip-city-v1` |
+| `geoAsn` | `geoip-asn-v1` | ASN and AS name |
 | `encodedPaths` | `encoded-path-exemptions-v1` | Encoded path exceptions |
 | `wafV2` | `waf-v2` | WAF actions ban, respond, close and skip, access log lines from log rules, rate limit bans, the config rules' CRS override, CRS exclusions by path or target |
 | `rulesBody` | `rules-body-v1` | Request body fields and `form_value` / `json_value` in rules |

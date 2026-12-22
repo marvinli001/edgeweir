@@ -108,7 +108,7 @@ Local unix sockets (no TCP listener):
 | --- | --- |
 | `/usr/bin/edgeweir-node` | Agent (same path for tar.gz installs; `/usr/local/bin/edgeweir-node` in the image) |
 | `/usr/share/edgeweir-node/lua/edgeweir/` | Lua modules |
-| `/usr/share/edgeweir-node/geoip/` | Bundled IPinfo Lite and `NOTICE` (container image only) |
+| `/usr/share/edgeweir-node/geoip/` | Bundled IPinfo Lite and `NOTICE` |
 | `/usr/lib/edgeweir-openresty/` | OpenResty: `nginx/sbin/nginx`, `luajit/`, `lualib/`; `modules/` and `lib/libmodsecurity.so.3` come from `edgeweir-openresty-modsecurity` |
 | `/usr/share/edgeweir-openresty/` | OWASP CRS (`crs/`) and `modsecurity/unicode.mapping` |
 | `/etc/default/edgeweir-node` | Environment of the service (deb, rpm; local edits are kept), see [Node configuration](configuration.en.md) |

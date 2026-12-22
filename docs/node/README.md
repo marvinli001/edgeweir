@@ -108,7 +108,7 @@ systemd: edgeweir-node.service（用户 edgeweir）
 | --- | --- |
 | `/usr/bin/edgeweir-node` | agent（tar.gz 安装同样位置；镜像为 `/usr/local/bin/edgeweir-node`） |
 | `/usr/share/edgeweir-node/lua/edgeweir/` | Lua 模块 |
-| `/usr/share/edgeweir-node/geoip/` | 内置 IPinfo Lite 与 `NOTICE`（仅容器镜像） |
+| `/usr/share/edgeweir-node/geoip/` | 内置 IPinfo Lite 与 `NOTICE` |
 | `/usr/lib/edgeweir-openresty/` | OpenResty：`nginx/sbin/nginx`、`luajit/`、`lualib/`；`modules/` 与 `lib/libmodsecurity.so.3` 来自 `edgeweir-openresty-modsecurity` |
 | `/usr/share/edgeweir-openresty/` | OWASP CRS（`crs/`）与 `modsecurity/unicode.mapping` |
 | `/etc/default/edgeweir-node` | 服务的环境变量（deb、rpm；保留本地修改），见 [节点配置](configuration.md) |

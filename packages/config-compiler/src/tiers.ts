@@ -60,6 +60,8 @@ interface ChooseTiersInput {
   upperNodeGroupIds?: readonly string[];
   /** The hops chosen last time: an upper tier stays while it is not clearly slower. */
   previous?: readonly TierHopModel[] | null;
+  /** Keep eligible automatic choices during the site's minimum residence time. */
+  hold?: boolean;
 }
 
 /**
@@ -67,8 +69,8 @@ interface ChooseTiersInput {
  * factor of the fastest plus TIER_HYSTERESIS_MS, so that measurement noise
  * does not move a site's cache between nodes.
  */
-const TIER_HYSTERESIS_FACTOR = 1.2;
-const TIER_HYSTERESIS_MS = 5;
+const TIER_HYSTERESIS_FACTOR = 1.35;
+const TIER_HYSTERESIS_MS = 10;
 
 const idle = (idleReason: TierIdleReason): TierChoice => ({ hops: [], idleReason });
 
@@ -94,6 +96,7 @@ function pick(
   nodes: readonly TierCandidate[],
   rtt: (id: string) => number | null,
   previous: string | undefined,
+  hold: boolean,
 ) {
   const best = [...nodes].sort(byLatency(rtt))[0];
   if (!best || previous === undefined || previous === best.id) return best;
@@ -101,7 +104,7 @@ function pick(
   const bestRtt = rtt(best.id);
   const keptRtt = kept ? rtt(kept.id) : null;
   if (!kept) return best;
-  if (bestRtt === null) return kept;
+  if (hold || bestRtt === null) return kept;
   if (keptRtt !== null && keptRtt <= bestRtt * TIER_HYSTERESIS_FACTOR + TIER_HYSTERESIS_MS)
     return kept;
   return best;
@@ -138,7 +141,7 @@ const regionKey = (n: TierCandidate) => n.regionId ?? "";
  *   at most three each, those of the node's region first, then by latency.
  */
 export function chooseTiers(input: ChooseTiersInput): TierChoice {
-  const { candidates, rtt, previous } = input;
+  const { candidates, rtt, previous, hold = false } = input;
   if (candidates.length < 2) return idle("single_node");
   const capable = candidates.filter((n) => n.upper);
   const upper = (n: TierCandidate, reason: TierReason): TierUpperModel => ({
@@ -192,10 +195,19 @@ export function chooseTiers(input: ChooseTiersInput): TierChoice {
         members.filter((m) => m.upper),
         rtt,
         prevInRegion,
+        hold,
       );
       if (u) chosen.set(region, u);
     }
-    const fastest = pick([...chosen.values()], rtt, undefined);
+    const withoutUpper = new Set(
+      candidates.filter((n) => !chosen.has(regionKey(n))).map((n) => n.id),
+    );
+    const fastest = pick(
+      [...chosen.values()],
+      rtt,
+      previousUpper(previous, ["region_upper"], withoutUpper),
+      hold,
+    );
     for (const node of candidates) {
       const u = chosen.get(regionKey(node)) ?? fastest;
       if (u && u.id !== node.id) hops.set(node.id, [upper(u, "region_upper")]);
@@ -210,13 +222,25 @@ export function chooseTiers(input: ChooseTiersInput): TierChoice {
     measured,
     rtt,
     previousUpper(previous, ["lowest_latency", "global_upper"]),
+    hold,
   ) as TierCandidate;
   const others = measured.filter((n) => n.id !== primary.id);
   const elsewhere =
     primary.regionId === null
       ? others.filter((n) => n.regionId !== null)
       : others.filter((n) => n.regionId !== primary.regionId);
-  const fallback = pick(elsewhere, rtt, previousUpper(previous, ["fallback_region"]));
+  // Regional tiers already have a global upper. Only direct lowers use a fallback.
+  const upperRegions = new Set(capable.map(regionKey));
+  const needsFallback =
+    input.topology === "smart" ||
+    candidates.some(
+      (n) =>
+        n.id !== primary.id &&
+        (n.regionId === null || n.regionId === primary.regionId || !upperRegions.has(regionKey(n))),
+    );
+  const fallback = needsFallback
+    ? pick(elsewhere, rtt, previousUpper(previous, ["fallback_region"]), hold)
+    : undefined;
 
   if (input.topology === "smart") {
     for (const node of candidates) {
@@ -239,6 +263,7 @@ export function chooseTiers(input: ChooseTiersInput): TierChoice {
       members.filter((m) => m.upper),
       rtt,
       members.some((m) => m.id === prev) ? prev : undefined,
+      hold,
     );
     if (hub) hubs.set(region, hub);
   }

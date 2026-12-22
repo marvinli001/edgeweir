@@ -28,7 +28,7 @@ import {
 } from "drizzle-orm";
 import type * as z from "zod";
 import {
-  cacheConditionLists,
+  checkCacheConditions,
   storedCacheExpression,
   structuredForm,
 } from "../lib/cache-conditions";
@@ -690,7 +690,11 @@ export const CACHE_RULE_FIELDS = [
  * (index + 1) × 10), so rules apply in a fixed order; a rule saved
  * unchanged keeps its id, so saving the same rules again publishes nothing.
  */
-async function replaceCacheRules(tx: Tx, site: { id: string }, rules: CacheRuleInput[]) {
+async function replaceCacheRules(
+  tx: Tx,
+  site: { id: string; clusterId: string },
+  rules: CacheRuleInput[],
+) {
   const priorities = new Set<number>();
   for (const [i, rule] of rules.entries()) {
     const priority = rule.priority ?? (i + 1) * 10;
@@ -698,19 +702,13 @@ async function replaceCacheRules(tx: Tx, site: { id: string }, rules: CacheRuleI
       fail("CACHE_RULE_PRIORITY_DUPLICATE", "cache rule priorities must be unique", { priority });
     priorities.add(priority);
   }
+  const expressions = rules.map(storedCacheExpression);
+  const references = await checkCacheConditions(tx, site.clusterId, expressions);
   const previous = await tx
     .delete(schema.cacheRule)
     .where(eq(schema.cacheRule.siteId, site.id))
     .returning();
   if (rules.length === 0) return;
-  const expressions = rules.map(storedCacheExpression);
-  const references = expressions.map((expression) => {
-    try {
-      return cacheConditionLists(expression);
-    } catch (error) {
-      return fail("RULE_INVALID", `invalid cache rule condition: ${(error as Error).message}`);
-    }
-  });
   const bindings = references.some((names) => names.length)
     ? listBindings(await availableLists(tx, true))
     : {};

@@ -525,6 +525,46 @@ describe("access control (G13)", async () => {
   });
 
   describe("nodes (0.4)", () => {
+    it("checks the requested GeoIP data before saving, but lets an operator turn it off", async () => {
+      const base = ["tls-v1", ACCESS_CONTROL_FEATURE];
+      const lite = [...base, "geoip-city-v1", "geoip-country-v1", "geoip-asn-v1"];
+      const id = otherSiteId;
+      await save({ geo: { enabled: false } });
+      await setNodeFeatures(lite);
+      expect(await admin.sites.features({ id })).toMatchObject({
+        geoCountry: { available: true },
+        geoSubdivision: { available: false, reason: "nodes" },
+        geoAsn: { available: true },
+      });
+      await expect(
+        save({ geo: { enabled: true, subdivisions: ["US-CA"] } }, id),
+      ).rejects.toMatchObject({
+        code: "NODE_CAPABILITY_REQUIRED",
+        data: { features: "geoip-subdivision-v1", nodes: "edge-g13" },
+      });
+      const geo = { enabled: true, countries: ["US"], asns: [64512] };
+      await save({ geo }, id);
+      await setNodeFeatures(base);
+      const before = (await config()).row.revision;
+      await expect(save({ geo }, siteId)).rejects.toMatchObject({
+        code: "NODE_CAPABILITY_REQUIRED",
+        data: { features: "geoip-city-v1, geoip-asn-v1", nodes: "edge-g13" },
+      });
+      const copy = await admin.sites.copySettings({
+        id,
+        targetIds: [siteId],
+        parts: ["accessControl"],
+      });
+      expect(copy.targets[0]?.error?.code).toBe("NODE_CAPABILITY_REQUIRED");
+      expect((await config()).row.revision).toBe(before);
+      await save({ geo: { ...geo, enabled: false } }, id);
+      expect((await access(id))?.geo).toBeUndefined();
+      expect((await config()).ir.requiredFeatures.some((f) => f.startsWith("geoip-"))).toBe(false);
+      expect((await config()).row.revision).toBeGreaterThan(before);
+      await setNodeFeatures([...base, "geoip-city-v1", "geoip-asn-v1"]);
+      expect((await admin.sites.features({ id })).geoSubdivision?.available).toBe(true);
+    });
+
     it("holds access control for changes without the operator while a node lacks access-control-v1", async () => {
       await save({
         siteLists: { blockListIds: [], allowListIds: [] },
@@ -689,6 +729,20 @@ describe("access control (G13)", async () => {
       ]);
     }
     const path = `/sites/${siteId}/access-control`;
+    await setNodeFeatures(["tls-v1", ACCESS_CONTROL_FEATURE]);
+    const features = await api(reader, "GET", `/sites/${siteId}/features`);
+    expect(features.status).toBe(200);
+    expect(features.json).toMatchObject({
+      geoCountry: { available: false, reason: "nodes" },
+      geoSubdivision: { available: false, reason: "nodes" },
+      geoAsn: { available: false, reason: "nodes" },
+    });
+    const blocked = await api(writer, "PATCH", path, { geo: { enabled: true, countries: ["NZ"] } });
+    expect(blocked.status).toBe(409);
+    expect(blocked.json).toMatchObject({
+      code: "NODE_CAPABILITY_REQUIRED",
+      data: { features: "geoip-city-v1", nodes: "edge-g13" },
+    });
     const body = { securityHeaders: { nosniff: true } };
     const readOnly = await api(reader, "PATCH", path, body);
     expect([readOnly.status, readOnly.json.code]).toEqual([403, "ACCESS_KEY_READ_ONLY"]);

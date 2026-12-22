@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   type AiCrawlSiteSettings,
   type ErrorPage,
+  geoAccessRequirements,
+  geoRuleRequirements,
   type ImageConvertSettings,
   type MarkdownSettings,
   type Revision,
@@ -14,6 +16,7 @@ import {
   type SiteCopyPreview,
   type SiteCopyResult,
   type SitePorts,
+  siteRuleInput,
   type TlsSettings,
   tlsSettings,
   WAF_DEFAULTS,
@@ -23,11 +26,13 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { type AuthSecret, openAuthSecret, sealAuthSecret } from "../lib/access-auth-secrets";
 import { readAccessControl } from "../lib/access-control";
+import { checkCacheConditions, storedCacheExpression } from "../lib/cache-conditions";
 import { readCacheKey } from "../lib/cache-key";
 import type { MasterKey } from "../lib/envelope";
 import { fail } from "../lib/errors";
 import { readImageConvert } from "../lib/image-convert";
 import { readMarkdown } from "../lib/markdown";
+import { assertGeoFeatures } from "../lib/node-features";
 import { readActiveHealthCheck, readSessionAffinity } from "../lib/pool-settings";
 import { formatDomain, normalizeDomains } from "../lib/site-domains";
 import { PURGE_KEY, siteSecretBinding, storeSiteSecret } from "../lib/site-secrets";
@@ -301,7 +306,8 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
         .orderBy(asc(schema.cacheRule.priority), asc(schema.cacheRule.createdAt));
       return rows.map((row) => pick(row, CACHE_RULE_FIELDS));
     },
-    async plan(tx, _target, rules) {
+    async plan(tx, target, rules) {
+      await checkCacheConditions(tx, target.clusterId, rules.map(storedCacheExpression));
       await shareLists(
         tx,
         rules.flatMap((rule) => rule.listIds),
@@ -410,7 +416,13 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
     },
     async plan(tx, target, value) {
       const groups = await siteOriginGroups(tx, target.id);
+      const geo: string[] = [];
       for (const rule of value.rules) {
+        if (rule.enabled) {
+          const parsed = siteRuleInput.safeParse(rule);
+          if (!parsed.success) fail("RULE_INVALID", `invalid rule: ${rule.name}`);
+          geo.push(...geoRuleRequirements(parsed.data));
+        }
         const group = actionOriginGroup(rule.action);
         if (group && !groups.has(group))
           fail("ORIGIN_GROUP_UNKNOWN", `rule ${rule.name} chooses origin group ${group}`, {
@@ -418,6 +430,7 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
             rule: rule.name,
           });
       }
+      await assertGeoFeatures(tx, [target.clusterId], geo);
       await shareLists(
         tx,
         value.rules.flatMap((rule) => rule.listIds),
@@ -519,7 +532,8 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
     async read(_db, site) {
       return readAccessControl(site);
     },
-    async plan(tx, _target, value) {
+    async plan(tx, target, value) {
+      await assertGeoFeatures(tx, [target.clusterId], geoAccessRequirements(value.geo));
       await checkSiteLists(tx, value.siteLists);
       await shareLists(tx, [...value.siteLists.blockListIds, ...value.siteLists.allowListIds]);
       return value;

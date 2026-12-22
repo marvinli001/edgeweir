@@ -25,9 +25,9 @@ Published on [GitHub Releases](https://github.com/marvinli001/edgeweir-node/rele
 
 | File | Content |
 | --- | --- |
-| `edgeweir-node_<version>_amd64.deb`, `_arm64.deb` | Agent, Lua modules, systemd units, `/etc/default/edgeweir-node`; depends on `edgeweir-openresty (>= 1.31.1.1-3)`, recommends `edgeweir-openresty-modsecurity` and `nftables` |
+| `edgeweir-node_<version>_amd64.deb`, `_arm64.deb` | Agent, Lua modules, IPinfo Lite with its NOTICE, systemd units, `/etc/default/edgeweir-node`; depends on `edgeweir-openresty (>= 1.31.1.1-3)`, recommends `edgeweir-openresty-modsecurity` and `nftables` |
 | `edgeweir-node-<version>-1.x86_64.rpm`, `.aarch64.rpm` | As above |
-| `edgeweir-node_<version>_linux_amd64.tar.gz`, `_linux_arm64.tar.gz` | Directory `edgeweir-node_<version>_linux_<arch>/`: `edgeweir-node`, `lua/edgeweir/`, `systemd/edgeweir-node.service`, `systemd/edgeweir-probe.service`, `LICENSE`, `NOTICE` |
+| `edgeweir-node_<version>_linux_amd64.tar.gz`, `_linux_arm64.tar.gz` | Directory `edgeweir-node_<version>_linux_<arch>/`: `edgeweir-node`, `lua/edgeweir/`, `geoip/`, `systemd/edgeweir-node.service`, `systemd/edgeweir-probe.service`, `LICENSE`, `NOTICE` |
 | `edgeweir-openresty_1.31.1.1-3_<arch>.deb`, `edgeweir-openresty-1.31.1.1-3.<arch>.rpm` | OpenResty in `/usr/lib/edgeweir-openresty/`; deb and rpm only |
 | `edgeweir-openresty-modsecurity_1.31.1.1-3_<arch>.deb`, `.rpm` | ModSecurity module and OWASP CRS 4.29.0; without it the node does not support [OWASP CRS](../guide/waf.en.md) |
 | `*.sbom.json` | SBOM (SPDX) of every archive, package and edgeweir-openresty |
@@ -321,6 +321,10 @@ sudo useradd --system --gid edgeweir --home-dir /var/lib/edgeweir-node --no-crea
 sudo install -m 0755 edgeweir-node /usr/bin/edgeweir-node
 sudo install -d -m 0755 /usr/share/edgeweir-node/lua/edgeweir
 sudo install -m 0644 lua/edgeweir/*.lua /usr/share/edgeweir-node/lua/edgeweir/
+if [ -d geoip ]; then
+  sudo install -d -m 0755 /usr/share/edgeweir-node/geoip
+  sudo install -m 0644 geoip/ipinfo_lite.mmdb geoip/NOTICE /usr/share/edgeweir-node/geoip/
+fi
 sudo install -D -m 0644 systemd/edgeweir-node.service /etc/systemd/system/edgeweir-node.service
 sudo install -d -o edgeweir -g edgeweir -m 0700 /var/lib/edgeweir-node
 sudo install -d -o edgeweir -g edgeweir -m 0750 /var/cache/edgeweir-node

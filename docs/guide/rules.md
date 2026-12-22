@@ -511,7 +511,7 @@ API：`GET`、`POST /api/v1/ip-lists`，`PUT`、`DELETE /api/v1/ip-lists/{id}`�
 | 直连对端 | 读取 `ip.peer` 的配置需要 `client-ip-v1` |
 | WAF 动作与请求体 | 封禁、自定义响应、断开连接、跳过、写入访问日志、超额后封禁与覆盖设置的「OWASP CRS」需要 `waf-v2`；请求体字段与 `form_value`、`json_value` 需要 `rules-body-v1`；`http.request.bot.*` 需要 `challenge-v2`。没有用到的配置不变 |
 | 已有配置 | 没有用到规则扩展的配置与之前相同，不要求 `rules-v2`；构建器形状的缓存规则仍以原来的结构化条件下发；没有用到 `rules-v3` 各项的配置同样逐字节不变 |
-| 控制台与 AccessKey | 保存时即使集群内有活动节点缺少所需能力也照常发布；缺少能力的节点保留 last-known-good 配置，**集群与节点** 中显示「需要升级」，见[节点升级](node-upgrades.md) |
+| 控制台与 AccessKey | 启用规则所需的 GeoIP 数据必须在目标集群所有活动节点上可用，全局规则检查所有集群。缺少数据时保存、复制和恢复均返回 `NODE_CAPABILITY_REQUIRED`，仍可停用或删除规则。其他能力缺失时照常发布；缺少能力的节点保留 last-known-good 配置，**集群与节点** 中显示「需要升级」，见[节点升级](node-upgrades.md) |
 | 服务账号与后台任务 | 它们发布的配置引入新能力时，检查集群内所有活动节点（含暂时离线的节点）；有节点缺少能力时拒绝（`NODE_CAPABILITY_REQUIRED`，「节点尚不支持：…（<节点>）」），原配置与版本不变 |
 | 界面 | 集群有活动节点缺少 `rules-v2` 时，「规则」「缓存」「批量重定向」视图显示「集群中有节点不支持规则扩展」，不能再选用规则扩展（「源站覆盖」「压缩算法」动作、压缩阶段的「添加规则」、只在配置阶段可用的覆盖项等），已设置的项仍可修改或清除；「批量重定向」只读。否则缺少 `rules-v3`、`waf-v2`、`rules-body-v1` 或 `challenge-v2` 之一时，「规则」视图显示「集群中有节点不支持」：缺少 `rules-v3` 时菜单不列 `rules-v3` 的字段与条件，「表达式」值、「追加」与 303 不能新选；缺少 `waf-v2` 时封禁、自定义响应、断开连接、跳过不能新选，「写入访问日志」「超额后封禁（秒）」与覆盖设置的「OWASP CRS」不能新设；缺少 `rules-body-v1` 或 `challenge-v2` 时菜单不列请求体或爬虫的字段与条件。已设置的项仍可修改或清除。「错误页」视图不列 `{{time}}`、`{{path}}`，模板用到它们时显示同样的提示。全局规则页不做这些检查 |
 | 未知能力 | 节点拒绝含未知能力或未知枚举的配置，继续使用 last-known-good |
@@ -522,7 +522,7 @@ GeoIP 字段读取节点本地的 MMDB 文件。节点不自动下载更新，�
 
 | 数据库 | 字段 | 获取方式 | 许可证与更新 | 署名 |
 | --- | --- | --- | --- | --- |
-| [IPinfo Lite](https://ipinfo.io/lite) | 国家、ASN | 节点发布镜像内置；安装包和压缩包节点从 IPinfo 下载（免费账号） | CC BY-SA 4.0；IPinfo 每日更新，镜像内为构建当天的快照 | IP address data is powered by [IPinfo](https://ipinfo.io) |
+| [IPinfo Lite](https://ipinfo.io/lite) | 国家、ASN | 发布镜像及含数据库的安装包和压缩包内置 | CC BY-SA 4.0；IPinfo 每日更新，镜像内为构建当天的快照 | IP address data is powered by [IPinfo](https://ipinfo.io) |
 | City MMDB，如 [DB-IP Lite](https://db-ip.com/db/lite.php) City | 国家、一级行政区 | 运营者下载 | DB-IP Lite：CC BY 4.0，按月更新 | [IP Geolocation by DB-IP](https://db-ip.com) |
 | ASN MMDB，如 DB-IP Lite ASN | ASN | 运营者下载 | 同上 | 同上 |
 
@@ -530,11 +530,11 @@ GeoIP 字段读取节点本地的 MMDB 文件。节点不自动下载更新，�
 | --- | --- |
 | 优先级 | 国家和 ASN 优先取 IPinfo Lite，无记录时取 City / ASN MMDB |
 | 一级行政区 | 只来自 City MMDB；City MMDB 的国家与最终国家一致时才有值 |
-| 镜像内置数据 | `/usr/share/edgeweir-node/geoip/ipinfo_lite.mmdb`，构建时按 IPinfo 公布的 sha256 校验；同目录 `NOTICE` 记录下载时间和 sha256 |
+| 内置数据 | `/usr/share/edgeweir-node/geoip/ipinfo_lite.mmdb`，构建时按 IPinfo 公布的 sha256 校验；同目录 `NOTICE` 记录下载时间和 sha256 |
 | 控制台 | **访问控制 → 防护设置**（`/protection`）的「GeoIP 数据库」卡片：每个节点一行，「国家」「省份」「ASN」三列显示「可用」或「未配置」（分别对应节点上报的 `geoip-city-v1`、`geoip-subdivision-v1`、`geoip-asn-v1`），每 30 秒刷新；标题旁「配置数据库」链接到本页，底部为 IPinfo 署名链接 |
 
 1. 容器节点使用发布镜像时，国家和 ASN 无需配置；更新数据时拉取新镜像，或挂载另行下载的副本并设置 `EDGEWEIR_GEOIP_IPINFO`。
-2. 安装包或压缩包节点：从 IPinfo 下载 `ipinfo_lite.mmdb`。需要按一级行政区匹配时，另外下载 City MMDB。核对来源、许可和完整性，记录下载日期。
+2. 通过 `install.sh` 安装含数据库的 `.deb`、`.rpm` 或 `.tar.gz` 后，节点默认自动加载 IPinfo Lite。仅在包中未附带数据或需自行更新时从 IPinfo 下载 `ipinfo_lite.mmdb`。需要按一级行政区匹配时，另外下载 City MMDB。核对来源、许可和完整性，记录下载日期。
 3. 把文件放在节点可读的只读目录，为节点设置环境变量：
 
    ```bash title="/etc/default/edgeweir-node"
@@ -553,7 +553,7 @@ GeoIP 字段读取节点本地的 MMDB 文件。节点不自动下载更新，�
 
 | 变量 | 参数 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `EDGEWEIR_GEOIP_IPINFO` | `--geoip-ipinfo` | `auto` | IPinfo Lite MMDB 路径；`auto` 使用镜像内置的数据库（存在时），`off` 关闭 |
+| `EDGEWEIR_GEOIP_IPINFO` | `--geoip-ipinfo` | `auto` | IPinfo Lite MMDB 路径；`auto` 使用内置的数据库（存在时），`off` 关闭 |
 | `EDGEWEIR_GEOIP_CITY` | `--geoip-city` | 空 | City MMDB 路径 |
 | `EDGEWEIR_GEOIP_ASN` | `--geoip-asn` | 空 | ASN MMDB 路径 |
 
@@ -562,7 +562,7 @@ GeoIP 字段读取节点本地的 MMDB 文件。节点不自动下载更新，�
 | 能力上报 | 有国家数据（IPinfo Lite 或 City MMDB）时上报 `geoip-city-v1` 与 `geoip-country-v1`，有 City MMDB 时上报 `geoip-subdivision-v1`，有 ASN 数据（IPinfo Lite 或 ASN MMDB）时上报 `geoip-asn-v1` |
 | 旧版节点 | 未上报 `geoip-country-v1` 的节点只在有 City MMDB 时上报 `geoip-city-v1`，控制台视其具备 `geoip-subdivision-v1` |
 | 缺少能力 | 节点拒绝使用其缺少的 GeoIP 字段的配置，保留 last-known-good |
-| 文件无效 | 指定的 MMDB 文件无效或数据库类型不符时节点 agent 不能启动；镜像内置的 IPinfo Lite 无效时 agent 记录错误并不使用它 |
+| 文件无效 | 指定的 MMDB 文件无效或数据库类型不符时节点 agent 不能启动；内置的 IPinfo Lite 无效时 agent 记录错误并不使用它 |
 | 查询 | agent 读取文件，经权限 0600 的本机 Unix socket 向 Lua worker 提供结果；每个 worker 缓存最多 10000 个结果、有效期 5 分钟；规则与访问控制的查询超时 200 毫秒，每次都重试 |
 | 查询失败 | 网站规则、全局规则（含值表达式）或缓存规则条件使用 GeoIP 字段时，该网站的每个请求都要查询；服务不可用时这些请求返回 503 |
 | 更新 | 先在一个节点替换文件或镜像并重启、验证，再更新其余节点；不要原地改写正在使用的 MMDB |

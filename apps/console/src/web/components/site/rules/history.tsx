@@ -7,9 +7,12 @@ import * as React from "react";
 import { Button } from "@/components/arc/button/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/arc/dialog/dialog";
 import { ControlledConfirmDialog } from "@/components/confirm-dialog";
+import { DisabledHint } from "@/components/disabled-hint";
 import { SafetyNote } from "@/components/safety-note";
+import { GeoLocks } from "@/components/site/expression-editor";
 import { actionLabel, phaseLabel } from "@/components/site/rules/labels";
 import { EmptyState, QueryView } from "@/components/states";
+import { geoNotice, geoRestoreLocked } from "@/lib/geoip";
 import { formatDateTime, m } from "@/lib/i18n";
 import { client, orpc } from "@/lib/orpc";
 import type { Kind } from "@/lib/rule-actions";
@@ -168,6 +171,35 @@ function RestoreConfirm({ target, onClose }: { target: RuleVersion | null; onClo
   );
 }
 
+function RestoreButton({
+  version,
+  same,
+  onClick,
+  testId,
+}: {
+  version: RuleVersion;
+  same?: boolean;
+  onClick: () => void;
+  testId: string;
+}) {
+  const missing = React.useContext(GeoLocks);
+  const blocked = geoRestoreLocked(missing, version.rule);
+  return (
+    <DisabledHint reason={blocked && geoNotice(missing)}>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled={same || blocked}
+        data-testid={testId}
+        onClick={onClick}
+      >
+        {m.rules_restore()}
+      </Button>
+    </DisabledHint>
+  );
+}
+
 /** One version: what and who, opened to compare it with the rule as saved now. */
 function VersionItem({
   version,
@@ -204,16 +236,12 @@ function VersionItem({
               .join(" · ")}
           </span>
         </button>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={same}
-          data-testid="rule-version-restore"
+        <RestoreButton
+          version={version}
+          same={same}
+          testId="rule-version-restore"
           onClick={onRestore}
-        >
-          {m.rules_restore()}
-        </Button>
+        />
       </div>
       {open ? (
         <div className="animate-enter px-6 pb-4">
@@ -352,15 +380,11 @@ export function DeletedRules() {
                             .join(" · ")}
                         </span>
                       </button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        data-testid="rule-deleted-restore"
+                      <RestoreButton
+                        version={version}
+                        testId="rule-deleted-restore"
                         onClick={() => setTarget(version)}
-                      >
-                        {m.rules_restore()}
-                      </Button>
+                      />
                     </div>
                     {opened === version.ruleId ? (
                       <div className="animate-enter px-6 pb-4">

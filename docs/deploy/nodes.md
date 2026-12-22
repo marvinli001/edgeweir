@@ -25,9 +25,9 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `edgeweir-node_<版本>_amd64.deb`、`_arm64.deb` | agent、Lua 模块、systemd 单元、`/etc/default/edgeweir-node`；依赖 `edgeweir-openresty (>= 1.31.1.1-3)`，推荐 `edgeweir-openresty-modsecurity` 与 `nftables` |
+| `edgeweir-node_<版本>_amd64.deb`、`_arm64.deb` | agent、Lua 模块、IPinfo Lite 及其 NOTICE、systemd 单元、`/etc/default/edgeweir-node`；依赖 `edgeweir-openresty (>= 1.31.1.1-3)`，推荐 `edgeweir-openresty-modsecurity` 与 `nftables` |
 | `edgeweir-node-<版本>-1.x86_64.rpm`、`.aarch64.rpm` | 同上 |
-| `edgeweir-node_<版本>_linux_amd64.tar.gz`、`_linux_arm64.tar.gz` | 目录 `edgeweir-node_<版本>_linux_<架构>/`：`edgeweir-node`、`lua/edgeweir/`、`systemd/edgeweir-node.service`、`systemd/edgeweir-probe.service`、`LICENSE`、`NOTICE` |
+| `edgeweir-node_<版本>_linux_amd64.tar.gz`、`_linux_arm64.tar.gz` | 目录 `edgeweir-node_<版本>_linux_<架构>/`：`edgeweir-node`、`lua/edgeweir/`、`geoip/`、`systemd/edgeweir-node.service`、`systemd/edgeweir-probe.service`、`LICENSE`、`NOTICE` |
 | `edgeweir-openresty_1.31.1.1-3_<架构>.deb`、`edgeweir-openresty-1.31.1.1-3.<架构>.rpm` | OpenResty，`/usr/lib/edgeweir-openresty/`；只有 deb 与 rpm |
 | `edgeweir-openresty-modsecurity_1.31.1.1-3_<架构>.deb`、`.rpm` | ModSecurity 模块与 OWASP CRS 4.29.0；不安装时该节点不支持 [OWASP CRS](../guide/waf.md) |
 | `*.sbom.json` | 每个压缩包、安装包与 edgeweir-openresty 的 SBOM（SPDX） |
@@ -321,6 +321,10 @@ sudo useradd --system --gid edgeweir --home-dir /var/lib/edgeweir-node --no-crea
 sudo install -m 0755 edgeweir-node /usr/bin/edgeweir-node
 sudo install -d -m 0755 /usr/share/edgeweir-node/lua/edgeweir
 sudo install -m 0644 lua/edgeweir/*.lua /usr/share/edgeweir-node/lua/edgeweir/
+if [ -d geoip ]; then
+  sudo install -d -m 0755 /usr/share/edgeweir-node/geoip
+  sudo install -m 0644 geoip/ipinfo_lite.mmdb geoip/NOTICE /usr/share/edgeweir-node/geoip/
+fi
 sudo install -D -m 0644 systemd/edgeweir-node.service /etc/systemd/system/edgeweir-node.service
 sudo install -d -o edgeweir -g edgeweir -m 0700 /var/lib/edgeweir-node
 sudo install -d -o edgeweir -g edgeweir -m 0750 /var/cache/edgeweir-node

@@ -10,6 +10,8 @@ import {
   ERROR_PAGES_V1_STATUSES,
   EXTENSIONS_EARLY_HINTS_FEATURE,
   EXTENSIONS_NODE_FEATURE,
+  GEO_SUBDIVISION,
+  geoExpressionRequirements,
   L4_FEATURE,
   L4_V2_FEATURE,
   UNKNOWN_HOST_FEATURE,
@@ -238,16 +240,7 @@ function rulesV3Used(config: NodeConfig, rules: EdgeRule[]): boolean {
  * console only, see nodeRequirements.
  */
 export function geoFeatures(expression: Expression): string[] {
-  // A call's field is the function's name.
-  const field = expression.op === "call" ? "" : expression.field;
-  return [
-    ...(field === "ip.geoip.asnum" || field === "ip.geoip.as_name"
-      ? ["geoip-asn-v1"]
-      : field.startsWith("ip.geoip.")
-        ? ["geoip-city-v1"]
-        : []),
-    ...expression.children.flatMap(geoFeatures),
-  ];
+  return geoExpressionRequirements(expression).filter((feature) => feature !== GEO_SUBDIVISION);
 }
 
 /**

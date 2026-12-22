@@ -5,6 +5,7 @@ import {
   type Cidr,
   cidrContains,
   formatIp,
+  geoAccessRequirements,
   type IpAddress,
   type IpCheckInput,
   type IpCheckResult,
@@ -18,6 +19,7 @@ import { asc, eq } from "drizzle-orm";
 import { readAccessControl } from "../lib/access-control";
 import { fail } from "../lib/errors";
 import { lockIpLists } from "../lib/locks";
+import { assertGeoFeatures } from "../lib/node-features";
 import { assertUpdatedAt, nextUpdatedAt } from "../lib/updated-at";
 import type { Actor } from "./audit";
 import { listBans } from "./bans";
@@ -131,6 +133,7 @@ export async function updateAccessControl(
       if (JSON.stringify(value) !== JSON.stringify(before[part])) changed.push(part);
     }
     if (input.siteLists) await checkSiteLists(tx, input.siteLists);
+    if (input.geo) await assertGeoFeatures(tx, [site.clusterId], geoAccessRequirements(input.geo));
     const updated = await storeAccessControl(tx, site, after);
     await publishSiteChange(tx, ctx.actor, site, {
       reason: "site_access_control_updated",
