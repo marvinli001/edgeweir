@@ -1,30 +1,30 @@
 @layer components {
   .badge {
     display: inline-flex;
-    min-height: 24px;
+    min-height: 22px;
     align-items: center;
-    border: 1px solid var(--badge-border, transparent);
-    border-radius: var(--arc-radius-badge);
+    border: 1px solid color-mix(in oklab, currentColor var(--arc-status-edge), var(--arc-surface));
+    border-radius: var(--arc-radius-pill);
     padding: 0 8px;
     color: var(--badge-foreground, var(--arc-foreground));
-    background: var(--badge-background, var(--arc-surface));
+    background: color-mix(in oklab, currentColor var(--arc-status-tint), var(--arc-surface));
     font-size: var(--arc-text-xs);
-    font-weight: var(--arc-weight-regular);
+    font-weight: 500;
     line-height: 1;
     white-space: nowrap;
     /* Clip keeps the inline baseline while the pill morphs around swapped text. */
     overflow: clip;
     transition:
-      border-color var(--arc-duration-standard) var(--arc-ease-standard),
-      background-color var(--arc-duration-standard) var(--arc-ease-standard),
-      color var(--arc-duration-standard) var(--arc-ease-standard);
+      border-color var(--arc-duration-fast) var(--arc-ease-standard),
+      background-color var(--arc-duration-fast) var(--arc-ease-standard),
+      color var(--arc-duration-fast) var(--arc-ease-standard);
+    letter-spacing: 0;
+    box-sizing: border-box;
   }
-
-  /* Dense rows: 20px. */
   .sm {
-    min-height: 20px;
+    min-height: 18px;
     padding: 0 6px;
-    font-size: var(--arc-text-xs);
+    font-size: 11px;
   }
   .md {
     font-size: var(--arc-text-xs);
@@ -38,7 +38,7 @@
     display: inline-flex;
     width: max-content;
     align-items: center;
-    gap: 5px;
+    gap: var(--arc-space-1);
   }
   .sm .content {
     gap: 4px;
@@ -75,32 +75,22 @@
   .neutral {
     --badge-color: var(--arc-text-secondary);
     --badge-foreground: var(--arc-text-secondary);
-    --badge-background: var(--arc-surface-muted);
-    --badge-border: var(--arc-border-subtle);
   }
   .success {
     --badge-color: var(--arc-success);
     --badge-foreground: var(--arc-success-ink);
-    --badge-background: var(--arc-success-subtle);
-    --badge-border: transparent;
   }
   .info {
     --badge-color: var(--arc-accent);
     --badge-foreground: var(--arc-accent-strong);
-    --badge-background: var(--arc-accent-subtle);
-    --badge-border: transparent;
   }
   .warning {
     --badge-color: var(--arc-warning);
     --badge-foreground: var(--arc-warning-ink);
-    --badge-background: var(--arc-warning-subtle);
-    --badge-border: transparent;
   }
   .danger {
     --badge-color: var(--arc-danger);
     --badge-foreground: var(--arc-danger);
-    --badge-background: var(--arc-danger-subtle);
-    --badge-border: transparent;
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -15,7 +15,7 @@
     max-width: 15rem;
     align-items: center;
     gap: 6px;
-    padding: 5px var(--arc-space-2);
+    padding: var(--arc-space-2) var(--arc-space-3);
     border: 0;
     border-radius: var(--arc-radius-badge);
     background: var(--arc-tooltip);
@@ -23,11 +23,12 @@
     box-shadow: var(--arc-shadow-raised);
     font-size: var(--arc-text-xs);
     font-weight: 400;
-    line-height: var(--arc-leading-body);
+    line-height: 16px;
     transform-origin: var(--transform-origin);
     transition:
-      opacity var(--arc-duration-fast) var(--arc-ease-enter),
-      transform var(--arc-duration-fast) var(--arc-ease-enter);
+      opacity 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    overflow-wrap: anywhere;
   }
   .tooltip[data-side="bottom"] {
     --tooltip-y: -3px;
@@ -50,8 +51,8 @@
     opacity: 0;
     transform: scale(0.98);
     transition:
-      opacity var(--arc-duration-instant) var(--arc-ease-standard),
-      transform var(--arc-duration-instant) var(--arc-ease-standard);
+      opacity 120ms var(--arc-ease-standard),
+      transform 120ms var(--arc-ease-standard);
   }
   .text {
     position: relative;

@@ -13,12 +13,12 @@
     min-height: 4rem;
     resize: vertical;
     padding: var(--arc-space-2) var(--arc-space-3);
-    border: 1px solid var(--arc-border);
+    border: 1px solid var(--arc-border-strong);
     border-radius: var(--arc-radius-control);
     background: var(--arc-surface);
     color: var(--arc-foreground);
     font: inherit;
-    font-size: var(--arc-text-sm);
+    font-size: var(--arc-text-field);
     line-height: var(--arc-leading-body);
     outline: none;
     transition:
@@ -31,7 +31,7 @@
   }
   @media (hover: hover) and (pointer: fine) {
     .control:hover:not(:disabled, :focus-visible, [aria-invalid="true"]) {
-      border-color: var(--arc-border-strong);
+      border-color: color-mix(in oklab, var(--arc-text-muted) 70%, var(--arc-border-strong));
     }
   }
   .control:focus-visible {
@@ -58,7 +58,7 @@
   }
   @media (max-width: 767px) {
     .control {
-      font-size: var(--arc-text-base);
+      font-size: 1rem;
     }
   }
   @media (prefers-reduced-motion: reduce) {

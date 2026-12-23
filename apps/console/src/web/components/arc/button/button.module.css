@@ -25,6 +25,8 @@
       border-color var(--arc-duration-fast) var(--arc-ease-standard),
       opacity var(--arc-duration-fast) var(--arc-ease-standard),
       box-shadow var(--arc-duration-fast) var(--arc-ease-standard);
+    touch-action: manipulation;
+    letter-spacing: 0;
   }
   /* Keyboard focus: the brand ring with its halo. */
   .button:focus-visible {
@@ -85,7 +87,7 @@
   .secondary {
     color: var(--arc-foreground);
     background: var(--arc-surface);
-    border-color: var(--arc-border);
+    border-color: color-mix(in oklab, var(--arc-border) 65%, var(--arc-surface));
   }
   .ghost {
     color: var(--arc-foreground);
@@ -121,8 +123,9 @@
       background-color: var(--arc-accent-fill-hover);
     }
     .secondary:hover:not(:disabled) {
-      color: var(--arc-accent);
-      border-color: var(--arc-indicator);
+      color: var(--arc-foreground);
+      border-color: var(--arc-border-strong);
+      background: var(--arc-wash);
     }
     .ghost:hover:not(:disabled) {
       background: var(--arc-wash);
@@ -147,13 +150,14 @@
     min-height: var(--arc-control-height-sm);
     padding-inline: var(--arc-space-3);
     gap: var(--arc-space-1);
+    border-radius: calc(var(--arc-radius-control) - 1px);
   }
   .md {
     min-height: var(--arc-control-height-md);
   }
   .lg {
     min-height: var(--arc-control-height-lg);
-    padding-inline: var(--arc-space-4);
+    padding-inline: 18px;
   }
   .loader {
     position: absolute;

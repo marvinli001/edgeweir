@@ -23,8 +23,10 @@
     flex: none;
     align-items: center;
     gap: 4px;
-    color: var(--arc-text-muted);
+    color: var(--arc-text-secondary);
     font-variant-numeric: tabular-nums;
+    min-width: calc(5ch + 18px);
+    justify-content: end;
   }
   .count {
     display: inline-grid;
@@ -42,11 +44,11 @@
     color: var(--arc-success);
   } /* A pale track with the brand blue filling it. */
   .track {
-    height: 8px;
+    height: 6px;
     overflow: hidden;
-    border: 1px solid var(--arc-border-subtle);
+    border: 0;
     border-radius: 99px;
-    background: var(--arc-surface-sunken);
+    background: var(--arc-border);
   }
   .fill {
     display: block;
@@ -58,7 +60,7 @@
   }
   .progress[data-complete] .fill {
     background: var(--arc-success);
-    transition-delay: 200ms;
+    transition-delay: 0s;
   }
   @media (prefers-reduced-motion: reduce) {
     .fill,

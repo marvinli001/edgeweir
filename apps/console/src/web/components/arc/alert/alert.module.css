@@ -32,6 +32,7 @@
   .copy {
     flex: 1;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
   .content {
     position: relative;
@@ -116,6 +117,12 @@
     }
     .dismiss:active {
       transform: none;
+    }
+  }
+  @media (pointer: coarse) {
+    .alert .dismiss {
+      min-height: 44px;
+      min-width: 44px;
     }
   }
 }

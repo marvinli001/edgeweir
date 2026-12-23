@@ -15,13 +15,13 @@
   .icon {
     position: relative;
     display: grid;
-    width: var(--arc-space-12);
-    height: var(--arc-space-12);
+    width: auto;
+    height: auto;
     place-items: center;
     border: 0;
     border-radius: var(--arc-radius-panel);
-    background: var(--arc-surface-muted);
-    color: var(--arc-text-placeholder);
+    background: none;
+    color: var(--arc-accent);
     animation: empty-state-icon var(--arc-duration-considered) var(--arc-ease-enter) both;
   }
   .glyph {
@@ -42,6 +42,7 @@
     font-size: var(--arc-text-sm);
     font-weight: var(--arc-weight-regular);
     line-height: var(--arc-leading-body);
+    margin-top: var(--arc-space-3);
   }
   .root p {
     position: relative;
@@ -77,6 +78,11 @@
   @media (prefers-reduced-motion: reduce) {
     .icon {
       animation: none;
+    }
+  }
+  @media (pointer: coarse), (max-width: 640px) {
+    .action button {
+      min-height: 44px;
     }
   }
 }

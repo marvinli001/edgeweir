@@ -21,11 +21,12 @@
     max-width: 100%;
     min-height: var(--arc-control-height-md);
     align-items: stretch;
-    gap: var(--arc-space-1);
+    gap: 0;
     padding: 2px;
     border: 0;
     border-radius: var(--arc-radius-control);
     background: var(--arc-surface-muted);
+    vertical-align: top;
   }
   .list[data-orientation="vertical"] {
     flex-direction: column;
@@ -55,10 +56,10 @@
     left: var(--active-tab-left);
     width: var(--active-tab-width);
     height: var(--active-tab-height);
-    border: 0;
+    border: 1px solid var(--arc-border);
     border-radius: calc(var(--arc-radius-control) - 2px);
     background: var(--arc-surface);
-    box-shadow: var(--arc-shadow-resting);
+    box-shadow: none;
     transition:
       top var(--arc-duration-spring) var(--arc-ease-spring),
       left var(--arc-duration-spring) var(--arc-ease-spring),
@@ -72,10 +73,10 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-height: 0;
+    min-height: calc(var(--arc-control-height-md) - 6px);
     padding: 0 var(--arc-space-3);
     border: 0;
-    border-radius: calc(var(--arc-radius-control) - 3px);
+    border-radius: calc(var(--arc-radius-control) - 2px);
     background: transparent;
     color: var(--arc-text-secondary);
     font: inherit;
@@ -86,6 +87,7 @@
     outline: none;
     -webkit-tap-highlight-color: transparent;
     transition: color var(--arc-duration-fast) var(--arc-ease-standard);
+    min-width: 0;
   }
   .trigger svg {
     flex: none;
@@ -104,7 +106,7 @@
     color: var(--arc-foreground);
   }
   .trigger[data-active] {
-    color: var(--arc-accent-strong);
+    color: var(--arc-accent);
   }
   .trigger:focus-visible {
     outline: 2px solid var(--arc-focus-ring);
@@ -174,6 +176,12 @@
     .content[data-activation-direction="right"]:not([data-ending-style]),
     .content[data-activation-direction="left"]:not([data-ending-style]) {
       animation: panel-fade var(--arc-duration-instant) var(--arc-ease-standard) both;
+    }
+  }
+  @media (pointer: coarse) {
+    .trigger {
+      min-width: 44px;
+      min-height: 44px;
     }
   }
 }

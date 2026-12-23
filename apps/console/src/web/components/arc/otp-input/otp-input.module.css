@@ -35,13 +35,13 @@
     width: 100%;
     height: 100%;
     min-width: 0;
-    border: 1px solid var(--arc-border);
+    border: 1px solid var(--arc-border-strong);
     border-radius: var(--arc-radius-control);
     background: var(--arc-surface);
     color: transparent;
     caret-color: var(--arc-accent);
     font: inherit;
-    font-size: var(--arc-text-lg);
+    font-size: var(--arc-text-field);
     font-variant-numeric: tabular-nums;
     text-align: center;
     outline: none;
@@ -56,7 +56,7 @@
     }
   }
   .input[data-filled="true"] {
-    border-color: var(--arc-accent);
+    border-color: color-mix(in oklab, var(--arc-accent) 25%, var(--arc-border));
     background: var(--arc-accent-subtle);
   }
   .input:focus-visible {
@@ -77,9 +77,10 @@
     display: grid;
     place-items: center;
     color: var(--arc-foreground);
-    font-size: var(--arc-text-lg);
+    font-size: var(--arc-text-base);
     font-variant-numeric: tabular-nums;
     pointer-events: none;
+    font-weight: 500;
   }
   .input:disabled ~ .glyph {
     opacity: 0.48;
@@ -124,7 +125,9 @@
   }
   .word {
     display: inline-block;
-    white-space: pre;
+    white-space: pre-wrap;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   .srOnly {
     position: absolute;

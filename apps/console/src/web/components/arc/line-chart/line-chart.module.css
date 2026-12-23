@@ -43,7 +43,7 @@
       transform var(--arc-duration-instant) var(--arc-ease-standard);
   }
   .toggle:active {
-    transform: scale(0.97);
+    transform: scale(var(--arc-press-scale));
   }
   .toggle[aria-pressed="false"] {
     color: var(--arc-text-muted);

@@ -159,6 +159,7 @@
     font-size: var(--arc-text-sm);
     letter-spacing: var(--arc-tracking-body);
     line-height: 20px;
+    overflow-wrap: anywhere;
   }
   .title {
     position: relative;
@@ -286,6 +287,13 @@
     }
     .spinner {
       animation: none;
+    }
+  }
+  @media (pointer: coarse) {
+    .close {
+      min-height: 44px;
+      min-width: 44px;
+      margin: -12px -8px -12px 0;
     }
   }
 }

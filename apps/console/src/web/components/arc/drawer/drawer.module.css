@@ -81,6 +81,7 @@
     font-size: var(--arc-text-lg);
     font-weight: var(--arc-weight-medium);
     line-height: var(--arc-leading-body);
+    overflow-wrap: anywhere;
   }
   .close {
     display: grid;
@@ -149,6 +150,11 @@
     .content[data-ending-style] {
       transform: none;
       opacity: 0;
+    }
+  }
+  @media (pointer: coarse), (max-width: 640px) {
+    .body > button {
+      min-height: 44px;
     }
   }
 }

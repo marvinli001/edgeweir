@@ -19,10 +19,11 @@
     display: flex;
     min-height: 54px;
     align-items: center;
-    gap: 10px;
+    gap: var(--arc-space-1);
     padding: 8px 14px;
     border-bottom: 1px solid var(--arc-border-subtle);
     transition: background var(--arc-duration-fast) var(--arc-ease-standard);
+    padding-inline: var(--arc-space-3);
   }
 
   .searchIcon,
@@ -129,16 +130,16 @@
   }
   .results {
     position: relative;
-    max-height: 342px;
+    max-height: 264px;
     overflow: auto;
-    padding: 6px 8px;
+    padding: var(--arc-space-2);
   }
   .highlight {
     position: absolute;
     top: 0;
     right: 8px;
     left: 8px;
-    border-radius: var(--arc-radius-control);
+    border-radius: calc(var(--arc-radius-panel) - var(--arc-space-2));
     background: var(--arc-accent-subtle);
     opacity: 0;
     pointer-events: none;
@@ -159,22 +160,23 @@
     line-height: var(--arc-leading-body);
   }
 
-  /* One line per result: icon, the title, then its description, with any shortcut keys at the right edge. Every row is the same height. */
+  /* One line per result: icon, the title, then its description, with any shortcut keys at the right edge. */
   .result {
     position: relative;
     display: flex;
     width: 100%;
-    height: 38px;
+    height: auto;
     align-items: center;
     gap: 10px;
     border: 0;
-    border-radius: var(--arc-radius-control);
-    padding: 0 10px;
+    border-radius: calc(var(--arc-radius-panel) - var(--arc-space-2));
+    padding: 6px 10px;
     background: transparent;
     color: var(--arc-foreground);
     font: inherit;
     text-align: left;
     cursor: pointer;
+    min-height: 38px;
   }
   /* The active row is drawn by the shared highlight; the row itself only brings its icon up to full contrast. */
   .itemIcon {
@@ -215,11 +217,13 @@
     color: var(--arc-foreground);
     font-size: var(--arc-text-sm);
     font-weight: 400;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   /* The letters that matched the query carry the weight; the rest of the label stays regular. */
   .match {
     background: none;
-    color: inherit;
+    color: var(--arc-accent);
     font-weight: 500;
   }
   .resultDescription {
@@ -254,6 +258,7 @@
     gap: 4px;
     padding: 26px 12px 28px;
     text-align: center;
+    overflow-wrap: anywhere;
   }
   .empty > span {
     display: grid;
@@ -317,6 +322,12 @@
     .clearButton,
     .closeButton {
       transition: none;
+    }
+  }
+  @media (max-width: 480px) {
+    .commandKey,
+    .resultDescription {
+      display: none;
     }
   }
 }

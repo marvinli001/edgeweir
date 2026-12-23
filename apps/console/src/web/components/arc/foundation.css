@@ -1,7 +1,7 @@
 /*
- * Arc foundation tokens, adapted from Arc's `arc-foundation` (MIT, Elia Kuratli;
- * THIRD-PARTY-NOTICES.md). Changes: every token is mapped onto the Edgeweir design tokens
- * (src/web/tokens.css), so Arc brings no palette, fonts or radii of its own, and the tokens carry
+ * Arc v2 foundation tokens, adapted from Arc's `arc-foundation` (MIT, Elia Kuratli;
+ * THIRD-PARTY-NOTICES.md). Changes: color and type map onto the Edgeweir design tokens
+ * (src/web/tokens.css), so Arc brings no palette or fonts of its own, and the tokens carry
  * an `--arc-` prefix.
  *
  * Why the prefix: Arc's bare names collide with names that mean something else here. shadcn-era
@@ -44,6 +44,8 @@
   --arc-accent-fill-hover: var(--ew-brand-hover);
   --arc-accent-fill-active: var(--ew-brand-active);
   --arc-indicator: var(--ew-brand);
+  --arc-status-tint: 7%;
+  --arc-status-edge: 18%;
   --arc-focus-ring: var(--ew-focus);
   --arc-focus-halo: color-mix(in srgb, var(--ew-focus) 20%, transparent);
 
@@ -95,9 +97,9 @@
   --arc-space-10: var(--ew-space-10);
   --arc-space-12: var(--ew-space-12);
   --arc-radius-badge: var(--ew-radius-badge);
-  --arc-radius-control: var(--ew-radius-control);
-  --arc-radius-panel: var(--ew-radius-panel);
-  --arc-radius-surface: var(--ew-radius-dialog);
+  --arc-radius-control: 14px;
+  --arc-radius-panel: 20px;
+  --arc-radius-surface: 24px;
   --arc-radius-pill: var(--ew-radius-pill);
   --arc-control-height-sm: var(--ew-control-sm);
   --arc-control-height-md: var(--ew-control-md);
@@ -115,6 +117,7 @@
   --arc-font-mono: var(--ew-font-mono);
   --arc-text-xs: var(--ew-text-caption);
   --arc-text-dense: var(--ew-text-dense);
+  --arc-text-field: var(--ew-text-body);
   --arc-text-sm: var(--ew-text-body);
   --arc-text-base: var(--ew-text-body);
   --arc-text-lg: var(--ew-text-section);
@@ -173,9 +176,32 @@
     0.9963,
     1
   );
-  --arc-duration-instant: var(--ew-duration-instant);
-  --arc-duration-fast: var(--ew-duration-fast);
-  --arc-duration-standard: var(--ew-duration-standard);
-  --arc-duration-considered: 480ms;
-  --arc-duration-spring: 580ms;
+  --arc-press-scale: 0.97;
+  --arc-duration-instant: 80ms;
+  --arc-duration-fast: 140ms;
+  --arc-duration-standard: 180ms;
+  --arc-duration-considered: 280ms;
+  --arc-duration-spring: 240ms;
+}
+
+:root.dark {
+  --arc-status-tint: 12%;
+  --arc-status-edge: 24%;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --arc-text-field: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --arc-press-scale: 1;
+    --arc-duration-instant: 0ms;
+    --arc-duration-fast: 0ms;
+    --arc-duration-standard: 0ms;
+    --arc-duration-considered: 0ms;
+    --arc-duration-spring: 0ms;
+  }
 }

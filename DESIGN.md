@@ -2,7 +2,7 @@
 
 本文件是 Edgeweir 控制台的界面基准。界面改动遵循本文件；需要改变规则时，在同一次改动里修改本文件（见 [修改基准](#6-修改基准)）。
 
-- 取值的唯一来源是 `apps/console/src/web/tokens.css`。本文件列出的数值与它一致，两者不一致时以 `tokens.css` 为准，并修正本文件。
+- 共享品牌、字体和布局取值来自 `apps/console/src/web/tokens.css`。Arc v2 组件的圆角与动效取值来自 `components/arc/foundation.css`。
 - 路径相对于 `apps/console/src/web/`。
 
 ## 1. 设计理念
@@ -13,7 +13,7 @@
 | 该密的地方密 | 表格、列表、监控面板紧凑（13px、44px 行高）；页面四周与面板之间留足空白 |
 | 结构 | 参照腾讯云控制台：56px 顶栏、分组侧边栏、页头条带与线形页签、表格上方的筛选栏、`共 N 项` 表尾 |
 | 观感 | 参照阿里云百炼：中性面板、克制的字重、只用于氛围页面的柔和渐变 |
-| 组件来源 | 只用 [Arc](https://uiarc.dev) 免费层（MIT）；Arc 没有的面板、表单、表格由 `components/layout/` 提供 |
+| 组件来源 | 只用 [Arc v2](https://uiarc.dev) 免费层（MIT）；Arc 没有的面板、表单、表格由 `components/layout/` 提供 |
 | 文案简短 | 一个标签、一个数值、一个动作；说明写进文档，不写进界面 |
 
 刻意不做：
@@ -112,6 +112,8 @@
 
 ### 2.6 圆角与阴影
 
+Arc v2 的组件圆角和动效由 `components/arc/foundation.css` 定义。控件、浮层、对话框圆角分别为 14、20、24px。品牌色、字体、紧凑控件高度、触屏下限沿用 Edgeweir。下表为外壳和自有布局部件的取值。
+
 | Token | 值 | Tailwind | 用途 |
 | --- | --- | --- | --- |
 | `--ew-radius-badge` | 4px | `rounded-sm` | 徽标、标签、键帽 |
@@ -165,6 +167,8 @@
 面板内边距 20px（手机与 `size="sm"` 为 16px），面板之间 16px，内容列在页头条带下方 20px 开始，底部留 40px。
 
 ### 2.9 动效
+
+Arc v2 的即时、快速、标准、长过渡分别为 80、140、180、280ms，弹簧时长 240ms。减少动态效果时关闭过渡。以下为外壳动效。
 
 | Token | 值 | 用途 |
 | --- | --- | --- |
@@ -266,7 +270,7 @@
 
 ## 4. 组件与模式
 
-所有组件来自 Arc 免费层（`components/arc/<name>/`，Radix 部分移植到 Base UI，图标用 Hugeicons，文案经 Paraglide），或基于 token 的自有布局部件（`components/layout/`）。
+所有组件来自 Arc v2 免费层（`components/arc/<name>/`，Radix 部分移植到 Base UI，图标用 Hugeicons，文案经 Paraglide），或基于 token 的自有布局部件（`components/layout/`）。
 
 ### 4.1 按钮
 
@@ -275,7 +279,7 @@ Arc `Button`（`components/arc/button/button.tsx`）；路由链接用 `LinkButt
 | 变体 | 外观 | 用于 |
 | --- | --- | --- |
 | `primary`（默认） | `--ew-brand-fill` 底、白字，悬停 `-hover`、按下 `-active`，无阴影 | 一个区域里唯一的主操作：新建、保存、提交 |
-| `secondary` | 面板底 + `--ew-border` 边框 + 正文色 | 其他操作、筛选按钮、时间范围、翻页 |
+| `secondary` | 面板底 + 浅色细边 + 正文色 | 其他操作、筛选按钮、时间范围、翻页 |
 | `ghost` | 无底，悬停 `bg-wash` | 图标按钮、行菜单、返回 |
 | `danger` | `--ew-error` 底、白字 | 只用于破坏性确认对话框的确认按钮 |
 
@@ -291,7 +295,7 @@ Arc `Button`（`components/arc/button/button.tsx`）；路由链接用 `LinkButt
 
 - 设置卡默认将标签放在控件上方。成组的数值、凭据使用 `SettingsCard layout="grid"` 或 `form-grid`，按卡片可用空间分栏。长地址、证书与编辑器可独占整行。`PanelContent form` 的独立字段在面板宽度达到 40rem 时使用 120px 左标签列和最宽 32rem 的控件列，内部网格保留自己的列宽。`form="stacked"` 保留上置标签。
 - 控件宽度贴合内容：端口窄，域名宽。
-- 输入框：面板底，1px `--ew-border`，悬停 `--ew-border-strong`，聚焦边框 `--ew-brand` + 品牌色 20% 光环，错误边框 `--ew-error`。
+- 输入框：面板底，1px `--ew-border-strong`，悬停加深边框，聚焦边框 `--ew-brand` + 品牌色 20% 光环，错误边框 `--ew-error`。
 - 校验：字段错误用 `FieldError`（`role="alert"`，12px `text-destructive`）紧贴字段显示；保存失败的错误显示在保存按钮旁；字段错误优先于通知。
 - 设置的来源徽标（「已保存 / 环境变量 / 默认」，`SettingSourceBadge`）放在控件下方，不挤占标签列。
 - 保存条：`SaveBar`（`components/site/save-site.tsx`）。按钮在前，与控件列对齐（`indent`），错误在按钮之后；未修改时禁用，保存中显示转圈；长编辑器传 `sticky`，保存条吸附在视口底部（面板底色 + 顶部细线）。提交按钮一律左对齐，不放在页脚最右（OAuth 授权页这类对话式页面除外）。
@@ -365,10 +369,10 @@ Arc `Alert`（`components/arc/alert/alert.tsx`）
 
 Arc `Dialog`、`Drawer`；`FormDialog`（`components/form-dialog.tsx`）、`ConfirmDialog` / `ControlledConfirmDialog`（`components/confirm-dialog.tsx`）。
 
-- 对话框：`bg-popover`，12px 圆角，`--ew-shadow-3`，遮罩 `--ew-scrim`（不模糊），默认最宽 28rem，手机上左右各留 16px。标题（16px 500）+ 关闭按钮，内容，页脚。
+- 对话框：`bg-popover`，24px 圆角，`--ew-shadow-3`，遮罩 `--ew-scrim`（不模糊），默认最宽 400px，手机上左右各留 16px。标题（16px 500）+ 关闭按钮，内容，页脚。
 - 表单对话框：标签在上；页脚有顶部细线，右侧依次是「取消」（`secondary`）与提交按钮，长表单滚动时页脚保持可见；错误显示在字段下方，对话框不关闭；Esc 与关闭按钮关闭。
 - 确认对话框：标题写明对象（「删除网站 shop.example.com？」这类）；可选一行 `SafetyNote` 说明会影响什么；破坏性确认在标题旁放红色浅底警告图标，确认按钮为 `danger`；失败时错误留在对话框里。
-- 抽屉：用于手机导航与需要保留页面上下文的长内容；内侧边 12px 圆角，`--ew-shadow-3`。
+- 抽屉：用于手机导航与需要保留页面上下文的长内容；内侧边 24px 圆角，`--ew-shadow-3`。
 
 ### 4.8 状态圆点
 
@@ -388,7 +392,7 @@ Arc `Dialog`、`Drawer`；`FormDialog`（`components/form-dialog.tsx`）、`Conf
 
 Arc `Badge`（`components/arc/badge/badge.tsx`）
 
-- 语气 `neutral`、`success`、`info`、`warning`、`danger`：浅色底 + `-ink` 文字；4px 圆角，12px，`sm` 20px 高（表格内）、`md` 24px 高。
+- 语气 `neutral`、`success`、`info`、`warning`、`danger`：浅色底 + `-ink` 文字；同色细边，胶囊圆角。`sm` 字号 11px、高 18px，`md` 字号 12px、高 22px。
 - 用于标签、来源、计数、环境；不用来表示行的运行状态（那是状态圆点）。
 
 ### 4.10 加载、空与错误状态
@@ -428,7 +432,7 @@ Arc `Badge`（`components/arc/badge/badge.tsx`）
 ### 4.14 页面操作菜单与提示
 
 - 页头的次要操作收进「…」菜单（Arc `DropdownMenu`），破坏性项为 `destructive` 变体，排在最后。
-- 提示（Arc `Tooltip`）：反色底，12px 白字，4px 圆角，无箭头；用于图标按钮、截断文字、禁用原因。
+- 提示（Arc `Tooltip`）：反色底，12px 文字，无箭头；用于图标按钮、截断文字、禁用原因。
 - 禁用原因：因条件不满足而禁用的控件包在 `DisabledHint`（`components/disabled-hint.tsx`）里，悬停或聚焦时用一句话说明原因（「先创建集群」「最多 64 条规则」）；提交中、未修改这类显而易见的禁用不加。
 
 ### 4.15 一行安全提示

@@ -11,9 +11,12 @@
     border-radius: var(--arc-radius-panel);
     background: var(--arc-surface-raised);
     color: var(--arc-foreground);
-    box-shadow: var(--arc-shadow-floating);
+    box-shadow: var(--arc-shadow-raised);
     outline: 0;
     transition: opacity var(--arc-duration-standard) var(--arc-ease-enter);
+    font-size: var(--arc-text-sm);
+    line-height: var(--arc-leading-body);
+    overflow-wrap: anywhere;
   }
   .popup[data-starting-style],
   .popup[data-ending-style] {
@@ -27,6 +30,12 @@
     .popup,
     .popup[data-ending-style] {
       transition-duration: var(--arc-duration-instant);
+    }
+  }
+  @media (pointer: coarse), (max-width: 640px) {
+    .popup button {
+      min-height: 44px;
+      min-width: 44px;
     }
   }
 }

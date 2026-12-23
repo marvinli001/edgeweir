@@ -1,10 +1,10 @@
 /*
- * Motion presets: copied from Arc's `arc-motion-tokens` (MIT, Elia Kuratli;
- * THIRD-PARTY-NOTICES.md), unchanged. Durations in seconds, springs and blur radii for the Arc
+ * Motion presets: adapted from Arc v2's `arc-motion-tokens` (MIT, Elia Kuratli;
+ * THIRD-PARTY-NOTICES.md). Durations in seconds, springs and blur radii for the Arc
  * primitives.
  */
 export const motionTokens = {
-  duration: { instant: 0.12, fast: 0.16, exit: 0.18, standard: 0.24, considered: 0.48 },
+  duration: { instant: 0.08, fast: 0.14, exit: 0.12, standard: 0.18, considered: 0.28 },
   ease: {
     enter: [0.16, 1, 0.3, 1],
     exit: [0.7, 0, 0.84, 0],
@@ -16,11 +16,11 @@ export const motionTokens = {
     responsive: { type: "spring", stiffness: 520, damping: 44 },
     gentle: { type: "spring", stiffness: 340, damping: 34 },
     /** Presses, toggles, thumbs, and small indicators. Settles fast and never overshoots, so nothing jitters. */
-    snappy: { type: "spring", visualDuration: 0.26, bounce: 0 },
+    snappy: { type: "spring", visualDuration: 0.16, bounce: 0 },
     /** Panels, height changes, and layout shifts. Critically damped, never overshoots. */
-    smooth: { type: "spring", visualDuration: 0.4, bounce: 0 },
+    smooth: { type: "spring", visualDuration: 0.24, bounce: 0 },
     /** Shape morphs, shared layout highlights, and width changes that follow new content. No bounce: sizes and positions settle without overshoot. */
-    morph: { type: "spring", visualDuration: 0.42, bounce: 0 },
+    morph: { type: "spring", visualDuration: 0.24, bounce: 0 },
   },
   /** Stagger steps in seconds. Keep total stagger under roughly 0.4s. */
   stagger: { char: 0.016, word: 0.04, line: 0.08, item: 0.035 },

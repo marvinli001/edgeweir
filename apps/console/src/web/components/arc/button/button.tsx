@@ -33,12 +33,12 @@ export interface ButtonProps
   loading?: boolean;
 }
 
-/** Icon buttons press a little deeper, wide buttons a little less, so every size reads as the same push. */
+/** Wide buttons need less scale to give the same press feedback. */
 const pressVariants: Variants = {
   pressed: (button: RefObject<HTMLButtonElement | null>) => {
     const width = button.current?.offsetWidth ?? 0;
     return {
-      scale: width > 220 ? 0.985 : width && width <= 48 ? 0.96 : 0.97,
+      scale: width > 220 ? 0.985 : 0.97,
       transition: {
         duration: motionTokens.duration.instant,
         ease: [...motionTokens.ease.standard],

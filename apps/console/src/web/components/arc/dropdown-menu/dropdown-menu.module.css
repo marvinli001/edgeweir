@@ -18,11 +18,11 @@
     position: relative;
     box-sizing: border-box;
     width: var(--anchor-width);
-    min-width: 8rem;
+    min-width: min(11rem, var(--available-width));
     max-width: var(--available-width);
     max-height: var(--available-height);
     overflow: hidden auto;
-    padding: 5px;
+    padding: 4px;
     border: 1px solid var(--arc-border-subtle);
     border-radius: var(--arc-radius-panel);
     background: var(--arc-surface-raised);
@@ -33,6 +33,7 @@
     transition:
       opacity var(--arc-duration-fast) var(--arc-ease-enter),
       transform var(--arc-duration-spring) var(--arc-ease-spring);
+    overscroll-behavior: contain;
   }
   .menu[data-sub] {
     width: auto;
@@ -66,9 +67,9 @@
   .highlight {
     position: absolute;
     top: 0;
-    right: 5px;
-    left: 5px;
-    border-radius: calc(var(--arc-radius-panel) - 6px);
+    right: 4px;
+    left: 4px;
+    border-radius: calc(var(--arc-radius-panel) - 4px);
     background: var(--arc-wash);
     opacity: 0;
     pointer-events: none;
@@ -82,11 +83,11 @@
     --i: 0;
     position: relative;
     display: flex;
-    min-height: var(--arc-control-height-md);
+    min-height: 30px;
     align-items: center;
-    gap: 10px;
-    padding: 0 10px;
-    border-radius: calc(var(--arc-radius-panel) - 6px);
+    gap: var(--arc-space-2);
+    padding: 0 var(--arc-space-2);
+    border-radius: calc(var(--arc-radius-panel) - 4px);
     color: var(--arc-foreground);
     font-size: var(--arc-text-sm);
     cursor: default;
@@ -96,6 +97,7 @@
       color var(--arc-duration-fast) var(--arc-ease-standard),
       opacity var(--arc-duration-standard) var(--arc-ease-enter) calc(min(var(--i), 4) * 35ms),
       transform var(--arc-duration-standard) var(--arc-ease-enter) calc(min(var(--i), 4) * 35ms);
+    overflow-wrap: anywhere;
   }
   .item svg {
     flex: none;
@@ -147,7 +149,7 @@
   }
   .separator {
     height: 1px;
-    margin: var(--arc-space-1) -5px;
+    margin: 4px;
     background: var(--arc-border-subtle);
   }
   /* Items rise in after the menu, one after another. */
@@ -178,6 +180,11 @@
     }
     .indicator {
       animation: none;
+    }
+  }
+  @media (pointer: coarse), (max-width: 640px) {
+    .item {
+      min-height: 44px;
     }
   }
 }

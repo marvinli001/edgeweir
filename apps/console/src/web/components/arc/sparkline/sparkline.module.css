@@ -27,7 +27,7 @@
   .caption strong {
     margin-left: auto;
     color: var(--arc-foreground);
-    font-size: var(--arc-text-lg);
+    font-size: var(--arc-text-base);
     font-weight: 500;
     letter-spacing: var(--arc-tracking-body);
     font-variant-numeric: tabular-nums;
@@ -111,7 +111,7 @@
   .plot {
     position: relative;
     min-width: 0;
-    border-radius: calc(var(--arc-radius-control) / 2);
+    border-radius: 8px;
     outline: none;
     -webkit-tap-highlight-color: transparent;
   }
