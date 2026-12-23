@@ -12,6 +12,7 @@ import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { Input } from "@/components/arc/input/input";
 import { Textarea } from "@/components/arc/textarea/textarea";
+import { DraftForm } from "@/components/draft-form";
 import { OptionSelect } from "@/components/form-select";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/layout/form";
 import { Spinner } from "@/components/layout/spinner";
@@ -287,18 +288,20 @@ function NodeSettingsForm({
       <FieldError id={`extension-node-error-${path}`}>{error.message}</FieldError>
     ) : null;
   return (
-    <form
+    <DraftForm
+      dirty={snapshot !== saved}
+      pending={pending}
+      error={error?.message ?? null}
       id="extension-node-settings"
-      ref={form}
+      formRef={form}
       className="flex min-w-0 flex-col gap-4"
       data-testid="extension-node-settings"
       onInvalidCapture={(event) => {
         const details = (event.target as HTMLElement).closest("details");
         if (details) details.open = true;
       }}
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit(true);
+      onSubmit={() => {
+        return submit(true);
       }}
     >
       <FieldGroup>
@@ -480,9 +483,6 @@ function NodeSettingsForm({
         ? createPortal(
             <SaveBar
               form="extension-node-settings"
-              dirty={snapshot !== saved}
-              pending={pending}
-              error={error?.message ?? null}
               testId="extension-node-save"
               errorTestId="extension-node-error"
               className="border-t-0 px-0 pt-0"
@@ -490,7 +490,7 @@ function NodeSettingsForm({
             footer,
           )
         : null}
-    </form>
+    </DraftForm>
   );
 }
 

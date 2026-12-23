@@ -8,14 +8,14 @@ import {
   type NodeLogSource,
   nodeSupportsFeature,
 } from "@edgeweir/contract";
-import { ArrowRight01Icon, Search01Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { OptionSelect } from "@/components/form-select";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/layout/input-group";
+import { SearchField } from "@/components/layout/search-field";
 import { Spinner } from "@/components/layout/spinner";
 import { EmptyState, NoMatch, QueryView } from "@/components/states";
 import { Dot, type StatusTone } from "@/components/status-dot";
@@ -147,20 +147,15 @@ export function NodeLogs({ node }: { node: Node }) {
           size="sm"
           testId="node-logs-range"
         />
-        <InputGroup className="sm:col-span-3">
-          <InputGroupAddon>
-            <HugeiconsIcon icon={Search01Icon} strokeWidth={2} />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            value={search}
-            maxLength={200}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={m.node_logs_search()}
-            aria-label={m.node_logs_search()}
-            data-testid="node-logs-search"
-          />
-        </InputGroup>
+        <SearchField
+          className="sm:col-span-3"
+          value={search}
+          maxLength={200}
+          onValueChange={setSearch}
+          placeholder={m.node_logs_search()}
+          aria-label={m.node_logs_search()}
+          data-testid="node-logs-search"
+        />
       </div>
       <QueryView
         query={logs}

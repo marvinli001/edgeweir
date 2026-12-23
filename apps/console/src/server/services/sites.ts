@@ -849,6 +849,7 @@ export async function createSite(
       action: "site.create",
       strict: true,
       metadata: {
+        ...(input.requestId ? { requestId: input.requestId } : {}),
         name,
         domains: domains.map(formatDomain),
         ...(input.cacheSettings.purgeMethod.enabled ? { purgeMethod: true } : {}),

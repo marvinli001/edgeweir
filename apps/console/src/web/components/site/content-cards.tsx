@@ -10,6 +10,7 @@ import * as React from "react";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { CopyButton } from "@/components/copy-button";
+import { DraftForm } from "@/components/draft-form";
 import { FormSelect, type Option } from "@/components/form-select";
 import { Field, FieldLabel } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
@@ -55,10 +56,12 @@ export function PurgeMethodCard({ site }: { site: Site }) {
       style={{ animationDelay: "100ms" }}
       data-testid="purge-method-card"
     >
-      <form
+      <DraftForm
+        dirty={dirty}
+        pending={pending}
+        error={invalid ?? error}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={async (event) => {
-          event.preventDefault();
+        onSubmit={async () => {
           const checked = key ? purgeKey.safeParse(key) : null;
           setInvalid(checked && !checked.success ? localizeError(checked.error) : null);
           if (checked && !checked.success) return;
@@ -131,14 +134,8 @@ export function PurgeMethodCard({ site }: { site: Site }) {
             </SafetyNote>
           ) : null}
         </PanelContent>
-        <SaveBar
-          indent
-          dirty={dirty}
-          pending={pending}
-          error={invalid ?? error}
-          testId="purge-method-save"
-        />
-      </form>
+        <SaveBar indent testId="purge-method-save" />
+      </DraftForm>
     </Panel>
   );
 }
@@ -153,11 +150,13 @@ export function XCacheCard({ site }: { site: Site }) {
   const blocked = !available && saved;
   return (
     <Panel className="animate-enter" style={{ animationDelay: "180ms" }} data-testid="x-cache-card">
-      <form
+      <DraftForm
+        dirty={send !== saved}
+        pending={pending}
+        error={error}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save({ cacheSettings: { ...site.cacheSettings, xCache: send } });
+        onSubmit={() => {
+          return save({ cacheSettings: { ...site.cacheSettings, xCache: send } });
         }}
       >
         <PanelHeader>
@@ -179,14 +178,8 @@ export function XCacheCard({ site }: { site: Site }) {
             testId="x-cache-send"
           />
         </PanelContent>
-        <SaveBar
-          indent
-          dirty={send !== saved}
-          pending={pending}
-          error={error}
-          testId="x-cache-save"
-        />
-      </form>
+        <SaveBar indent testId="x-cache-save" />
+      </DraftForm>
     </Panel>
   );
 }
@@ -207,11 +200,13 @@ export function CharsetCard({ site }: { site: Site }) {
   ];
   return (
     <Panel className="animate-enter" style={{ animationDelay: "220ms" }} data-testid="charset-card">
-      <form
+      <DraftForm
+        dirty={JSON.stringify(charset) !== JSON.stringify(saved)}
+        pending={pending}
+        error={error}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save({ contentSettings: { ...site.contentSettings, charset } });
+        onSubmit={() => {
+          return save({ contentSettings: { ...site.contentSettings, charset } });
         }}
       >
         <PanelHeader>
@@ -252,14 +247,8 @@ export function CharsetCard({ site }: { site: Site }) {
             />
           </div>
         </PanelContent>
-        <SaveBar
-          indent
-          dirty={JSON.stringify(charset) !== JSON.stringify(saved)}
-          pending={pending}
-          error={error}
-          testId="charset-save"
-        />
-      </form>
+        <SaveBar indent testId="charset-save" />
+      </DraftForm>
     </Panel>
   );
 }
@@ -286,12 +275,15 @@ export function BodyLimitCard({ site }: { site: Site }) {
       style={{ animationDelay: "160ms" }}
       data-testid="body-limit-card"
     >
-      <form
+      <DraftForm
+        dirty={bytes !== saved}
+        pending={pending}
+        error={error}
+        disabled={!valid}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={() => {
           if (valid)
-            void save({ contentSettings: { ...site.contentSettings, requestBodyLimit: bytes } });
+            return save({ contentSettings: { ...site.contentSettings, requestBodyLimit: bytes } });
         }}
       >
         <PanelHeader>
@@ -320,17 +312,11 @@ export function BodyLimitCard({ site }: { site: Site }) {
                 testId="body-limit"
               />
             </div>
-            <SaveBar
-              inline
-              dirty={valid && bytes !== saved}
-              pending={pending}
-              error={error}
-              testId="body-limit-save"
-            />
+            <SaveBar inline testId="body-limit-save" />
           </div>
           <SafetyNote>{m.site_body_limit_note()}</SafetyNote>
         </PanelContent>
-      </form>
+      </DraftForm>
     </Panel>
   );
 }

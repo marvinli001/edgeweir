@@ -1,6 +1,6 @@
 import type { AuditAction, AuditLogEntry, AuditTargetType } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
-import { and, count, desc, eq, gte, inArray, lte, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
 import type { Executor } from "./revisions";
 
 export interface Actor {
@@ -42,6 +42,8 @@ export async function recordAudit(
 }
 
 export interface AuditQuery {
+  siteId?: string;
+  siteCreateRequestId?: string;
   action?: string;
   targetType?: string;
   from?: string;
@@ -115,6 +117,13 @@ export async function listAuditLogs(
 ): Promise<{ items: AuditLogEntry[]; total: number }> {
   const a = schema.auditLog;
   const filters: SQL[] = [];
+  if (query.siteId) filters.push(eq(a.targetType, "site"), eq(a.targetId, query.siteId));
+  if (query.siteCreateRequestId)
+    filters.push(
+      eq(a.action, "site.create"),
+      eq(a.targetType, "site"),
+      sql`${a.metadata}->>'requestId' = ${query.siteCreateRequestId}`,
+    );
   if (query.action) filters.push(eq(a.action, query.action));
   if (query.targetType) filters.push(eq(a.targetType, query.targetType));
   if (query.from) filters.push(gte(a.occurredAt, new Date(query.from)));

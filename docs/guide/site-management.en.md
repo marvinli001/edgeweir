@@ -36,12 +36,14 @@ Page: **Sites** (`/sites`). The "Sites | L4 apps" switch at the left of the filt
 | "Origins" | The first origin as `scheme://address:port`; the others behind "+N"; hidden on narrow screens |
 | "Cluster" | Shown with several clusters |
 
-- Sites are ordered by creation time (oldest first), 20 per page; the headers do not sort.
+- Sites appear oldest first, with 20 per page by default. You can change the page size or jump to a page.
 - While a site is not live everywhere the list refreshes every 5 seconds.
 - Without sites the page shows "No sites" and "New site"; a search or filter without results shows "No matching sites" and "Clear filters".
 - The search, filters and page are kept in the address (`q`, `cluster`, `tags`, `match`, `page`); `/sites?create=true` opens the "New site" dialog.
 
 ## Creating a site
+
+This browser restores the last draft for your account. Clear it to start over. If the response is lost, check the result before retrying. The console matches the request ID against your creation record.
 
 1. On **Sites** click "New site" (or choose "New site" in the command menu).
 2. Fill in the form and click "Create".
@@ -67,6 +69,8 @@ Page: **Sites** (`/sites`). The "Sites | L4 apps" switch at the left of the filt
 - The whole path to a live site (nodes, DNS, HTTPS, checks) is in the [quick start](first-site.en.md#3-create-a-site).
 
 ## The site page
+
+Use the overview to toggle maintenance mode or purge the cache. The sidebar shows alerts for the site and its serving nodes, and changes targeting this site. When leaving with edits, save the forms in sequence, discard changes or keep editing. If a save fails, earlier saves remain in effect.
 
 Page: **Sites → (site)** (`/sites/<site ID>`). The sidebar provides the back link, site switcher and directory. The header contains the star, Enable or Disable, and **⋯** on every view.
 

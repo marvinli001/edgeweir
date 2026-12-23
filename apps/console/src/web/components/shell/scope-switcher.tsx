@@ -170,8 +170,8 @@ export function ScopeSwitcher({
           aria-activedescendant={activeId}
           aria-label={searchLabel}
           placeholder={searchLabel}
-          onChange={(event) => {
-            search.setText(event.target.value);
+          onValueChange={(value) => {
+            search.setText(value);
             setHighlight(undefined);
           }}
           onKeyDown={(event) => {

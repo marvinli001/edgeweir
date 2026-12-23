@@ -36,7 +36,7 @@ import {
 import { Spinner } from "@/components/layout/spinner";
 import { MoreList } from "@/components/more-list";
 import { Page } from "@/components/page";
-import { Pager } from "@/components/pager";
+import { Pager, pageSizeParam } from "@/components/pager";
 import { SafetyNote } from "@/components/safety-note";
 import { SearchBox } from "@/components/search-box";
 import { followSiteDelivery } from "@/components/site/delivery-toast";
@@ -49,12 +49,14 @@ import { SitesTabs } from "@/components/sites-tabs";
 import { EmptyState, NoMatch, QueryView } from "@/components/states";
 import { Sparkline } from "@/components/trend-line";
 import { useOpenKey } from "@/hooks/use-open-key";
+import { useSiteDraft } from "@/hooks/use-site-draft";
 import { domainList, fillOrigin, replacesField } from "@/lib/address-input";
 import { formatCompact, m, timeAgo } from "@/lib/i18n";
-import { errorMessage, orpc } from "@/lib/orpc";
+import { client, errorMessage, orpc } from "@/lib/orpc";
 import { rowLink } from "@/lib/row-link";
 import { domainFormsAvailable, needsDomainForms } from "@/lib/site-domains";
 import { siteHref } from "@/lib/site-tabs";
+import { randomUuid } from "@/lib/uuid";
 import { workspaceLink } from "@/lib/workspace-link";
 
 const PAGE_SIZE = 20;
@@ -80,6 +82,7 @@ export const Route = createFileRoute("/_app/sites/")({
     tags: z.array(z.string()).optional(),
     match: z.literal("all").optional(),
     page: z.number().int().min(1).optional(),
+    pageSize: pageSizeParam,
   }),
   component: SitesPage,
 });
@@ -91,6 +94,7 @@ function SitesPage() {
   const createKey = useOpenKey(search.create === true);
   const navigate = Route.useNavigate();
   const page = search.page ?? 1;
+  const pageSize = search.pageSize ?? PAGE_SIZE;
   const tagIds = search.tags ?? [];
   const sites = useQuery({
     ...orpc.sites.list.queryOptions({
@@ -99,7 +103,7 @@ function SitesPage() {
         clusterId: search.cluster,
         ...(tagIds.length ? { tagIds, tagMatch: search.match ?? "any" } : {}),
         page,
-        pageSize: PAGE_SIZE,
+        pageSize,
       },
     }),
     placeholderData: keepPreviousData,
@@ -451,7 +455,10 @@ function SitesPage() {
             footer={
               <Pager
                 page={page}
-                pageSize={PAGE_SIZE}
+                pageSize={pageSize}
+                onPageSizeChange={(pageSize) =>
+                  navigate({ search: (prev) => ({ ...prev, pageSize, page: undefined }) })
+                }
                 total={total}
                 onPageChange={(next) => navigate({ search: (prev) => ({ ...prev, page: next }) })}
               />
@@ -486,7 +493,7 @@ function CreateSiteDialog({
   initialClusterId,
 }: {
   open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onOpenChange: (open: boolean) => Promise<void>;
   /** Oldest first: a new site goes to the oldest cluster unless another is chosen. */
   clusters: { id: string; name: string }[];
   initialClusterId?: string;
@@ -494,22 +501,71 @@ function CreateSiteDialog({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const create = useMutation(orpc.sites.create.mutationOptions());
-  const [scheme, setScheme] = React.useState<"http" | "https">("http");
-  // The address, port and protocol fields; a pasted URL or "host:port" fills all three.
-  const [address, setAddress] = React.useState("");
-  const [port, setPort] = React.useState("");
-  // The domains as typed; the name defaults to the first one.
-  const [domainsText, setDomainsText] = React.useState("");
+  const { session } = Route.useRouteContext();
+  const { draft, change, clear, restored, status } = useSiteDraft(
+    session.user.id,
+    initialClusterId,
+  );
+  const {
+    name,
+    scheme,
+    address,
+    port,
+    domainsText,
+    hostHeader,
+    cachePrefix,
+    cacheTtl,
+    cacheEnabled,
+    respectOrigin,
+    clusterId,
+    requestId,
+  } = draft;
   const typedDomains = domainList(domainsText);
   const firstDomain = typedDomains[0] ?? "";
-  const [cacheEnabled, setCacheEnabled] = React.useState(true);
-  const [respectOrigin, setRespectOrigin] = React.useState(true);
   const [navigating, setNavigating] = React.useState(false);
-  const [clusterId, setClusterId] = React.useState(initialClusterId);
+  const [checking, setChecking] = React.useState(false);
+  const [missing, setMissing] = React.useState(false);
   const [invalid, setInvalid] = React.useState<string | null>(null);
   const [hostInvalid, setHostInvalid] = React.useState(false);
   const cluster = clusters.some((c) => c.id === clusterId) ? clusterId : clusters[0]?.id;
-  const pending = create.isPending || navigating;
+  const missingCluster = !!clusterId && clusters.length > 0 && clusterId !== cluster;
+  const pending = create.isPending || navigating || checking;
+  const locked = pending || status === "stale" || !!requestId;
+  const finish = async (siteId: string) => {
+    clear();
+    setNavigating(true);
+    try {
+      await queryClient.invalidateQueries();
+      await onOpenChange(false);
+      await navigate(workspaceLink(siteHref(siteId)));
+    } finally {
+      setNavigating(false);
+    }
+  };
+  const check = async () => {
+    if (!requestId) return;
+    setChecking(true);
+    setInvalid(null);
+    setMissing(false);
+    try {
+      const records = await client.auditLogs.list({ siteCreateRequestId: requestId, limit: 2 });
+      const entry = records.items[0];
+      if (
+        records.total === 1 &&
+        entry &&
+        entry.actorType === "user" &&
+        entry.actorId === session.user.id
+      ) {
+        await finish(entry.targetId);
+      } else if (records.total === 0) {
+        setMissing(true);
+      } else setInvalid(m.site_draft_unconfirmed());
+    } catch (err) {
+      setInvalid(errorMessage(err));
+    } finally {
+      setChecking(false);
+    }
+  };
   // `.a.com` and `~pattern` need domains-v2 on every active node of the cluster.
   const nodes = useQuery({
     ...orpc.nodes.list.queryOptions({ input: { clusterId: cluster ?? "" } }),
@@ -520,9 +576,7 @@ function CreateSiteDialog({
   /** Puts an origin into the fields (a URL's protocol and port into theirs) and returns it. */
   const fill = (value: string) => {
     const next = fillOrigin(value, { scheme, port }, () => "");
-    setAddress(next.address);
-    setScheme(next.scheme);
-    setPort(next.port);
+    if (next.address !== address || next.scheme !== scheme || next.port !== port) change(next);
     return next;
   };
 
@@ -530,6 +584,7 @@ function CreateSiteDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (pending) return;
         if (!next) {
           create.reset();
           setInvalid(null);
@@ -545,27 +600,26 @@ function CreateSiteDialog({
         <form
           onSubmit={async (event) => {
             event.preventDefault();
-            const data = new FormData(event.currentTarget);
-            const text = (key: string) => String(data.get(key) ?? "").trim();
+            if (locked || missingCluster || !cluster) return;
             // A URL typed without leaving the field fills the fields now, visibly.
             const origin = fill(address);
             const input: SiteCreateInput = {
-              name: text("siteName") || undefined,
-              clusterId: clusters.length > 1 ? cluster : undefined,
-              domains: domainList(text("domains")),
+              name: name.trim() || undefined,
+              clusterId: cluster,
+              domains: typedDomains,
               origins: [
                 {
                   address: origin.address,
                   port: Number(origin.port || (origin.scheme === "https" ? 443 : 80)),
                   scheme: origin.scheme,
-                  hostHeader: text("hostHeader"),
+                  hostHeader: hostHeader.trim(),
                 },
               ],
               cacheRules: cacheEnabled
                 ? [
                     {
-                      pathPrefixes: [text("cachePrefix") || "/"],
-                      edgeTtlSeconds: Number(text("cacheTtl") || 3600),
+                      pathPrefixes: [cachePrefix.trim() || "/"],
+                      edgeTtlSeconds: Number(cacheTtl.trim() || 3600),
                       originCacheControl: respectOrigin ? "respect" : "override",
                     },
                   ]
@@ -580,176 +634,263 @@ function CreateSiteDialog({
               return;
             }
             // Nodes would skip the origin: its Host header is checked as they check it.
-            const host = text("hostHeader");
+            const host = hostHeader.trim();
             const badHost = host !== "" && !validHostHeader(host);
             setHostInvalid(badHost);
             if (badHost) return;
-            let siteId: string;
+            const id = randomUuid();
+            if (!change({ requestId: id, clusterId: cluster, ...origin })) return;
+            let result: Awaited<ReturnType<typeof create.mutateAsync>>;
             try {
-              const result = await create.mutateAsync(input);
-              siteId = result.site.id;
-              followSiteDelivery(queryClient, siteId, m.site_created_toast(), result.site.delivery);
-            } catch {
-              return; // rendered below via create.error
+              result = await create.mutateAsync({ ...input, requestId: id });
+            } catch (error) {
+              const status = (error as { status?: number })?.status;
+              if (status && status >= 400 && status < 500 && status !== 408)
+                change({ requestId: undefined });
+              return;
             }
-            setNavigating(true);
-            try {
-              await queryClient.invalidateQueries();
-              await navigate(workspaceLink(siteHref(siteId)));
-            } finally {
-              setNavigating(false);
-            }
+            followSiteDelivery(
+              queryClient,
+              result.site.id,
+              m.site_created_toast(),
+              result.site.delivery,
+            );
+            await finish(result.site.id);
           }}
         >
           <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="siteName">{m.site_form_name()}</FieldLabel>
-              <Input
-                id="siteName"
-                name="siteName"
-                maxLength={100}
-                placeholder={firstDomain || "demo.test"}
-              />
-            </Field>
-            {clusters.length > 1 && cluster ? (
-              <FormSelect
-                id="site-cluster"
-                label={m.site_form_cluster()}
-                value={cluster}
-                options={clusters.map((c) => ({ value: c.id, label: c.name }))}
-                onChange={setClusterId}
-                testId="site-cluster"
-              />
+            {status !== "saved" ? (
+              <SafetyNote>
+                {status === "stale" ? m.site_draft_stale() : m.site_draft_unavailable()}
+              </SafetyNote>
             ) : null}
-            <Field>
-              <FieldLabel htmlFor="domains">{m.site_form_domains()}</FieldLabel>
-              <Textarea
-                id="domains"
-                name="domains"
-                required
-                rows={2}
-                placeholder={"demo.test\n*.demo.test\n.demo.test"}
-                onChange={(event) => {
-                  setDomainsText(event.target.value);
-                  if (invalid === formsUnavailable) setInvalid(null);
-                }}
-              />
-              {!formsAvailable && invalid !== formsUnavailable && needsDomainForms(typedDomains) ? (
-                <SafetyNote data-testid="site-domain-forms-unavailable">
-                  {formsUnavailable}
-                </SafetyNote>
-              ) : null}
-            </Field>
-            <div className="grid gap-4 sm:grid-cols-[1fr_7rem_8rem]">
+            {requestId && !create.isPending ? (
+              <SafetyNote data-testid="site-draft-status">
+                {missing ? m.site_draft_missing() : m.site_draft_unconfirmed()}
+              </SafetyNote>
+            ) : null}
+            {restored && !requestId ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm text-muted-foreground">{m.site_draft_restored()}</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={locked}
+                  onClick={() => {
+                    clear();
+                    create.reset();
+                    setInvalid(null);
+                    setHostInvalid(false);
+                  }}
+                  data-testid="site-draft-clear"
+                >
+                  {m.site_draft_clear()}
+                </Button>
+              </div>
+            ) : null}
+            <fieldset className="flex min-w-0 flex-col gap-5" disabled={locked} inert={locked}>
               <Field>
-                <FieldLabel htmlFor="origin">{m.site_form_origin()}</FieldLabel>
+                <FieldLabel htmlFor="siteName">{m.site_form_name()}</FieldLabel>
                 <Input
-                  id="origin"
-                  name="origin"
+                  id="siteName"
+                  name="siteName"
+                  value={name}
+                  onChange={(event) => change({ name: event.target.value })}
+                  maxLength={100}
+                  placeholder={firstDomain || "demo.test"}
+                />
+              </Field>
+              {missingCluster ? <SafetyNote>{m.site_draft_cluster_missing()}</SafetyNote> : null}
+              {(clusters.length > 1 || missingCluster) && cluster ? (
+                <FormSelect
+                  id="site-cluster"
+                  label={m.site_form_cluster()}
+                  value={missingCluster ? null : cluster}
+                  options={clusters.map((c) => ({ value: c.id, label: c.name }))}
+                  onChange={(clusterId) => change({ clusterId })}
+                  testId="site-cluster"
+                />
+              ) : null}
+              <Field>
+                <FieldLabel htmlFor="domains">{m.site_form_domains()}</FieldLabel>
+                <Textarea
+                  id="domains"
+                  name="domains"
+                  value={domainsText}
                   required
-                  placeholder="origin.example.com"
-                  value={address}
-                  onChange={(event) => setAddress(event.target.value)}
-                  onPaste={(event) => {
-                    if (!replacesField(event.currentTarget)) return;
-                    event.preventDefault();
-                    fill(event.clipboardData.getData("text"));
+                  rows={2}
+                  placeholder={"demo.test\n*.demo.test\n.demo.test"}
+                  onChange={(event) => {
+                    change({ domainsText: event.target.value });
+                    if (invalid === formsUnavailable) setInvalid(null);
                   }}
-                  onBlur={() => fill(address)}
-                  data-testid="site-origin-address"
                 />
+                {!formsAvailable &&
+                invalid !== formsUnavailable &&
+                needsDomainForms(typedDomains) ? (
+                  <SafetyNote data-testid="site-domain-forms-unavailable">
+                    {formsUnavailable}
+                  </SafetyNote>
+                ) : null}
               </Field>
-              <Field>
-                <FieldLabel htmlFor="port">{m.site_form_port()}</FieldLabel>
-                <Input
-                  id="port"
-                  name="port"
-                  type="number"
-                  min={1}
-                  max={65535}
-                  placeholder={scheme === "https" ? "443" : "80"}
-                  value={port}
-                  onChange={(event) => setPort(event.target.value)}
-                  data-testid="site-origin-port"
-                />
-              </Field>
-              <Field>
-                <FieldLabel>{m.site_form_scheme()}</FieldLabel>
-                <OptionSelect
-                  value={scheme}
-                  options={SCHEMES}
-                  onChange={(next) => {
-                    setScheme(next);
-                    // A port set to the other protocol's default follows the protocol.
-                    if (port === (next === "https" ? "80" : "443")) setPort("");
-                  }}
-                  testId="site-origin-scheme"
-                />
-              </Field>
-            </div>
-            <Field data-invalid={hostInvalid || undefined}>
-              <FieldLabel htmlFor="hostHeader">{m.site_form_host_header()}</FieldLabel>
-              <Input
-                id="hostHeader"
-                name="hostHeader"
-                maxLength={MAX_HOST_HEADER_LENGTH}
-                placeholder={m.site_form_host_header_placeholder()}
-                aria-invalid={hostInvalid || undefined}
-                onChange={() => setHostInvalid(false)}
-                data-testid="site-host-header"
-              />
-              {hostInvalid ? (
-                <FieldError className="animate-in fade-in" data-testid="site-host-header-invalid">
-                  {m.site_form_host_header_invalid()}
-                </FieldError>
-              ) : null}
-            </Field>
-            <FieldSeparator />
-            <Field orientation="horizontal">
-              <Switch id="cacheEnabled" checked={cacheEnabled} onCheckedChange={setCacheEnabled} />
-              <FieldLabel htmlFor="cacheEnabled">{m.site_form_cache_enabled()}</FieldLabel>
-            </Field>
-            {cacheEnabled ? (
-              <>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel htmlFor="cachePrefix">{m.site_form_cache_prefix()}</FieldLabel>
-                    <Input id="cachePrefix" name="cachePrefix" defaultValue="/" />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="cacheTtl">{m.site_form_cache_ttl()}</FieldLabel>
-                    <Input
-                      id="cacheTtl"
-                      name="cacheTtl"
-                      type="number"
-                      min={0}
-                      defaultValue={3600}
-                    />
-                  </Field>
-                </div>
-                <Field orientation="horizontal">
-                  <Switch
-                    id="respectOrigin"
-                    checked={respectOrigin}
-                    onCheckedChange={setRespectOrigin}
+              <div className="grid gap-4 sm:grid-cols-[1fr_7rem_8rem]">
+                <Field>
+                  <FieldLabel htmlFor="origin">{m.site_form_origin()}</FieldLabel>
+                  <Input
+                    id="origin"
+                    name="origin"
+                    required
+                    placeholder="origin.example.com"
+                    value={address}
+                    onChange={(event) => change({ address: event.target.value })}
+                    onPaste={(event) => {
+                      if (!replacesField(event.currentTarget)) return;
+                      event.preventDefault();
+                      fill(event.clipboardData.getData("text"));
+                    }}
+                    onBlur={() => fill(address)}
+                    data-testid="site-origin-address"
                   />
-                  <FieldLabel htmlFor="respectOrigin">{m.site_form_respect_origin()}</FieldLabel>
                 </Field>
-              </>
-            ) : null}
-            {invalid || create.isError ? (
+                <Field>
+                  <FieldLabel htmlFor="port">{m.site_form_port()}</FieldLabel>
+                  <Input
+                    id="port"
+                    name="port"
+                    type="number"
+                    min={1}
+                    max={65535}
+                    placeholder={scheme === "https" ? "443" : "80"}
+                    value={port}
+                    onChange={(event) => change({ port: event.target.value })}
+                    data-testid="site-origin-port"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel>{m.site_form_scheme()}</FieldLabel>
+                  <OptionSelect
+                    value={scheme}
+                    options={SCHEMES}
+                    onChange={(next) => {
+                      // A port set to the other protocol's default follows the protocol.
+                      change({
+                        scheme: next,
+                        port: port === (next === "https" ? "80" : "443") ? "" : port,
+                      });
+                    }}
+                    testId="site-origin-scheme"
+                  />
+                </Field>
+              </div>
+              <Field data-invalid={hostInvalid || undefined}>
+                <FieldLabel htmlFor="hostHeader">{m.site_form_host_header()}</FieldLabel>
+                <Input
+                  id="hostHeader"
+                  name="hostHeader"
+                  maxLength={MAX_HOST_HEADER_LENGTH}
+                  placeholder={m.site_form_host_header_placeholder()}
+                  aria-invalid={hostInvalid || undefined}
+                  value={hostHeader}
+                  onChange={(event) => {
+                    change({ hostHeader: event.target.value });
+                    setHostInvalid(false);
+                  }}
+                  data-testid="site-host-header"
+                />
+                {hostInvalid ? (
+                  <FieldError className="animate-in fade-in" data-testid="site-host-header-invalid">
+                    {m.site_form_host_header_invalid()}
+                  </FieldError>
+                ) : null}
+              </Field>
+              <FieldSeparator />
+              <Field orientation="horizontal">
+                <Switch
+                  id="cacheEnabled"
+                  checked={cacheEnabled}
+                  onCheckedChange={(cacheEnabled) => change({ cacheEnabled })}
+                />
+                <FieldLabel htmlFor="cacheEnabled">{m.site_form_cache_enabled()}</FieldLabel>
+              </Field>
+              {cacheEnabled ? (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel htmlFor="cachePrefix">{m.site_form_cache_prefix()}</FieldLabel>
+                      <Input
+                        id="cachePrefix"
+                        name="cachePrefix"
+                        value={cachePrefix}
+                        onChange={(event) => change({ cachePrefix: event.target.value })}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="cacheTtl">{m.site_form_cache_ttl()}</FieldLabel>
+                      <Input
+                        id="cacheTtl"
+                        name="cacheTtl"
+                        type="number"
+                        min={0}
+                        value={cacheTtl}
+                        onChange={(event) => change({ cacheTtl: event.target.value })}
+                      />
+                    </Field>
+                  </div>
+                  <Field orientation="horizontal">
+                    <Switch
+                      id="respectOrigin"
+                      checked={respectOrigin}
+                      onCheckedChange={(respectOrigin) => change({ respectOrigin })}
+                    />
+                    <FieldLabel htmlFor="respectOrigin">{m.site_form_respect_origin()}</FieldLabel>
+                  </Field>
+                </>
+              ) : null}
+            </fieldset>
+            {invalid || (!requestId && create.isError) ? (
               <FieldError data-testid="site-form-error">
                 {invalid ?? errorMessage(create.error)}
               </FieldError>
             ) : null}
             <DialogFooter>
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={pending}
+                onClick={() => onOpenChange(false)}
+              >
                 {m.common_cancel()}
               </Button>
-              <Button type="submit" disabled={pending} data-testid="create-site-submit">
-                {pending ? <Spinner /> : null}
-                {m.site_form_submit()}
-              </Button>
+              {requestId && !create.isPending ? (
+                <>
+                  {missing ? (
+                    <Button
+                      variant="secondary"
+                      disabled={pending || status === "stale"}
+                      onClick={() => {
+                        change({ requestId: undefined });
+                        setMissing(false);
+                        create.reset();
+                      }}
+                    >
+                      {m.unsaved_keep()}
+                    </Button>
+                  ) : null}
+                  <Button disabled={pending} onClick={check} data-testid="site-draft-check">
+                    {checking ? <Spinner /> : null}
+                    {m.site_draft_check()}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="submit"
+                  disabled={locked || missingCluster || !cluster}
+                  data-testid="create-site-submit"
+                >
+                  {pending ? <Spinner /> : null}
+                  {m.site_form_submit()}
+                </Button>
+              )}
             </DialogFooter>
           </FieldGroup>
         </form>

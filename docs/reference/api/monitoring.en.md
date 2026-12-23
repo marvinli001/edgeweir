@@ -321,6 +321,8 @@ Response: `{ items: [usage record](#usage-record-object)[], lastSeq, completeUnt
 
 ### `auditLogs.list`
 
+Optional query parameters `siteId` and `siteCreateRequestId` (UUIDs) filter by target site and creation request ID respectively.
+
 `GET /audit-logs` · read
 
 | Parameter | In | Type | Required | Constraints and default | Description |
@@ -608,7 +610,7 @@ Response: `{ ok: true }`. Audit `alert.unsubscribe`.
 
 `GET /alerts/active` · read
 
-No parameters. Returns an array of all [active alerts](#active-alert-object), newest start time first. An alert remains in the response until it resolves, even after its firing event drops out of the event history.
+Optional query parameter `siteId` (UUID) limits results to the site and its serving nodes. Returns [active alerts](#active-alert-object), newest start time first. An alert remains in the response until it resolves, even after its firing event drops out of the event history.
 
 ### `alerts.events`
 

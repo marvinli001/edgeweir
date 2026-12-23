@@ -1,9 +1,14 @@
 import {
   type FeatureAvailability,
+  type Site,
   type SiteMaintenance,
   siteMaintenanceInput,
 } from "@edgeweir/contract";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import * as React from "react";
+import { Switch } from "@/components/arc/switch/switch";
+import { ControlledConfirmDialog } from "@/components/confirm-dialog";
+import { DraftForm } from "@/components/draft-form";
 import { TemplateField, templateTooLarge } from "@/components/error-page-template";
 import { Field, FieldLabel } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
@@ -81,7 +86,14 @@ function MaintenanceForm({
   // Turning it on waits for the cluster's nodes; turning it off never does.
   const blocked = !availability.available && !initial.enabled;
   return (
-    <form className="flex flex-col gap-(--panel-pad)" onSubmit={submit}>
+    <DraftForm
+      dirty={dirty}
+      pending={pending}
+      error={error}
+      disabled={templateTooLarge(draft.template)}
+      className="flex flex-col gap-(--panel-pad)"
+      onSubmit={submit}
+    >
       <PanelContent className="flex flex-col gap-5">
         {blocked ? (
           <SafetyNote className="animate-in fade-in" data-testid="maintenance-unavailable">
@@ -143,12 +155,66 @@ function MaintenanceForm({
           testId="maintenance-page"
         />
       </PanelContent>
-      <SaveBar
-        dirty={dirty && !templateTooLarge(draft.template)}
-        pending={pending}
-        error={error}
-        testId="maintenance-save"
-      />
-    </form>
+      <SaveBar testId="maintenance-save" />
+    </DraftForm>
+  );
+}
+
+export function MaintenanceQuick({ site }: { site: Site }) {
+  const input = { id: site.id };
+  const maintenance = useQuery(orpc.maintenance.get.queryOptions({ input }));
+  const features = useQuery(orpc.sites.features.queryOptions({ input }));
+  const [confirm, setConfirm] = React.useState<SiteMaintenance | null>(null);
+  const update = useMutation({
+    ...orpc.maintenance.update.mutationOptions(),
+    meta: {
+      invalidates: [orpc.maintenance.key(), orpc.usageGuard.key(), orpc.sites.key()],
+      success: m.common_saved,
+    },
+  });
+  return (
+    <QueryView query={combineQueries(maintenance, features)}>
+      {([saved, available]) => {
+        const blocked = !saved.enabled && !available.siteContent.available;
+        return (
+          <>
+            <div className="flex min-h-9 items-center justify-between gap-3 text-dense pointer-coarse:min-h-11">
+              <span>{m.site_maintenance_title()}</span>
+              <Switch
+                checked={saved.enabled}
+                disabled={blocked || update.isPending}
+                aria-label={m.site_maintenance_title()}
+                data-testid="site-quick-maintenance"
+                onCheckedChange={() => setConfirm(saved)}
+              />
+            </div>
+            {blocked ? <SafetyNote>{m.feature_unavailable_nodes()}</SafetyNote> : null}
+            <ControlledConfirmDialog
+              open={!!confirm}
+              onOpenChange={(open) => {
+                if (!open) setConfirm(null);
+              }}
+              title={
+                confirm?.enabled
+                  ? m.site_maintenance_off({ name: site.name })
+                  : m.site_maintenance_on({ name: site.name })
+              }
+              note={confirm?.enabled ? undefined : m.site_maintenance_impact()}
+              destructive={!confirm?.enabled}
+              onConfirm={async () => {
+                if (!confirm) return;
+                const { siteId, updatedAt, ...settings } = confirm;
+                await update.mutateAsync({
+                  id: siteId,
+                  ...settings,
+                  enabled: !settings.enabled,
+                  expectedUpdatedAt: updatedAt ?? undefined,
+                });
+              }}
+            />
+          </>
+        );
+      }}
+    </QueryView>
   );
 }

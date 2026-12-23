@@ -16,12 +16,7 @@ import {
   type StructuredCacheCondition,
   structuredCacheCondition,
 } from "@edgeweir/rule-engine";
-import {
-  Add01Icon,
-  ArrowDown01Icon,
-  Delete02Icon,
-  DragDropVerticalIcon,
-} from "@hugeicons/core-free-icons";
+import { Add01Icon, Delete02Icon, DragDropVerticalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
@@ -29,9 +24,11 @@ import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/arc/tabs/tabs";
+import { DraftForm } from "@/components/draft-form";
 import { type Option, OptionSelect } from "@/components/form-select";
 import {
   Collapsible,
+  CollapsibleArrow,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/layout/collapsible";
@@ -168,14 +165,7 @@ function CacheGroup({
               {items}
             </span>
           </span>
-          <HugeiconsIcon
-            icon={ArrowDown01Icon}
-            strokeWidth={2}
-            className={cn(
-              "size-4 shrink-0 transition-transform motion-reduce:transition-none",
-              open && "rotate-180",
-            )}
-          />
+          <CollapsibleArrow />
         </CollapsibleTrigger>
       </h2>
       {/* Keep the forms and their dirty guards mounted while the group is closed. */}
@@ -389,10 +379,13 @@ function CacheRulesCard({ site }: { site: Site }) {
 
   return (
     <Panel data-testid="cache-rules-card">
-      <form
+      <DraftForm
+        dirty={dirty}
+        pending={pending}
+        error={invalid ?? error}
+        disabled={badExpression}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={() => {
           const cacheRules = rows.map((r, index) => ({
             // Rules match in list order.
             priority: (index + 1) * 10,
@@ -418,7 +411,7 @@ function CacheRulesCard({ site }: { site: Site }) {
           }));
           const problem = rulesProblem(cacheRules);
           setInvalid(problem);
-          if (!problem) void save({ cacheRules });
+          if (!problem) return save({ cacheRules });
         }}
       >
         <PanelHeader>
@@ -481,14 +474,8 @@ function CacheRulesCard({ site }: { site: Site }) {
             </Button>
           </div>
         </PanelContent>
-        <SaveBar
-          sticky
-          dirty={dirty && !badExpression}
-          pending={pending}
-          error={invalid ?? error}
-          testId="cache-save"
-        />
-      </form>
+        <SaveBar sticky testId="cache-save" />
+      </DraftForm>
     </Panel>
   );
 }
@@ -606,14 +593,7 @@ function SortableRule({
                   {hidden}
                 </Badge>
               ) : null}
-              <HugeiconsIcon
-                icon={ArrowDown01Icon}
-                strokeWidth={2}
-                className={cn(
-                  "transition-transform motion-reduce:transition-none",
-                  open && "rotate-180",
-                )}
-              />
+              <CollapsibleArrow />
             </CollapsibleTrigger>
             <Button
               className="icon-button"
@@ -724,7 +704,7 @@ function SortableRule({
               onCheckedChange={(respect) => onChange({ respect })}
             />
           </div>
-          <CollapsibleContent className="animate-in fade-in duration-300 motion-reduce:animate-none">
+          <CollapsibleContent>
             <div className="grid gap-3 border-t pt-3 sm:grid-cols-2 lg:grid-cols-3">
               {builder ? (
                 <Field>
@@ -868,10 +848,12 @@ function CacheKeyCard({ site }: { site: Site }) {
       style={{ animationDelay: "80ms" }}
       data-testid="cache-key-card"
     >
-      <form
+      <DraftForm
+        dirty={dirty}
+        pending={pending}
+        error={invalid ?? error}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={() => {
           // Every cache setting is sent (the update replaces them), Cache-Tag as saved.
           const settings = {
             ...site.cacheSettings,
@@ -888,7 +870,7 @@ function CacheKeyCard({ site }: { site: Site }) {
           };
           const checked = cacheSettingsInput.safeParse(settings);
           setInvalid(checked.success ? null : localizeError(checked.error));
-          if (checked.success) void save({ cacheSettings: settings });
+          if (checked.success) return save({ cacheSettings: settings });
         }}
       >
         <PanelHeader>
@@ -972,8 +954,8 @@ function CacheKeyCard({ site }: { site: Site }) {
             />
           </div>
         </PanelContent>
-        <SaveBar dirty={dirty} pending={pending} error={invalid ?? error} testId="cache-key-save" />
-      </form>
+        <SaveBar testId="cache-key-save" />
+      </DraftForm>
     </Panel>
   );
 }
@@ -992,11 +974,13 @@ function CacheTagCard({ site }: { site: Site }) {
       style={{ animationDelay: "160ms" }}
       data-testid="cache-tag-card"
     >
-      <form
+      <DraftForm
+        dirty={keep !== keepCacheTag}
+        pending={pending}
+        error={error}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save({ cacheSettings: { ...site.cacheSettings, keepCacheTag: keep } });
+        onSubmit={() => {
+          return save({ cacheSettings: { ...site.cacheSettings, keepCacheTag: keep } });
         }}
       >
         <PanelHeader>
@@ -1011,13 +995,8 @@ function CacheTagCard({ site }: { site: Site }) {
             testId="cache-keep-cache-tag"
           />
         </PanelContent>
-        <SaveBar
-          dirty={keep !== keepCacheTag}
-          pending={pending}
-          error={error}
-          testId="cache-tag-save"
-        />
-      </form>
+        <SaveBar testId="cache-tag-save" />
+      </DraftForm>
     </Panel>
   );
 }

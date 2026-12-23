@@ -407,7 +407,20 @@ export async function unsubscribeAlerts(app: AppContext, id: string, ctx: AlertC
     return { ok: true as const };
   });
 }
-export async function listActiveAlerts(app: AppContext) {
+function siteAlerts(table: typeof schema.alertState | typeof schema.alertEvent, siteId: string) {
+  return or(
+    eq(schema.site.id, siteId),
+    // Nodes that serve the site.
+    and(
+      inArray(table.kind, [...NODE_KINDS]),
+      isNull(table.siteId),
+      sql`${table.resourceId} in (select n.id::text from node n join site s on s.cluster_id = n.cluster_id where s.id = ${siteId}::uuid)`,
+    ),
+  );
+}
+
+export async function listActiveAlerts(app: AppContext, siteId?: string) {
+  if (siteId) await findSite(app.db, siteId);
   const { alertState: state, alertEvent: event, site } = schema;
   // For alerts without a site the firing event holds the display name, until retention removes it.
   const firingName = app.db
@@ -434,7 +447,7 @@ export async function listActiveAlerts(app: AppContext) {
     })
     .from(state)
     .leftJoin(site, eq(site.id, state.siteId))
-    .where(eq(state.active, true))
+    .where(and(eq(state.active, true), siteId ? siteAlerts(state, siteId) : undefined))
     .orderBy(desc(state.updatedAt), state.key);
   return rows.map((row) => ({
     ...row,
@@ -451,15 +464,7 @@ export async function listAlertEvents(app: AppContext, siteId?: string) {
     .leftJoin(schema.site, eq(schema.site.id, schema.alertEvent.siteId))
     .where(
       siteId
-        ? or(
-            eq(schema.site.id, siteId),
-            // Nodes that serve the site.
-            and(
-              inArray(schema.alertEvent.kind, [...NODE_KINDS]),
-              isNull(schema.alertEvent.siteId),
-              sql`${schema.alertEvent.resourceId} in (select n.id::text from node n join site s on s.cluster_id = n.cluster_id where s.id = ${siteId}::uuid)`,
-            ),
-          )
+        ? siteAlerts(schema.alertEvent, siteId)
         : // Platform alerts have no site; alerts of deleted sites are gone with them.
           or(isNull(schema.alertEvent.siteId), isNotNull(schema.site.id)),
     )

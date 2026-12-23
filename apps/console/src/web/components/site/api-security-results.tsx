@@ -67,8 +67,9 @@ export function ApiSecurityResults({ siteId }: { siteId: string }) {
 
 function EndpointResults({ siteId, data }: { siteId: string; data: Results }) {
   const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(PAGE_SIZE);
   const [editing, setEditing] = React.useState<Results["endpoints"][number] | null>(null);
-  const currentPage = Math.min(page, Math.max(1, Math.ceil(data.endpoints.length / PAGE_SIZE)));
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(data.endpoints.length / pageSize)));
   return (
     <>
       <PanelContent className="flex flex-col gap-3">
@@ -112,7 +113,7 @@ function EndpointResults({ siteId, data }: { siteId: string; data: Results }) {
           </TableHeader>
           <TableBody>
             {data.endpoints
-              .slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+              .slice((currentPage - 1) * pageSize, currentPage * pageSize)
               .map((endpoint) => (
                 <TableRow key={endpoint.id} data-testid="api-discovered-endpoint">
                   <TableCell className="font-mono">{endpoint.method}</TableCell>
@@ -149,13 +150,17 @@ function EndpointResults({ siteId, data }: { siteId: string; data: Results }) {
           </TableBody>
         </Table>
       ) : null}
-      {data.endpoints.length > PAGE_SIZE ? (
+      {data.endpoints.length > 10 ? (
         <PanelFooter>
           <Pager
             page={currentPage}
-            pageSize={PAGE_SIZE}
+            pageSize={pageSize}
             total={data.endpoints.length}
             onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
           />
         </PanelFooter>
       ) : null}
@@ -222,6 +227,7 @@ function ConfirmEndpointDialog({
 
 function ObservationResults({ events }: { events: Results["events"] }) {
   const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(PAGE_SIZE);
   type ObservationRow = {
     event: Results["events"][number];
     issue: Results["events"][number]["detail"]["issues"][number] | null;
@@ -236,7 +242,7 @@ function ObservationResults({ events }: { events: Results["events"] }) {
         }))
       : [{ event, issue: null, key: `${index}-none` }],
   );
-  const currentPage = Math.min(page, Math.max(1, Math.ceil(rows.length / PAGE_SIZE)));
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)));
   if (!rows.length)
     return (
       <PanelContent>
@@ -261,7 +267,7 @@ function ObservationResults({ events }: { events: Results["events"] }) {
         </TableHeader>
         <TableBody>
           {rows
-            .slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+            .slice((currentPage - 1) * pageSize, currentPage * pageSize)
             .map(({ event, issue, key }) => (
               <TableRow key={key} data-testid="api-observation">
                 <TableCell>{formatDateTime(event.time)}</TableCell>
@@ -283,13 +289,17 @@ function ObservationResults({ events }: { events: Results["events"] }) {
             ))}
         </TableBody>
       </Table>
-      {rows.length > PAGE_SIZE ? (
+      {rows.length > 10 ? (
         <PanelFooter>
           <Pager
             page={currentPage}
-            pageSize={PAGE_SIZE}
+            pageSize={pageSize}
             total={rows.length}
             onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
           />
         </PanelFooter>
       ) : null}

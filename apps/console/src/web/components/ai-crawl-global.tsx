@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import type * as React from "react";
 import { AiCrawlActionList } from "@/components/ai-crawl-actions";
 import { Textarea } from "@/components/arc/textarea/textarea";
+import { DraftForm } from "@/components/draft-form";
 import { FormSelect } from "@/components/form-select";
 import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
@@ -78,7 +79,13 @@ function AiCrawlGlobalForm({
   const operatorOf = (crawler: string) =>
     catalogue.crawlers.find((c) => c.id === crawler)?.operator;
   return (
-    <form className="flex flex-col gap-(--panel-pad)" onSubmit={submit}>
+    <DraftForm
+      dirty={dirty}
+      pending={pending}
+      error={error}
+      className="flex flex-col gap-(--panel-pad)"
+      onSubmit={submit}
+    >
       <PanelContent className="flex flex-col divide-y divide-border [&>*]:py-4 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
         <div>
           <SwitchField
@@ -153,7 +160,7 @@ function AiCrawlGlobalForm({
           />
         </Field>
       </PanelContent>
-      <SaveBar dirty={dirty} pending={pending} error={error} testId="ai-crawl-global-save" />
-    </form>
+      <SaveBar testId="ai-crawl-global-save" />
+    </DraftForm>
   );
 }

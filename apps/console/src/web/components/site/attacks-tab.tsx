@@ -591,11 +591,12 @@ function eventJump(event: {
 /** CC decisions of the nodes within the range: level changes and automatic bans. */
 function EventsCard({ siteId, range }: { siteId: string; range: AnalyticsRange }) {
   const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(PAGE_SIZE);
   const [kind, setKind] = React.useState<SecurityEventKind | undefined>();
   const hours = RANGE_HOURS[range];
   const events = useQuery({
     ...orpc.security.events.queryOptions({
-      input: { id: siteId, kind, hours, page, pageSize: PAGE_SIZE },
+      input: { id: siteId, kind, hours, page, pageSize },
     }),
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
@@ -701,7 +702,16 @@ function EventsCard({ siteId, range }: { siteId: string; range: AnalyticsRange }
                   </li>
                 ))}
               </ol>
-              <Pager page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} />
+              <Pager
+                page={page}
+                pageSize={pageSize}
+                total={total}
+                onPageChange={setPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
+              />
             </>
           )}
         </QueryView>

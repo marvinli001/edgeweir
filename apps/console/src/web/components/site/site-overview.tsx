@@ -7,6 +7,7 @@ import * as React from "react";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
+import { DraftForm } from "@/components/draft-form";
 import { FormDialog } from "@/components/form-dialog";
 import { Field, FieldLabel } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
@@ -16,8 +17,10 @@ import { DevelopmentModeControl } from "@/components/site/development-mode-card"
 import { DomainName } from "@/components/site/domain-name";
 import { LaunchCheck } from "@/components/site/launch-check";
 import { LiveRequests } from "@/components/site/live-requests";
+import { MaintenanceQuick } from "@/components/site/maintenance-card";
 import { SaveBar, useSaveSite } from "@/components/site/save-site";
 import { UnderAttackQuick } from "@/components/site/security-tab";
+import { SitePurgeDialog } from "@/components/site/site-purge-dialog";
 import { SiteTraffic } from "@/components/site/site-traffic";
 import { UsageGuardCard } from "@/components/site/usage-guard-card";
 import { SiteStatus } from "@/components/site-status";
@@ -39,6 +42,7 @@ export function SiteOverview({
   setRange: (range: AnalyticsRange) => void;
   analyticsHref: string;
 }) {
+  const [purging, setPurging] = React.useState(false);
   return (
     <WorkspaceOverview
       status={<SiteFacts site={site} />}
@@ -65,6 +69,15 @@ export function SiteOverview({
             <PanelContent className="flex flex-col gap-3">
               <DevelopmentModeControl siteId={site.id} quick />
               <UnderAttackQuick siteId={site.id} />
+              <MaintenanceQuick site={site} />
+              <Button
+                variant="secondary"
+                onClick={() => setPurging(true)}
+                data-testid="site-quick-purge"
+              >
+                {m.sites_purge()}
+              </Button>
+              <SitePurgeDialog site={site} open={purging} onOpenChange={setPurging} />
             </PanelContent>
           </Panel>
         </>
@@ -89,11 +102,14 @@ function SiteFacts({ site }: { site: Site }) {
 
   return (
     <Panel className="@container/facts">
-      <form
+      <DraftForm
+        dirty={name.trim() !== site.name}
+        pending={pending}
+        error={error}
+        disabled={name.trim() === ""}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save({ name: name.trim() });
+        onSubmit={() => {
+          return save({ name: name.trim() });
         }}
       >
         <PanelHeader>
@@ -135,13 +151,8 @@ function SiteFacts({ site }: { site: Site }) {
             </InfoRow>
           </dl>
         </PanelContent>
-        <SaveBar
-          dirty={name.trim() !== site.name && name.trim() !== ""}
-          pending={pending}
-          error={error}
-          testId="site-name-save"
-        />
-      </form>
+        <SaveBar testId="site-name-save" />
+      </DraftForm>
     </Panel>
   );
 }

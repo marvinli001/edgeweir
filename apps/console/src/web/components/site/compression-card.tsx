@@ -9,6 +9,7 @@ import {
   ZSTD_LEVEL_RANGE,
 } from "@edgeweir/contract";
 import { useQuery } from "@tanstack/react-query";
+import { DraftForm } from "@/components/draft-form";
 import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
 import { SafetyNote } from "@/components/safety-note";
@@ -125,7 +126,13 @@ function CompressionEditor({
       style={{ animationDelay: "120ms" }}
       data-testid="compression-card"
     >
-      <form className="flex flex-col gap-(--panel-pad)" onSubmit={submit}>
+      <DraftForm
+        dirty={dirty}
+        pending={pending}
+        error={error}
+        className="flex flex-col gap-(--panel-pad)"
+        onSubmit={submit}
+      >
         <PanelHeader>
           <PanelTitle>{m.compression_title()}</PanelTitle>
         </PanelHeader>
@@ -162,8 +169,8 @@ function CompressionEditor({
             </div>
           </div>
         </PanelContent>
-        <SaveBar dirty={dirty} pending={pending} error={error} testId="compression-save" />
-      </form>
+        <SaveBar testId="compression-save" />
+      </DraftForm>
     </Panel>
   );
 }

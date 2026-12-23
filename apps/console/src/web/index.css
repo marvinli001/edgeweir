@@ -207,7 +207,7 @@
 /*
  * A stacking DataTable ([data-stack]) on a phone-wide column: every row is a card of its own, the
  * lead cell (the name) on the first line with the aside cell (a state) at its end, the other cells
- * as labeled lines below; the header keeps only a select-all checkbox, if there is one. Unlayered,
+ * as labeled lines below; the header keeps selection and horizontally scrollable sort controls. Unlayered,
  * so it beats the cells' padding and nowrap utilities.
  */
 @container main (width < 42rem) {
@@ -222,18 +222,28 @@
     & thead {
       display: block;
     }
-    & thead:not(:has([role="checkbox"])) {
+    & thead:not(:has([role="checkbox"], th[aria-sort])) {
       display: none;
     }
     & thead tr {
       display: flex;
+      overflow-x: auto;
+      scrollbar-width: thin;
     }
-    & thead th:not(:first-child) {
+    & thead th:not([aria-sort], :has([role="checkbox"])) {
       display: none;
     }
-    & thead th {
+    & thead th[aria-sort],
+    & thead th:has([role="checkbox"]) {
+      display: flex;
+      align-items: center;
       position: static;
-      flex: 1;
+      flex: none;
+      height: auto;
+      min-height: var(--ew-control-touch);
+    }
+    & thead th[aria-sort] button {
+      min-height: var(--ew-control-touch);
     }
     & tbody tr {
       display: grid;
@@ -667,5 +677,34 @@
     --xy-edge-stroke: color-mix(in oklch, var(--muted-foreground) 60%, transparent);
     --xy-edge-stroke-width: 1.25;
     stroke-dasharray: 4 5;
+  }
+}
+
+[data-slot="collapsible-content"] {
+  height: var(--collapsible-panel-height);
+  transition:
+    height var(--ew-duration-standard) var(--ew-ease-standard),
+    opacity var(--ew-duration-fast) var(--ew-ease-standard);
+  &[data-starting-style],
+  &[data-ending-style] {
+    height: 0;
+    opacity: 0;
+  }
+  &[data-starting-style],
+  &[data-ending-style],
+  &[data-open]:not([style*="--collapsible-panel-height: auto"]) {
+    overflow: clip;
+  }
+}
+[data-slot="collapsible-arrow"] {
+  transition: rotate var(--ew-duration-fast) var(--ew-ease-standard);
+}
+[aria-expanded="true"] [data-slot="collapsible-arrow"] {
+  rotate: 180deg;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="collapsible-content"],
+  [data-slot="collapsible-arrow"] {
+    transition: none;
   }
 }

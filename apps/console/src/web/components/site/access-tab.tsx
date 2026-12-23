@@ -33,6 +33,7 @@ import { Input } from "@/components/arc/input/input";
 import { Switch } from "@/components/arc/switch/switch";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyButton } from "@/components/copy-button";
+import { DraftForm } from "@/components/draft-form";
 import { FormDialog } from "@/components/form-dialog";
 import { FormSelect } from "@/components/form-select";
 import { IpCheckCard } from "@/components/ip-check";
@@ -341,7 +342,14 @@ function AuthRulesForm({
   // portal into it.
   return (
     <>
-      <form className="flex flex-col gap-(--panel-pad)" onSubmit={form.submit}>
+      <DraftForm
+        dirty={dirty}
+        pending={form.pending}
+        error={form.error}
+        disabled={blocked}
+        className="flex flex-col gap-(--panel-pad)"
+        onSubmit={form.submit}
+      >
         <PanelHeader className="flex flex-wrap items-center justify-between gap-3">
           <PanelTitle>{m.auth_title()}</PanelTitle>
           <Button
@@ -466,14 +474,8 @@ function AuthRulesForm({
             </ol>
           )}
         </PanelContent>
-        <SaveBar
-          sticky
-          dirty={dirty && !blocked}
-          pending={form.pending}
-          error={form.error}
-          testId="auth-save"
-        />
-      </form>
+        <SaveBar sticky testId="auth-save" />
+      </DraftForm>
       <FormerIdentityHeaders siteId={site.id} saved={initial} disabled={dirty} />
       {editing ? (
         <RuleDialog

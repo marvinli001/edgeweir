@@ -57,6 +57,8 @@ Response: [Site](#site-object).
 
 ### `sites.create`
 
+Optional body field `requestId` (UUID) identifies the creation audit entry. It does not deduplicate requests.
+
 `POST /sites` · write · `201`
 
 The body is a [site input](#site-input). A new site has no certificate and gets a random 8-character CNAME prefix.

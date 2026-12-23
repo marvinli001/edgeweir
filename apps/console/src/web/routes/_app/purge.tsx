@@ -33,10 +33,11 @@ import {
 import { OptionSelect } from "@/components/form-select";
 import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/layout/form";
 import { Panel, PanelContent, PanelFooter } from "@/components/layout/panel";
+import { SearchField } from "@/components/layout/search-field";
 import { Spinner } from "@/components/layout/spinner";
 import { LinkButton } from "@/components/link-button";
 import { Page } from "@/components/page";
-import { Pager } from "@/components/pager";
+import { Pager, pageSizeParam } from "@/components/pager";
 import { SafetyNote } from "@/components/safety-note";
 import { NumberField } from "@/components/site/fields";
 import { EmptyState, ErrorState, QueryView } from "@/components/states";
@@ -66,6 +67,7 @@ export const Route = createFileRoute("/_app/purge")({
     /** URLs (or prefixes) the form starts with: one, or a list. */
     urls: z.union([z.string(), z.array(z.string())]).optional(),
     page: z.number().int().min(1).optional(),
+    pageSize: pageSizeParam,
   }),
   component: PurgePage,
 });
@@ -86,12 +88,13 @@ function PurgePage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const page = search.page ?? 1;
+  const pageSize = search.pageSize ?? PAGE_SIZE;
   const { expanded, toggle } = useExpandedTasks();
   const site = useQuery({
     ...orpc.sites.get.queryOptions({ input: { id: search.site ?? "" } }),
     enabled: !!search.site,
   });
-  const listInput = { page, pageSize: PAGE_SIZE, siteId: search.site };
+  const listInput = { page, pageSize, siteId: search.site };
   const tasks = useQuery({
     ...orpc.cacheTasks.list.queryOptions({ input: listInput }),
     placeholderData: keepPreviousData,
@@ -152,7 +155,10 @@ function PurgePage() {
               <CacheTaskList tasks={items} expanded={expanded} onToggle={toggle} />
               <Pager
                 page={page}
-                pageSize={PAGE_SIZE}
+                pageSize={pageSize}
+                onPageSizeChange={(pageSize) =>
+                  navigate({ search: (prev) => ({ ...prev, pageSize, page: undefined }) })
+                }
                 total={total}
                 onPageChange={(next) => navigate({ search: (prev) => ({ ...prev, page: next }) })}
               />
@@ -320,7 +326,10 @@ function PurgeForm({
       queryClient.setQueryData(orpc.cacheTasks.list.queryKey({ input: listInput }), (old) =>
         old
           ? {
-              items: [task, ...old.items.filter((t) => t.id !== task.id)].slice(0, PAGE_SIZE),
+              items: [task, ...old.items.filter((t) => t.id !== task.id)].slice(
+                0,
+                listInput.pageSize,
+              ),
               total: old.total + 1,
             }
           : old,
@@ -608,10 +617,9 @@ function TagSiteSelect({
           <FieldLabel htmlFor="purge-tag-site">{m.purge_tag_site()}</FieldLabel>
           <div className={cn("grid gap-2", searchable && "sm:grid-cols-2")}>
             {searchable ? (
-              <Input
-                type="search"
+              <SearchField
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onValueChange={setSearch}
                 placeholder={m.sites_search_placeholder()}
                 aria-label={m.sites_search_placeholder()}
                 data-testid="purge-tag-site-search"
@@ -701,10 +709,9 @@ function SitePicker({
             </span>
           </div>
           {searchable ? (
-            <Input
-              type="search"
+            <SearchField
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onValueChange={setSearch}
               placeholder={m.sites_search_placeholder()}
               aria-label={m.sites_search_placeholder()}
             />

@@ -8,6 +8,7 @@ import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 import { Button } from "@/components/arc/button/button";
 import { DisabledHint } from "@/components/disabled-hint";
+import { DraftForm } from "@/components/draft-form";
 import { SafetyNote } from "@/components/safety-note";
 import { followSiteDelivery } from "@/components/site/delivery-toast";
 import { GeoLocks } from "@/components/site/expression-editor";
@@ -140,10 +141,12 @@ export function RulesEditor({
     setRows(rows.map((row) => (row.id === id ? { ...row, ...update } : row)));
   return (
     <RuleHistoryContext.Provider value={history}>
-      <form
+      <DraftForm
+        dirty={dirty}
+        pending={save.isPending}
+        error={error}
         className="flex flex-col gap-5"
-        onSubmit={async (event) => {
-          event.preventDefault();
+        onSubmit={async () => {
           setError(null);
           const rules: RuleInput[] = [];
           // A site's rules ban on the request's site only.
@@ -257,13 +260,10 @@ export function RulesEditor({
         {/* Below the phase cards, the bar is a card of its own (no panel around it). */}
         <SaveBar
           sticky
-          dirty={dirty}
-          pending={save.isPending}
-          error={error}
           testId="rules-save"
           className="rounded-lg border bg-card py-3 [--panel-pad:--spacing(5)] data-sticky:mb-0 max-sm:[--panel-pad:--spacing(4)]"
         />
-      </form>
+      </DraftForm>
     </RuleHistoryContext.Provider>
   );
 }

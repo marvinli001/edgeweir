@@ -2,6 +2,7 @@ import type { Site } from "@edgeweir/contract";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
+import { DraftForm } from "@/components/draft-form";
 import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
 import { SafetyNote } from "@/components/safety-note";
@@ -120,10 +121,13 @@ function PortsEditor({
     port !== defaults &&
     !site.ports.http.concat(site.ports.https).includes(port);
   return (
-    <form
+    <DraftForm
+      dirty={dirty}
+      pending={pending}
+      error={empty ? m.site_ports_empty() : error}
+      disabled={empty}
       className="flex flex-col gap-(--panel-pad)"
-      onSubmit={async (event) => {
-        event.preventDefault();
+      onSubmit={async () => {
         if (!empty) await save({ ports: next });
       }}
     >
@@ -170,13 +174,7 @@ function PortsEditor({
           </SafetyNote>
         )}
       </PanelContent>
-      <SaveBar
-        indent
-        dirty={dirty && !empty}
-        pending={pending}
-        error={empty ? m.site_ports_empty() : error}
-        testId="site-ports-save"
-      />
-    </form>
+      <SaveBar indent testId="site-ports-save" />
+    </DraftForm>
   );
 }

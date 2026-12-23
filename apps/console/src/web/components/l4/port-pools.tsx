@@ -11,6 +11,7 @@ import * as React from "react";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
+import { DraftForm } from "@/components/draft-form";
 import { OptionSelect } from "@/components/form-select";
 import { L4NodesWarning } from "@/components/l4/common";
 import { Field, FieldError, FieldLabel } from "@/components/layout/form";
@@ -25,7 +26,6 @@ import { Spinner } from "@/components/layout/spinner";
 import { LinkButton } from "@/components/link-button";
 import { nextDraftKey, serializeDrafts } from "@/components/site/save-site";
 import { EmptyState, QueryView } from "@/components/states";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { m } from "@/lib/i18n";
 import { apiError, POOL_PROTOCOLS } from "@/lib/l4";
 import { errorMessage, orpc } from "@/lib/orpc";
@@ -106,7 +106,6 @@ function PortPoolsCard({ data }: { data: ClusterPortPools }) {
     meta: { success: m.common_saved },
   });
   const dirty = serializeDrafts(rows) !== serializeDrafts(initial);
-  useUnsavedChanges(dirty);
   const reversed = rows.filter((r) => r.from && r.to && Number(r.from) > Number(r.to));
   const edit = (next: PoolDraft[]) => {
     setRows(next);
@@ -118,10 +117,13 @@ function PortPoolsCard({ data }: { data: ClusterPortPools }) {
 
   return (
     <Panel data-testid="port-pools">
-      <form
+      <DraftForm
+        dirty={dirty}
+        pending={save.isPending}
+        error={refusal?.message ?? null}
+        disabled={reversed.length > 0}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={async (event) => {
-          event.preventDefault();
+        onSubmit={async () => {
           setRefusal(null);
           try {
             const result = await save.mutateAsync({
@@ -222,7 +224,7 @@ function PortPoolsCard({ data }: { data: ClusterPortPools }) {
             {m.common_save()}
           </Button>
         </PanelFooter>
-      </form>
+      </DraftForm>
     </Panel>
   );
 }

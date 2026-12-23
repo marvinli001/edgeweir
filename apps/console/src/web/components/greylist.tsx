@@ -243,6 +243,7 @@ export interface GreylistSearch {
   ip?: string;
   scope?: Scope;
   page?: number;
+  pageSize?: number;
 }
 
 /** The greylist: addresses challenged or rate-limited on one site or every site. */
@@ -255,13 +256,14 @@ export function GreylistPage({
 }) {
   const { site: siteId, ip: address, scope } = search;
   const page = search.page ?? 1;
+  const pageSize = search.pageSize ?? PAGE_SIZE;
   const setPage = (next: number) => onSearch({ page: next > 1 ? next : undefined });
   // A filter change starts again on the first page.
   const setFilter = (patch: Partial<GreylistSearch>) => onSearch({ ...patch, page: undefined });
   const dialog = useDialogState<Record<string, never>>();
   const list = useQuery({
     ...orpc.greylist.list.queryOptions({
-      input: { scope, siteId, address, page, pageSize: PAGE_SIZE },
+      input: { scope, siteId, address, page, pageSize },
     }),
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
@@ -420,7 +422,15 @@ export function GreylistPage({
             testId="greylist-table"
             pinFirstColumn
             total={total}
-            footer={<Pager page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} />}
+            footer={
+              <Pager
+                page={page}
+                pageSize={pageSize}
+                onPageSizeChange={(pageSize) => setFilter({ pageSize })}
+                total={total}
+                onPageChange={setPage}
+              />
+            }
           />
         )}
       </QueryView>

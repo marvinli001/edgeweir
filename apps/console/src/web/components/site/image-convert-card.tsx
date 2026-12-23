@@ -11,6 +11,7 @@ import {
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { MetricValue } from "@/components/analytics/panel";
+import { DraftForm } from "@/components/draft-form";
 import { FormSelect } from "@/components/form-select";
 import { FieldLegend, FieldSet } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
@@ -88,7 +89,13 @@ function ImageConvertEditor({
       style={{ animationDelay: "160ms" }}
       data-testid="image-convert-card"
     >
-      <form className="flex flex-col gap-(--panel-pad)" onSubmit={submit}>
+      <DraftForm
+        dirty={dirty}
+        pending={pending}
+        error={error}
+        className="flex flex-col gap-(--panel-pad)"
+        onSubmit={submit}
+      >
         <PanelHeader>
           <PanelTitle>{m.image_convert_title()}</PanelTitle>
         </PanelHeader>
@@ -205,8 +212,8 @@ function ImageConvertEditor({
             </FieldSet>
           </div>
         </PanelContent>
-        <SaveBar dirty={dirty} pending={pending} error={error} testId="image-convert-save" />
-      </form>
+        <SaveBar testId="image-convert-save" />
+      </DraftForm>
     </Panel>
   );
 }

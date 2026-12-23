@@ -11,7 +11,7 @@ import {
   type LogSettings,
   type LogSettingsInput,
 } from "@edgeweir/contract";
-import { ArrowDown01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -20,9 +20,11 @@ import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { Switch } from "@/components/arc/switch/switch";
+import { DraftForm } from "@/components/draft-form";
 import { FormSelect, type Option, OptionSelect } from "@/components/form-select";
 import {
   Collapsible,
+  CollapsibleArrow,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/layout/collapsible";
@@ -164,10 +166,12 @@ function LogSettingsForm({
     ["logPeer", "log-peer", m.logs_log_peer()],
   ] as const;
   return (
-    <form
+    <DraftForm
+      dirty={dirty}
+      pending={options.isPending}
+      error={error}
       className="flex flex-col gap-(--panel-pad)"
-      onSubmit={async (event) => {
-        event.preventDefault();
+      onSubmit={async () => {
         if (headersError) return;
         const headers = normalizeLogHeaders(draft.logHeaders);
         const input: LogSettingsInput = { siteId };
@@ -239,15 +243,8 @@ function LogSettingsForm({
           {m.logs_privacy({ days: settings.retentionDays })}
         </SafetyNote>
       </PanelContent>
-      <SaveBar
-        indent
-        dirty={dirty}
-        pending={options.isPending}
-        error={error}
-        testId="log-options-save"
-        errorTestId="log-options-error"
-      />
-    </form>
+      <SaveBar indent testId="log-options-save" errorTestId="log-options-error" />
+    </DraftForm>
   );
 }
 
@@ -401,7 +398,7 @@ function LogSearch({ siteId, jump }: { siteId: string; jump?: LogJump }) {
               })}
             </div>
             <CollapsibleContent
-              className="grid grid-cols-2 gap-4 border-t pt-4 animate-in fade-in duration-300 motion-reduce:animate-none lg:grid-cols-3"
+              className="grid grid-cols-2 gap-4 border-t pt-4 lg:grid-cols-3"
               data-testid="logs-more-filters-panel"
             >
               {textField("host", m.logs_host(), { maxLength: 253 })}
@@ -474,14 +471,7 @@ function LogSearch({ siteId, jump }: { siteId: string; jump?: LogJump }) {
                 {active > 0 && !more
                   ? m.logs_more_filters_count({ count: active })
                   : m.logs_more_filters()}
-                <HugeiconsIcon
-                  icon={ArrowDown01Icon}
-                  strokeWidth={2}
-                  className={cn(
-                    "transition-transform motion-reduce:transition-none",
-                    more && "rotate-180",
-                  )}
-                />
+                <CollapsibleArrow />
               </CollapsibleTrigger>
             </div>
           </Collapsible>

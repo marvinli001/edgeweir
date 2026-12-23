@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/arc/dialog/dialog";
 import { Input } from "@/components/arc/input/input";
+import { DraftForm } from "@/components/draft-form";
 import { FormSelect, OptionSelect } from "@/components/form-select";
 import { L4NodesWarning } from "@/components/l4/common";
 import {
@@ -37,7 +38,6 @@ import { Spinner } from "@/components/layout/spinner";
 import { SafetyNote } from "@/components/safety-note";
 import { NumberField, SettingsGroup, SwitchField } from "@/components/site/fields";
 import { nextDraftKey } from "@/components/site/save-site";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { m } from "@/lib/i18n";
 import {
   apiError,
@@ -261,7 +261,6 @@ function AppForm({
       setUpdatedAt(app.updatedAt);
     }
   }, [app, dirty, initial, onCancel, updatedAt]);
-  useUnsavedChanges(!onCancel && dirty);
   // Opened before the clusters loaded, a new application takes the default cluster once they have.
   const clusterId = draft.clusterId || initial.clusterId;
   // A new application's idle timeout follows the protocol until it is edited.
@@ -382,10 +381,13 @@ function AppForm({
   };
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
+    <DraftForm
+      dirty={!onCancel && dirty}
+      pending={pending}
+      error={refusal?.message ?? null}
+      disabled={noPrimary || !clusterId}
+      onSubmit={() => {
+        return submit();
       }}
       data-testid="l4-app-form"
     >
@@ -774,7 +776,7 @@ function AppForm({
           </Button>
         )}
       </FieldGroup>
-    </form>
+    </DraftForm>
   );
 }
 

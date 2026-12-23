@@ -50,6 +50,7 @@ import {
   toProviderDraft,
 } from "@/components/challenge-provider-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DraftForm } from "@/components/draft-form";
 import { FormSelect } from "@/components/form-select";
 import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/layout/form";
 import {
@@ -448,11 +449,13 @@ function ChallengeSettingsCard({
       className="scroll-mt-4 animate-enter"
       style={{ animationDelay: "60ms" }}
     >
-      <form
+      <DraftForm
+        dirty={dirty}
+        pending={pending}
+        error={error}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save({
+        onSubmit={() => {
+          return save({
             passTtlSeconds: Number(draft.passTtlSeconds),
             powDifficulty: Number(draft.powDifficulty),
             powHighDifficulty: Number(draft.powHighDifficulty),
@@ -619,8 +622,8 @@ function ChallengeSettingsCard({
             </div>
           </FieldSet>
         </PanelContent>
-        <SaveBar dirty={dirty} pending={pending} error={error} testId="protection-save" />
-      </form>
+        <SaveBar testId="protection-save" />
+      </DraftForm>
     </Panel>
   );
 }
@@ -657,10 +660,12 @@ function InteractiveChallengeCard({
   );
   return (
     <Panel className="scroll-mt-4 animate-enter" style={{ animationDelay: "90ms" }}>
-      <form
+      <DraftForm
+        dirty={dirty}
+        pending={pending}
+        error={issue ?? error}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={async (event) => {
-          event.preventDefault();
+        onSubmit={async () => {
           const site = draft.choice === "site";
           const refused = site ? providerDraftIssue(draft.provider, protection.provider) : null;
           setIssue(refused);
@@ -711,13 +716,8 @@ function InteractiveChallengeCard({
             ) : null}
           </div>
         </PanelContent>
-        <SaveBar
-          dirty={dirty}
-          pending={pending}
-          error={issue ?? error}
-          testId="protection-interactive-save"
-        />
-      </form>
+        <SaveBar testId="protection-interactive-save" />
+      </DraftForm>
     </Panel>
   );
 }
@@ -737,11 +737,13 @@ function CcPolicyCard({ siteId, protection }: { siteId: string; protection: Site
       className="scroll-mt-4 animate-enter"
       style={{ animationDelay: "120ms" }}
     >
-      <form
+      <DraftForm
+        dirty={dirty}
+        pending={pending}
+        error={error}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save({
+        onSubmit={() => {
+          return save({
             cc: {
               enabled: draft.enabled,
               followTemplate: draft.followTemplate,
@@ -785,8 +787,8 @@ function CcPolicyCard({ siteId, protection }: { siteId: string; protection: Site
           />
           <SafetyNote>{m.cc_per_node_note()}</SafetyNote>
         </PanelContent>
-        <SaveBar dirty={dirty} pending={pending} error={error} testId="cc-save" />
-      </form>
+        <SaveBar testId="cc-save" />
+      </DraftForm>
     </Panel>
   );
 }
@@ -903,7 +905,13 @@ function WafForm({
     setDraft({ ...draft, exclusions: withSiteWideRuleIds(draft.exclusions, next) });
   };
   return (
-    <form className="flex flex-col gap-(--panel-pad)" onSubmit={form.submit}>
+    <DraftForm
+      dirty={form.dirty}
+      pending={form.pending}
+      error={form.error}
+      className="flex flex-col gap-(--panel-pad)"
+      onSubmit={form.submit}
+    >
       <PanelContent className="flex flex-col gap-4">
         <div className="grid gap-4 @xl/panel:grid-cols-2 @3xl/panel:grid-cols-4">
           <FormSelect
@@ -1034,8 +1042,8 @@ function WafForm({
           </SafetyNote>
         )}
       </PanelContent>
-      <SaveBar dirty={form.dirty} pending={form.pending} error={form.error} testId="waf-save" />
-    </form>
+      <SaveBar testId="waf-save" />
+    </DraftForm>
   );
 }
 

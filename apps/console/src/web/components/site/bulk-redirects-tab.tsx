@@ -4,7 +4,7 @@ import {
   bulkRedirect,
   type FeatureAvailability,
 } from "@edgeweir/contract";
-import { Add01Icon, Cancel01Icon, FileImportIcon, Search01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, Cancel01Icon, FileImportIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
@@ -12,11 +12,12 @@ import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { Switch } from "@/components/arc/switch/switch";
 import { Textarea } from "@/components/arc/textarea/textarea";
+import { DraftForm } from "@/components/draft-form";
 import { FormDialog } from "@/components/form-dialog";
 import { OptionSelect } from "@/components/form-select";
 import { Field, FieldLabel } from "@/components/layout/form";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/layout/input-group";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
+import { SearchField } from "@/components/layout/search-field";
 import { Pager } from "@/components/pager";
 import { SafetyNote } from "@/components/safety-note";
 import { SwitchField } from "@/components/site/fields";
@@ -113,6 +114,7 @@ function BulkRedirectsForm({
   const [rows, setRows] = React.useState(saved);
   const [filter, setFilter] = React.useState("");
   const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(PAGE_SIZE);
   const importDialog = useDialogState();
   const [error, setError] = React.useState<string | null>(null);
   // The table waits until the cluster's nodes run it.
@@ -126,9 +128,9 @@ function BulkRedirectsForm({
           row.source.toLowerCase().includes(needle) || row.target.toLowerCase().includes(needle),
       )
     : rows;
-  const pages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(visible.length / pageSize));
   const current = Math.min(page, pages);
-  const shown = visible.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const shown = visible.slice((current - 1) * pageSize, current * pageSize);
   const patch = (key: number, change: Partial<BulkRedirect>) =>
     setRows(rows.map((row) => (row.key === key ? { ...row, ...change } : row)));
   const add = () => {
@@ -165,15 +167,18 @@ function BulkRedirectsForm({
 
   return (
     <>
-      <form
+      <DraftForm
+        dirty={dirty}
+        pending={mutation.isPending}
+        error={error}
+        disabled={!editable}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={async (event) => {
-          event.preventDefault();
+        onSubmit={async () => {
           setError(null);
           if (invalid.size) {
             // Show the first entry to fix.
             setFilter("");
-            setPage(Math.floor(rows.findIndex((row) => invalid.has(row.key)) / PAGE_SIZE) + 1);
+            setPage(Math.floor(rows.findIndex((row) => invalid.has(row.key)) / pageSize) + 1);
             setError(m.bulk_redirects_invalid({ count: formatNumber(invalid.size) }));
             return;
           }
@@ -206,22 +211,17 @@ function BulkRedirectsForm({
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">
-                <InputGroup className="w-full sm:w-64">
-                  <InputGroupAddon>
-                    <HugeiconsIcon icon={Search01Icon} strokeWidth={2} />
-                  </InputGroupAddon>
-                  <InputGroupInput
-                    type="search"
-                    value={filter}
-                    onChange={(event) => {
-                      setFilter(event.target.value);
-                      setPage(1);
-                    }}
-                    placeholder={m.bulk_redirects_filter()}
-                    aria-label={m.bulk_redirects_filter()}
-                    data-testid="bulk-redirects-filter"
-                  />
-                </InputGroup>
+                <SearchField
+                  className="w-full sm:w-64"
+                  value={filter}
+                  onValueChange={(value) => {
+                    setFilter(value);
+                    setPage(1);
+                  }}
+                  placeholder={m.bulk_redirects_filter()}
+                  aria-label={m.bulk_redirects_filter()}
+                  data-testid="bulk-redirects-filter"
+                />
                 <span
                   className="text-sm text-muted-foreground tabular-nums sm:mr-auto"
                   data-testid="bulk-redirects-count"
@@ -267,21 +267,19 @@ function BulkRedirectsForm({
               )}
               <Pager
                 page={current}
-                pageSize={PAGE_SIZE}
+                pageSize={pageSize}
                 total={visible.length}
                 onPageChange={setPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
               />
             </>
           )}
         </PanelContent>
-        <SaveBar
-          sticky
-          dirty={dirty && editable}
-          pending={mutation.isPending}
-          error={error}
-          testId="bulk-redirects-save"
-        />
-      </form>
+        <SaveBar sticky testId="bulk-redirects-save" />
+      </DraftForm>
       {/* Outside the form: React bubbles the dialog's submit through the portal. */}
       <ImportDialog
         key={importDialog.key}

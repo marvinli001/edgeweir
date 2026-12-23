@@ -1,4 +1,5 @@
 import { CACHE_SIZE_GB_RANGE, type Cluster } from "@edgeweir/contract";
+import { DraftForm } from "@/components/draft-form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
 import { SafetyNote } from "@/components/safety-note";
 import { NumberField } from "@/components/site/fields";
@@ -33,11 +34,14 @@ export function ClusterCacheCard({ cluster }: { cluster: Cluster }) {
   const valid = sizeValid && daysValid;
   return (
     <Panel className="animate-enter" data-testid="cluster-cache">
-      <form
+      <DraftForm
+        dirty={form.dirty}
+        pending={form.pending}
+        error={form.error}
+        disabled={!valid}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (valid) void form.submit();
+        onSubmit={() => {
+          if (valid) return form.submit();
         }}
       >
         <PanelHeader>
@@ -79,13 +83,8 @@ export function ClusterCacheCard({ cluster }: { cluster: Cluster }) {
           </div>
           <SafetyNote>{m.cluster_cache_note()}</SafetyNote>
         </PanelContent>
-        <SaveBar
-          dirty={form.dirty && valid}
-          pending={form.pending}
-          error={form.error}
-          testId="cluster-cache-save"
-        />
-      </form>
+        <SaveBar testId="cluster-cache-save" />
+      </DraftForm>
     </Panel>
   );
 }

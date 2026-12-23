@@ -2,6 +2,7 @@ import type { MutationOptions, QueryOptionsBase } from "@orpc/tanstack-query";
 import { type QueryKey, useQuery } from "@tanstack/react-query";
 import type * as React from "react";
 import { Badge } from "@/components/arc/badge/badge";
+import { DraftForm } from "@/components/draft-form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
 import { SaveBar } from "@/components/site/save-site";
 import { QueryView } from "@/components/states";
@@ -126,19 +127,19 @@ function SettingsForm<T, D, I, O, E, C>({
     apply: form.apply,
   });
   return (
-    <form className="flex min-w-0 flex-col gap-4" noValidate={noValidate} onSubmit={form.submit}>
+    <DraftForm
+      dirty={form.dirty}
+      pending={form.pending}
+      error={form.error}
+      className="flex min-w-0 flex-col gap-4"
+      noValidate={noValidate}
+      onSubmit={form.submit}
+    >
       {layout === "inline" ? (
         <PanelContent className="flex flex-col items-start gap-2">
           <div className="flex w-full min-w-0 flex-wrap items-end gap-x-3 gap-y-2">
             <div className={cn("w-56 min-w-0 max-w-full", contentClassName)}>{fields}</div>
-            <SaveBar
-              inline
-              dirty={form.dirty}
-              pending={form.pending}
-              error={form.error}
-              testId={saveTestId}
-              errorTestId={errorTestId}
-            />
+            <SaveBar inline testId={saveTestId} errorTestId={errorTestId} />
           </div>
           {details?.(value, form.draft)}
         </PanelContent>
@@ -153,15 +154,9 @@ function SettingsForm<T, D, I, O, E, C>({
           >
             {fields}
           </PanelContent>
-          <SaveBar
-            dirty={form.dirty}
-            pending={form.pending}
-            error={form.error}
-            testId={saveTestId}
-            errorTestId={errorTestId}
-          />
+          <SaveBar testId={saveTestId} errorTestId={errorTestId} />
         </>
       )}
-    </form>
+    </DraftForm>
   );
 }

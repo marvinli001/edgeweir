@@ -285,11 +285,11 @@ test("site navigation keeps links, history, keyboard access and drafts", async (
     await name.fill("Unsaved navigation draft");
     await expect(page.getByTestId("site-name-save")).toBeEnabled();
     await siteTab(page, "analytics");
-    const dialog = page.getByRole("dialog", { name: "放弃未保存的更改？" });
+    const dialog = page.getByRole("dialog", { name: "未保存的修改" });
     async function cancel() {
       await expect(dialog).toBeVisible();
       await expect(page.getByTestId("site-nav-overview")).toHaveAttribute("aria-current", "page");
-      await dialog.getByRole("button", { name: "取消", exact: true }).click();
+      await dialog.getByRole("button", { name: "继续编辑", exact: true }).click();
       await expect(dialog).toBeHidden();
       await expect(name).toHaveValue("Unsaved navigation draft");
       expect(new URL(page.url()).pathname).toBe(siteUrl);
@@ -381,9 +381,9 @@ test("cache groups preserve drafts, validation and saved values, with phone keyb
       await saved(page, page.getByTestId("cache-save"), "sites/update");
       await expect(page.getByTestId("cache-save")).toBeDisabled();
       await siteTab(page, "rules");
-      const dialog = page.getByRole("dialog", { name: "放弃未保存的更改？" });
+      const dialog = page.getByRole("dialog", { name: "未保存的修改" });
       await expect(dialog).toBeVisible();
-      await dialog.getByRole("button", { name: "取消", exact: true }).click();
+      await dialog.getByRole("button", { name: "继续编辑", exact: true }).click();
       await expect(dialog).toBeHidden();
       await expect(page.getByTestId("site-nav-cache")).toHaveAttribute("aria-current", "page");
       await behavior.click();

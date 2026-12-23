@@ -25,6 +25,7 @@ import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { ClusterCacheCard } from "@/components/clusters/cache-zone";
+import { DraftForm } from "@/components/draft-form";
 import { OptionSelect } from "@/components/form-select";
 import { Field, FieldError, FieldLabel } from "@/components/layout/form";
 import {
@@ -35,13 +36,13 @@ import {
   PanelStack,
   PanelTitle,
 } from "@/components/layout/panel";
+import { SearchField } from "@/components/layout/search-field";
 import { Spinner } from "@/components/layout/spinner";
 import { SafetyNote } from "@/components/safety-note";
 import { ListInput, SwitchField } from "@/components/site/fields";
 import { SaveBar } from "@/components/site/save-site";
 import { ErrorState, QueryView } from "@/components/states";
 import { useSettingsForm } from "@/hooks/use-settings-form";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { defaultSiteChoices, loadedSites, nextSitePage, SITE_PAGE_SIZE } from "@/lib/default-site";
 import { m } from "@/lib/i18n";
 import { splitList } from "@/lib/lists";
@@ -119,7 +120,6 @@ function ListenPortsForm({ data }: { data: ClusterListenPorts }) {
   });
   const { draft, set, dirty } = form;
   const initial = portsDraft(data);
-  useUnsavedChanges(dirty);
   const parsed = listenPortsInput.safeParse(toInput(draft));
   // New ports wait for nodes that know them; removing ports always works.
   const locked = data.nodesWithout.length > 0;
@@ -127,11 +127,14 @@ function ListenPortsForm({ data }: { data: ClusterListenPorts }) {
     draft.http.some((p) => !initial.http.includes(p)) ||
     draft.https.some((p) => !initial.https.includes(p));
   return (
-    <form
+    <DraftForm
+      dirty={dirty}
+      pending={form.pending}
+      error={form.error}
+      disabled={!parsed.success || (locked && grows)}
       className="flex flex-col gap-(--panel-pad)"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (parsed.success) void form.submit();
+      onSubmit={() => {
+        if (parsed.success) return form.submit();
       }}
     >
       <PanelContent className="flex flex-col gap-4">
@@ -183,14 +186,8 @@ function ListenPortsForm({ data }: { data: ClusterListenPorts }) {
         ) : null}
       </PanelContent>
       {/* The save row of settings cards; the guard for unsaved changes stays on `dirty` above. */}
-      <SaveBar
-        dirty={dirty && parsed.success && !(locked && grows)}
-        pending={form.pending}
-        error={form.error}
-        testId="listen-ports-save"
-        errorTestId="listen-ports-error"
-      />
-    </form>
+      <SaveBar testId="listen-ports-save" errorTestId="listen-ports-error" />
+    </DraftForm>
   );
 }
 
@@ -227,16 +224,18 @@ function ClientIpForm({ data }: { data: ClusterClientIp }) {
   const parsed = clientIpSettings.safeParse(settings);
   const normalized = parsed.success ? parsed.data : null;
   const dirty = JSON.stringify(normalized ?? settings) !== JSON.stringify(saved);
-  useUnsavedChanges(dirty);
   const locked = data.nodesWithout.length > 0 && mode !== "direct";
   const cidrError =
     !parsed.success && parsed.error.issues.some((i) => i.path[0] === "trustedCidrs");
   const headerError = !parsed.success && parsed.error.issues.some((i) => i.path[0] === "header");
   return (
-    <form
+    <DraftForm
+      dirty={dirty}
+      pending={save.isPending}
+      error={error}
+      disabled={!normalized || locked}
       className="flex flex-col gap-(--panel-pad)"
-      onSubmit={async (event) => {
-        event.preventDefault();
+      onSubmit={async () => {
         if (!normalized) return;
         setError(null);
         try {
@@ -347,14 +346,8 @@ function ClientIpForm({ data }: { data: ClusterClientIp }) {
           </SafetyNote>
         ) : null}
       </PanelContent>
-      <SaveBar
-        dirty={dirty && !!normalized && !locked}
-        pending={save.isPending}
-        error={error}
-        testId="client-ip-save"
-        errorTestId="client-ip-error"
-      />
-    </form>
+      <SaveBar testId="client-ip-save" errorTestId="client-ip-error" />
+    </DraftForm>
   );
 }
 
@@ -444,16 +437,18 @@ function UnknownHostsForm({ data }: { data: ClusterUnknownHosts }) {
   const parsed = unknownHostSettings.safeParse(settings);
   const normalized = parsed.success ? parsed.data : null;
   const dirty = JSON.stringify(normalized ?? settings) !== JSON.stringify(saved);
-  useUnsavedChanges(dirty);
   const defaults =
     unknownHost === "page" && ipAccess === "page" && !scan && !settings.defaultCertificate;
   const locked = data.nodesWithout.length > 0 && !defaults;
   const scanError = !parsed.success && parsed.error.issues.some((i) => i.path[0] === "scan");
   return (
-    <form
+    <DraftForm
+      dirty={dirty}
+      pending={save.isPending}
+      error={error}
+      disabled={!normalized || locked}
       className="flex flex-col gap-(--panel-pad)"
-      onSubmit={async (event) => {
-        event.preventDefault();
+      onSubmit={async () => {
         if (!normalized) return;
         setError(null);
         try {
@@ -497,9 +492,9 @@ function UnknownHostsForm({ data }: { data: ClusterUnknownHosts }) {
           <div className="flex flex-col gap-4 animate-enter">
             <Field className="sm:max-w-xs" data-invalid={!siteId || undefined}>
               <FieldLabel htmlFor="unknown-hosts-site">{m.unknown_hosts_default_site()}</FieldLabel>
-              <Input
+              <SearchField
                 value={siteSearch}
-                onChange={(event) => setSiteSearch(event.target.value)}
+                onValueChange={setSiteSearch}
                 onKeyDown={(event) => {
                   // Enter searches at once; it does not submit (and save) the settings.
                   if (event.key === "Enter") {
@@ -621,13 +616,7 @@ function UnknownHostsForm({ data }: { data: ClusterUnknownHosts }) {
           </SafetyNote>
         ) : null}
       </PanelContent>
-      <SaveBar
-        dirty={dirty && !!normalized && !locked}
-        pending={save.isPending}
-        error={error}
-        testId="unknown-hosts-save"
-        errorTestId="unknown-hosts-error"
-      />
-    </form>
+      <SaveBar testId="unknown-hosts-save" errorTestId="unknown-hosts-error" />
+    </DraftForm>
   );
 }

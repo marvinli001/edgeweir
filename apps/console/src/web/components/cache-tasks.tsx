@@ -4,14 +4,13 @@ import type {
   CacheTaskType,
   PrefetchVariant,
 } from "@edgeweir/contract";
-import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import * as React from "react";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { Progress } from "@/components/arc/progress/progress";
 import {
   Collapsible,
+  CollapsibleArrow,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/layout/collapsible";
@@ -227,14 +226,7 @@ function TaskRow({
               />
             }
           >
-            <HugeiconsIcon
-              icon={ArrowDown01Icon}
-              strokeWidth={2}
-              className={cn(
-                "transition-transform motion-reduce:transition-none",
-                open && "rotate-180",
-              )}
-            />
+            <CollapsibleArrow />
           </CollapsibleTrigger>
           <div className="order-5 flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span data-testid="cache-task-creator">
@@ -263,7 +255,7 @@ function TaskRow({
             <NodeProgress task={task} />
           </div>
         </div>
-        <CollapsibleContent className="animate-in fade-in duration-300 motion-reduce:animate-none">
+        <CollapsibleContent>
           <div className="grid gap-4 border-t bg-well px-4 py-3 md:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-1.5">
               <h3 className="text-xs font-medium text-muted-foreground">{m.purge_targets()}</h3>

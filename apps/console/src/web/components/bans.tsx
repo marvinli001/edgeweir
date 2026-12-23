@@ -154,6 +154,7 @@ export interface BansSearch {
   source?: BanSource;
   scope?: BanScope;
   page?: number;
+  pageSize?: number;
 }
 
 /**
@@ -170,6 +171,7 @@ export function BansPage({
 }) {
   const { site: siteId, ip: address, source, scope } = search;
   const page = search.page ?? 1;
+  const pageSize = search.pageSize ?? PAGE_SIZE;
   const setPage = (next: number) => onSearch({ page: next > 1 ? next : undefined });
   // A filter change starts again on the first page.
   const setFilter = (patch: Partial<BansSearch>) => onSearch({ ...patch, page: undefined });
@@ -185,7 +187,7 @@ export function BansPage({
   }, [address, siteId, dialog.show]);
   const bans = useQuery({
     ...orpc.bans.list.queryOptions({
-      input: { scope, siteId, source, address, page, pageSize: PAGE_SIZE },
+      input: { scope, siteId, source, address, page, pageSize },
     }),
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
@@ -357,7 +359,15 @@ export function BansPage({
             testId="bans-table"
             pinFirstColumn
             total={total}
-            footer={<Pager page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} />}
+            footer={
+              <Pager
+                page={page}
+                pageSize={pageSize}
+                onPageSizeChange={(pageSize) => setFilter({ pageSize })}
+                total={total}
+                onPageChange={setPage}
+              />
+            }
           />
         )}
       </QueryView>

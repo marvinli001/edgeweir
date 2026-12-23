@@ -9,6 +9,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { MetricValue } from "@/components/analytics/panel";
 import { Textarea } from "@/components/arc/textarea/textarea";
+import { DraftForm } from "@/components/draft-form";
 import { FormSelect } from "@/components/form-select";
 import { Field, FieldLabel } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
@@ -85,7 +86,13 @@ function MarkdownEditor({
       style={{ animationDelay: "240ms" }}
       data-testid="markdown-card"
     >
-      <form className="flex flex-col gap-(--panel-pad)" onSubmit={submit}>
+      <DraftForm
+        dirty={dirty}
+        pending={pending}
+        error={error}
+        className="flex flex-col gap-(--panel-pad)"
+        onSubmit={submit}
+      >
         <PanelHeader>
           <PanelTitle>{m.markdown_title()}</PanelTitle>
         </PanelHeader>
@@ -135,8 +142,8 @@ function MarkdownEditor({
             </Field>
           </div>
         </PanelContent>
-        <SaveBar dirty={dirty} pending={pending} error={error} testId="markdown-save" />
-      </form>
+        <SaveBar testId="markdown-save" />
+      </DraftForm>
     </Panel>
   );
 }

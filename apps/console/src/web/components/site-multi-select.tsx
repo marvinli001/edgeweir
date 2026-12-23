@@ -2,8 +2,8 @@ import { displaySiteDomain } from "@edgeweir/contract";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
-import { Input } from "@/components/arc/input/input";
 import { Field, FieldLabel } from "@/components/layout/form";
+import { SearchField } from "@/components/layout/search-field";
 import { enterDelay } from "@/components/page";
 import { ErrorState, QueryView } from "@/components/states";
 import { m } from "@/lib/i18n";
@@ -77,11 +77,10 @@ export function SiteMultiSelect({
               {m.sites_selected({ count: selected.size })}
             </span>
           </div>
-          <Input
+          <SearchField
             id={`${id}-search`}
-            type="search"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onValueChange={setSearch}
             placeholder={m.sites_search_placeholder()}
             aria-label={searchLabel}
           />

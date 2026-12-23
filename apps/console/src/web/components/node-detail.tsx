@@ -24,6 +24,7 @@ import {
 import { Input } from "@/components/arc/input/input";
 import { DecommissionNodeDialog } from "@/components/clusters/node-dialogs";
 import { markOverflow } from "@/components/data-table";
+import { DraftForm } from "@/components/draft-form";
 import { OptionSelect } from "@/components/form-select";
 import { FieldError } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
@@ -44,7 +45,6 @@ import { NumberField, SwitchField } from "@/components/site/fields";
 import { nextDraftKey } from "@/components/site/save-site";
 import { StatusDot } from "@/components/status-dot";
 import { TimeAgo } from "@/components/time-ago";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import {
   formatBitRate,
   formatBytes,
@@ -479,7 +479,6 @@ export function NodeCache({ node }: { node: Node }) {
   });
   const saved = node.cache.maxSizeGb === null ? "" : String(node.cache.maxSizeGb);
   const [size, setSize] = React.useState(saved);
-  useUnsavedChanges(size !== saved);
   const available = (nodes.data ?? [])
     .filter((n) => n.status === "active")
     .every((n) => n.supportedFeatures.includes(CACHE_ZONE_FEATURE));
@@ -532,12 +531,17 @@ export function NodeCache({ node }: { node: Node }) {
           ) : undefined
         }
       />
-      <form
+      <DraftForm
+        dirty={size !== saved}
+        pending={setCache.isPending}
+        error={setCache.error ? errorMessage(setCache.error) : null}
+        disabled={!valid}
         className="flex flex-wrap items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={() => {
           if (valid)
-            setCache.mutate({ id: node.id, maxSizeGb: size.trim() === "" ? null : Number(size) });
+            return setCache
+              .mutateAsync({ id: node.id, maxSizeGb: size.trim() === "" ? null : Number(size) })
+              .catch(() => false);
         }}
       >
         <div className="w-44">
@@ -568,7 +572,7 @@ export function NodeCache({ node }: { node: Node }) {
           {setCache.isPending ? <Spinner /> : null}
           {m.common_save()}
         </Button>
-      </form>
+      </DraftForm>
       {valid ? null : (
         <FieldError id={`node-cache-size-${node.id}-error`} className="animate-in fade-in">
           {m.common_whole_number_range({
@@ -706,7 +710,6 @@ function AddressEditor({
       .map((a) => ({ key: nextDraftKey(), address: a.address, level: configured ? a.level : 0 })),
   );
   const [initial] = React.useState(rows);
-  useUnsavedChanges(JSON.stringify(rows) !== JSON.stringify(initial));
   const [error, setError] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState<"save" | "reset" | null>(null);
   const patch = (key: number, change: Partial<AddressDraft>) =>
@@ -745,12 +748,14 @@ function AddressEditor({
     }
   };
   return (
-    <form
+    <DraftForm
+      dirty={JSON.stringify(rows) !== JSON.stringify(initial)}
+      pending={pending !== null}
+      error={error}
       className="flex flex-col gap-3"
       data-testid="node-address-editor"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit(
+      onSubmit={() => {
+        return submit(
           rows
             .map((row) => ({ address: row.address.trim(), level: row.level }))
             .filter((row) => row.address),
@@ -851,7 +856,7 @@ function AddressEditor({
           {m.common_save()}
         </Button>
       </div>
-    </form>
+    </DraftForm>
   );
 }
 

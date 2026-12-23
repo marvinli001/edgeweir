@@ -77,6 +77,35 @@ describe("current alerts", async () => {
     );
   });
 
+  it("isolates alerts and changes by site and reconciles only the matching creation", async () => {
+    const requestId = crypto.randomUUID();
+    const { site } = await admin.sites.create({
+      requestId,
+      domains: ["checked-create.test"],
+      origins: [{ address: "origin.test" }],
+    });
+    const { site: other } = await admin.sites.create({
+      domains: ["another-create.test"],
+      origins: [{ address: "origin.test" }],
+    });
+    await raiseCcAlert(ctx.db, site, new Date());
+    await raiseCcAlert(ctx.db, other, new Date());
+    expect(
+      (await admin.alerts.active({ siteId: site.id })).map((alert) => alert.resourceId),
+    ).toEqual([site.id]);
+    const changes = await admin.auditLogs.list({ siteId: site.id, limit: 1 });
+    expect(changes.items[0]?.targetId).toBe(site.id);
+    const result = await admin.auditLogs.list({ siteCreateRequestId: requestId });
+    expect(result.total).toBe(1);
+    expect(result.items[0]).toMatchObject({ action: "site.create", targetId: site.id });
+    expect(
+      (await admin.auditLogs.list({ siteId: other.id, siteCreateRequestId: requestId })).total,
+    ).toBe(0);
+    expect((await admin.auditLogs.list({ siteCreateRequestId: crypto.randomUUID() })).total).toBe(
+      0,
+    );
+  });
+
   it("exposes the REST view to a read-only AccessKey and requires authentication", async () => {
     const url = `${origin}/api/v1/alerts/active`;
     expect((await app.request(url)).status).toBe(401);

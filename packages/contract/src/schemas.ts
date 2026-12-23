@@ -536,6 +536,8 @@ const sitePorts = z.object({
 export const DEFAULT_SITE_PORTS = { http: [80], https: [443] } as const;
 
 export const siteCreateInput = z.object({
+  /** Correlates an uncertain submission with its committed site.create audit entry. */
+  requestId: uuid.optional(),
   /** Defaults to the first domain. */
   name: z.string().trim().min(1).max(100).optional(),
   clusterId: uuid.optional(),
@@ -1557,6 +1559,8 @@ const auditLogEntry = z.object({
 });
 
 export const auditLogListInput = z.object({
+  siteId: uuid.optional(),
+  siteCreateRequestId: uuid.optional(),
   action: z.string().trim().max(100).optional(),
   targetType: z.string().trim().max(100).optional(),
   from: isoDateTime.optional(),

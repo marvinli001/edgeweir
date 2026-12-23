@@ -24,6 +24,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CodeBlock } from "@/components/copy-button";
 import { DisabledHint } from "@/components/disabled-hint";
 import { DnsHeldBack } from "@/components/dns-protection";
+import { DraftForm } from "@/components/draft-form";
 import { FormSelect, OptionSelect } from "@/components/form-select";
 import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
@@ -131,10 +132,12 @@ function BindingEditor({
     });
   return (
     <Panel>
-      <form
+      <DraftForm
+        dirty={JSON.stringify(draft) !== JSON.stringify(initial)}
+        pending={save.isPending}
+        error={error}
         className="flex flex-col gap-4"
-        onSubmit={async (event) => {
-          event.preventDefault();
+        onSubmit={async () => {
           setError(null);
           const parsed = dnsBindingInput.safeParse(draft);
           if (!parsed.success) {
@@ -386,14 +389,8 @@ function BindingEditor({
             </>
           ) : null}
         </PanelContent>
-        <SaveBar
-          sticky
-          dirty={JSON.stringify(draft) !== JSON.stringify(initial)}
-          pending={save.isPending}
-          error={error}
-          testId="dns-binding-save"
-        />
-      </form>
+        <SaveBar sticky testId="dns-binding-save" />
+      </DraftForm>
     </Panel>
   );
 }

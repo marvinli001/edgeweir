@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import * as z from "zod";
 import { GreylistPage } from "@/components/greylist";
+import { pageSizeParam } from "@/components/pager";
 
 export const Route = createFileRoute("/_app/greylist")({
   validateSearch: z.object({
@@ -9,6 +10,7 @@ export const Route = createFileRoute("/_app/greylist")({
     ip: z.string().optional(),
     scope: z.enum(["platform", "site"]).optional(),
     page: z.number().int().min(1).optional(),
+    pageSize: pageSizeParam,
   }),
   component: GreylistRoute,
 });

@@ -324,9 +324,9 @@ test("G7: an L4 app's statistics show its connections, traffic and nodes", async
     await expect(page.getByTestId("l4-nav-settings")).toHaveAttribute("aria-current", "page");
     await page.getByTestId("l4-app-name").fill("Unsaved L4 draft");
     await page.getByTestId("l4-nav-back").click();
-    const discard = page.getByRole("dialog", { name: "放弃未保存的更改？" });
+    const discard = page.getByRole("dialog", { name: "未保存的修改" });
     await expect(discard).toBeVisible();
-    await discard.getByRole("button", { name: "取消", exact: true }).click();
+    await discard.getByRole("button", { name: "继续编辑", exact: true }).click();
     await expect(page.getByTestId("l4-app-name")).toHaveValue("Unsaved L4 draft");
     await page.getByTestId("l4-nav-back").click();
     await discard.getByTestId("confirm-action").click();

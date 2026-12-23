@@ -1,6 +1,20 @@
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
 
-/** Base UI's collapsible with the console's data-slot names (no styling of its own). */
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+
+export function CollapsibleArrow() {
+  return (
+    <HugeiconsIcon
+      icon={ArrowDown01Icon}
+      strokeWidth={2}
+      data-slot="collapsible-arrow"
+      className="size-4 shrink-0"
+      aria-hidden
+    />
+  );
+}
+
 function Collapsible(props: CollapsiblePrimitive.Root.Props) {
   return <CollapsiblePrimitive.Root data-slot="collapsible" {...props} />;
 }

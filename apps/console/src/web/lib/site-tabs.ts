@@ -31,6 +31,8 @@ export const SITE_TABS = [
   "errors",
   "extensions",
   "logs",
+  "alerts",
+  "changes",
 ] as const;
 
 export type SiteTab = (typeof SITE_TABS)[number];
@@ -57,6 +59,8 @@ export function siteTabLabel(tab: SiteTab): string {
     errors: m.site_tab_errors,
     extensions: m.site_tab_extensions,
     logs: m.scope_site_access_logs,
+    alerts: m.site_tab_alerts,
+    changes: m.site_tab_changes,
   }[tab]();
 }
 
@@ -66,7 +70,7 @@ const SITE_DIRECTORY = [
     key: "observability",
     label: () => m.scope_site_observability(),
     icon: Activity01Icon,
-    children: ["analytics", "attacks", "logs"],
+    children: ["analytics", "attacks", "logs", "alerts", "changes"],
   },
   {
     key: "connection",

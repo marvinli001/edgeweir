@@ -12,6 +12,7 @@ import {
 } from "@/components/arc/select/select";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { ControlledConfirmDialog } from "@/components/confirm-dialog";
+import { DraftForm } from "@/components/draft-form";
 import { FormSelect } from "@/components/form-select";
 import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
@@ -110,7 +111,13 @@ function ApiSecurityForm({ site, server }: { site: Site; server: ApiSecurityStat
   };
   return (
     <>
-      <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
+      <DraftForm
+        dirty={dirty}
+        pending={update.isPending}
+        error={error}
+        onSubmit={submit}
+        className="flex min-w-0 flex-col gap-4"
+      >
         <PanelContent>
           <fieldset disabled={update.isPending} className="flex min-w-0 flex-col gap-6">
             {blocked ? (
@@ -345,15 +352,8 @@ function ApiSecurityForm({ site, server }: { site: Site; server: ApiSecurityStat
             />
           </fieldset>
         </PanelContent>
-        <SaveBar
-          dirty={dirty}
-          pending={update.isPending}
-          error={error}
-          testId="api-security-save"
-          errorTestId="api-security-save-error"
-          sticky
-        />
-      </form>
+        <SaveBar testId="api-security-save" errorTestId="api-security-save-error" sticky />
+      </DraftForm>
       {importing ? (
         <ApiImportDialog
           siteId={site.id}

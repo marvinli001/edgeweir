@@ -4,6 +4,7 @@ import {
   usesRulesV3Placeholders,
 } from "@edgeweir/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { DraftForm } from "@/components/draft-form";
 import {
   TemplateField,
   TemplateVariables,
@@ -63,7 +64,14 @@ function PlatformErrorPagesForm({ initial }: { initial: PlatformErrorPages }) {
   const pages = form.draft;
   const tooLarge = PAGES.some(({ key }) => templateTooLarge(pages[key]));
   return (
-    <form className="flex flex-col gap-(--panel-pad)" onSubmit={form.submit}>
+    <DraftForm
+      dirty={form.dirty}
+      pending={form.pending}
+      error={form.error}
+      disabled={tooLarge}
+      className="flex flex-col gap-(--panel-pad)"
+      onSubmit={form.submit}
+    >
       <PanelContent className="flex flex-col gap-4">
         <div className="grid gap-4 @2xl/panel:grid-cols-2">
           {PAGES.map(({ key, id, name }) => (
@@ -85,12 +93,7 @@ function PlatformErrorPagesForm({ initial }: { initial: PlatformErrorPages }) {
           </SafetyNote>
         ) : null}
       </PanelContent>
-      <SaveBar
-        dirty={form.dirty && !tooLarge}
-        pending={form.pending}
-        error={form.error}
-        testId="platform-pages-save"
-      />
-    </form>
+      <SaveBar testId="platform-pages-save" />
+    </DraftForm>
   );
 }

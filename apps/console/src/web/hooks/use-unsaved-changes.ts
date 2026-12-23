@@ -1,22 +1,48 @@
 import * as React from "react";
 
-/** Forms with unsaved changes that are mounted right now. */
-const dirtyForms = new Set<symbol>();
+type Draft = { pending: boolean; error: string | null; save: () => Promise<unknown> };
+const drafts = new Map<symbol, Draft>();
+const listeners = new Set<() => void>();
+const notify = () => {
+  for (const listener of listeners) listener();
+};
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
-/** Whether a mounted form holds changes that leaving the page would discard. */
-export const hasUnsavedChanges = () => dirtyForms.size > 0;
+export const hasUnsavedChanges = () => drafts.size > 0;
+const pending = () => [...drafts.values()].some((draft) => draft.pending);
+export const useDraftsPending = () => React.useSyncExternalStore(subscribe, pending);
 
-/**
- * Marks the calling form as holding unsaved changes while `dirty`, so leaving the page (another
- * route, another tab of a tabbed page, closing or reloading the browser tab) asks first.
- */
-export function useUnsavedChanges(dirty: boolean) {
-  React.useEffect(() => {
-    if (!dirty) return;
-    const form = Symbol("dirty-form");
-    dirtyForms.add(form);
+export function useUnsavedChanges(dirty: boolean, draft: Draft) {
+  const id = React.useRef(Symbol("draft"));
+  React.useLayoutEffect(() => {
+    const key = id.current;
     return () => {
-      dirtyForms.delete(form);
+      if (drafts.delete(key)) notify();
     };
-  }, [dirty]);
+  }, []);
+  React.useLayoutEffect(() => {
+    if (dirty) drafts.set(id.current, draft);
+    else drafts.delete(id.current);
+    notify();
+  });
+}
+
+export async function saveDrafts(): Promise<string | null> {
+  for (const id of [...drafts.keys()]) {
+    const draft = drafts.get(id);
+    if (!draft || draft.pending) return "";
+    await draft.save();
+    // Let query notifications and the next form's refreshed props commit before its submit.
+    await new Promise<void>((resolve) =>
+      setTimeout(() => requestAnimationFrame(() => resolve()), 0),
+    );
+    const remaining = drafts.get(id);
+    if (remaining) return remaining.error ?? "";
+  }
+  return hasUnsavedChanges() ? "" : null;
 }

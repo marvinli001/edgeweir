@@ -1,4 +1,4 @@
-import { ArrowDown02Icon, ArrowUp02Icon, ArrowUpDownIcon } from "@hugeicons/core-free-icons";
+import { ArrowUp02Icon, ArrowUpDownIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   type ColumnDef,
@@ -10,6 +10,7 @@ import {
   useTable,
 } from "@tanstack/react-table";
 import * as React from "react";
+import { motionTokens } from "@/components/arc/motion-tokens";
 import {
   Table,
   TableBody,
@@ -19,6 +20,7 @@ import {
   TableRow,
 } from "@/components/layout/table";
 import { enterDelay } from "@/components/page";
+import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { formatNumber, m } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -118,6 +120,73 @@ const toSorting = (sort: SortParam | undefined): SortingState =>
 const fromSorting = (sorting: SortingState): SortParam | undefined =>
   sorting[0] ? `${sorting[0].desc ? "-" : ""}${sorting[0].id}` : undefined;
 
+/** Capture only user-initiated sorts. Polls, filters and page changes never move unrelated rows. */
+function useRowMotion(ref: React.RefObject<HTMLTableElement | null>, sort: SortParam | undefined) {
+  const reduced = useReducedMotion();
+  const before = React.useRef<{
+    sort: SortParam | undefined;
+    positions: Map<HTMLTableRowElement, number>;
+    widths: number[];
+  } | null>(null);
+  React.useLayoutEffect(() => {
+    const table = ref.current;
+    const snapshot = before.current;
+    before.current = null;
+    if (!table || !snapshot || snapshot.sort !== sort) return;
+    const cells = Array.from(table.tHead?.rows[0]?.cells ?? []);
+    const reset = () => {
+      for (const cell of cells) cell.style.width = "";
+    };
+    for (const [index, cell] of cells.entries()) {
+      const width = snapshot.widths[index];
+      if (width) cell.style.width = `${width}px`;
+    }
+    const duration = motionTokens.duration.standard * 1000;
+    const animations: Animation[] = [];
+    if (!reduced) {
+      const top = table.getBoundingClientRect().top;
+      for (const [row, y] of snapshot.positions) {
+        if (!row.isConnected) continue;
+        const delta = y - (row.getBoundingClientRect().top - top);
+        if (delta)
+          animations.push(
+            row.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], {
+              duration,
+              easing: `cubic-bezier(${motionTokens.ease.standard.join(",")})`,
+            }),
+          );
+      }
+    }
+    const timer = setTimeout(reset, reduced ? 0 : duration);
+    return () => {
+      clearTimeout(timer);
+      reset();
+      for (const animation of animations) animation.cancel();
+    };
+  }, [ref, sort, reduced]);
+  return (next: SortParam | undefined) => {
+    const table = ref.current;
+    if (!table || next === sort) return;
+    const top = table.getBoundingClientRect().top;
+    const desktop = getComputedStyle(table).display === "table";
+    before.current = {
+      sort: next,
+      widths: desktop
+        ? Array.from(
+            table.tHead?.rows[0]?.cells ?? [],
+            (cell) => cell.getBoundingClientRect().width,
+          )
+        : [],
+      positions: new Map(
+        Array.from(
+          table.tBodies[0]?.rows ?? [],
+          (row) => [row, row.getBoundingClientRect().top - top] as const,
+        ),
+      ),
+    };
+  };
+}
+
 /** A sortable column's header: its label and the direction, as one button. */
 function SortButton({
   direction,
@@ -139,15 +208,13 @@ function SortButton({
     >
       {children}
       <HugeiconsIcon
-        icon={
-          direction === "asc"
-            ? ArrowUp02Icon
-            : direction === "desc"
-              ? ArrowDown02Icon
-              : ArrowUpDownIcon
-        }
+        icon={direction ? ArrowUp02Icon : ArrowUpDownIcon}
         strokeWidth={2}
-        className={cn("size-3.5", !direction && "opacity-50")}
+        className={cn(
+          "size-3.5 shrink-0 transition-[rotate,opacity] duration-(--ew-duration-fast) motion-reduce:transition-none",
+          direction === "desc" && "rotate-180",
+          !direction && "opacity-50",
+        )}
         aria-hidden
       />
     </button>
@@ -207,19 +274,21 @@ export function DataTable<T extends RowData>({
       ),
     [current, columns],
   );
+  const ref = React.useRef<HTMLTableElement>(null);
+  const captureSort = useRowMotion(ref, current);
   const table = useTable({
     features,
     data,
     columns,
     state: { sorting },
     enableMultiSort: false,
-    onSortingChange: (updater) =>
-      (onSortChange ?? setOwnSort)(
-        fromSorting(typeof updater === "function" ? updater(sorting) : updater),
-      ),
+    onSortingChange: (updater) => {
+      const next = fromSorting(typeof updater === "function" ? updater(sorting) : updater);
+      captureSort(next);
+      (onSortChange ?? setOwnSort)(next);
+    },
     getRowId: (row) => getRowId(row),
   });
-  const ref = React.useRef<HTMLTableElement>(null);
   useOverflowMark(ref);
   const hasLead = columns.some((column) => column.stack === "lead");
   const pinned = (index: number) => pinFirstColumn && index === 0 && "cell-pinned";
@@ -323,7 +392,7 @@ export function DataTable<T extends RowData>({
         <span className="readout" data-testid="table-total">
           {m.table_total({ count: formatNumber(total ?? data.length) })}
         </span>
-        {footer ? <div className="ml-auto">{footer}</div> : null}
+        {footer ? <div className="ml-auto min-w-0 max-w-full">{footer}</div> : null}
       </div>
     </div>
   );

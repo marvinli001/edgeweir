@@ -18,6 +18,7 @@ import { Switch } from "@/components/arc/switch/switch";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { ConfirmDialog, ControlledConfirmDialog } from "@/components/confirm-dialog";
 import { type Columns, DataTable } from "@/components/data-table";
+import { DraftForm } from "@/components/draft-form";
 import { NodeSettings } from "@/components/extensions/node-settings";
 import {
   type ConfigDraft,
@@ -45,9 +46,10 @@ import { SwitchField } from "@/components/site/fields";
 import { EmptyState, QueryView } from "@/components/states";
 import { StatusDot, type StatusTone } from "@/components/status-dot";
 import { TimeAgo } from "@/components/time-ago";
+import { UnsavedDialog } from "@/components/unsaved-changes";
 import { useDialogState } from "@/hooks/use-dialog-state";
 import { useOpenKey } from "@/hooks/use-open-key";
-import { hasUnsavedChanges, useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { hasUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { formatBytes, formatDateTime, m } from "@/lib/i18n";
 import { errorMessage, orpc } from "@/lib/orpc";
 import { rowLink, rowLinkButton } from "@/lib/row-link";
@@ -554,16 +556,17 @@ function GlobalConfig({ detail }: { detail: ExtensionDetail }) {
   const [error, setError] = React.useState<string | null>(null);
   const [saved, setSaved] = React.useState(() => JSON.stringify(draft));
   const dirty = JSON.stringify(draft) !== saved;
-  useUnsavedChanges(dirty);
   const update = useMutation({
     ...orpc.extensions.update.mutationOptions(),
     meta: { invalidates: invalidates(), success: m.common_saved },
   });
   return (
-    <form
+    <DraftForm
+      dirty={dirty}
+      pending={update.isPending}
+      error={error}
       className="flex flex-col"
-      onSubmit={async (event) => {
-        event.preventDefault();
+      onSubmit={async () => {
         setError(null);
         try {
           const result = await update.mutateAsync({
@@ -598,7 +601,7 @@ function GlobalConfig({ detail }: { detail: ExtensionDetail }) {
           {m.common_save()}
         </Button>
       </FieldGroup>
-    </form>
+    </DraftForm>
   );
 }
 
@@ -815,13 +818,7 @@ function ExtensionSheet({ id, onClose }: { id: string; onClose: () => void }) {
           {(data) => <DetailBody detail={data} onClose={onClose} footer={footer} />}
         </QueryView>
       </DrawerContent>
-      <ControlledConfirmDialog
-        open={discarding}
-        onOpenChange={setDiscarding}
-        title={m.unsaved_leave_title()}
-        confirmLabel={m.unsaved_discard()}
-        onConfirm={async () => onClose()}
-      />
+      <UnsavedDialog open={discarding} cancel={() => setDiscarding(false)} proceed={onClose} />
     </Drawer>
   );
 }

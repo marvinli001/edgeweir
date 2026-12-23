@@ -2,6 +2,7 @@ import type { Site } from "@edgeweir/contract";
 import { RULES_BODY_LIMIT } from "@edgeweir/rule-engine";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
+import { DraftForm } from "@/components/draft-form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
 import { SafetyNote } from "@/components/safety-note";
 import { NumberField } from "@/components/site/fields";
@@ -34,12 +35,15 @@ export function RulesBodyLimitCard({ site }: { site: Site }) {
       style={{ animationDelay: "60ms" }}
       data-testid="rules-body-limit-card"
     >
-      <form
+      <DraftForm
+        dirty={bytes !== saved}
+        pending={pending}
+        error={error}
+        disabled={!valid}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={() => {
           if (valid)
-            void save({ contentSettings: { ...site.contentSettings, rulesBodyLimit: bytes } });
+            return save({ contentSettings: { ...site.contentSettings, rulesBodyLimit: bytes } });
         }}
       >
         <PanelHeader>
@@ -68,17 +72,10 @@ export function RulesBodyLimitCard({ site }: { site: Site }) {
                 testId="rules-body-limit"
               />
             </div>
-            <SaveBar
-              inline
-              dirty={valid && bytes !== saved}
-              pending={pending}
-              error={error}
-              testId="rules-body-limit-save"
-              errorTestId="rules-body-limit-error"
-            />
+            <SaveBar inline testId="rules-body-limit-save" errorTestId="rules-body-limit-error" />
           </div>
         </PanelContent>
-      </form>
+      </DraftForm>
     </Panel>
   );
 }

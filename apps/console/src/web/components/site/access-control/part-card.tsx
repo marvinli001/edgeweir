@@ -8,6 +8,7 @@ import {
 } from "@edgeweir/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
+import { DraftForm } from "@/components/draft-form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
 import { enterDelay } from "@/components/page";
 import { SafetyNote } from "@/components/safety-note";
@@ -226,11 +227,14 @@ function PartForm<P extends AccessControlPart, D>({
     invalid: (field, item) => error?.field === field && (item === undefined || error.item === item),
   };
   return (
-    <form
+    <DraftForm
+      dirty={dirty}
+      pending={saving}
+      error={error?.message ?? null}
+      disabled={blocked}
       className="flex flex-col gap-(--panel-pad)"
       noValidate
-      onSubmit={async (event) => {
-        event.preventDefault();
+      onSubmit={async () => {
         setError(null);
         const parsed = siteAccessControlUpdate.safeParse({ id: siteId, [part]: toPart(draft) });
         if (!parsed.success) {
@@ -275,13 +279,7 @@ function PartForm<P extends AccessControlPart, D>({
         )}
         {children(fields)}
       </PanelContent>
-      <SaveBar
-        dirty={dirty && !blocked}
-        pending={saving}
-        error={error?.message ?? null}
-        testId={`${testId}-save`}
-        errorTestId={`${testId}-error`}
-      />
-    </form>
+      <SaveBar testId={`${testId}-save`} errorTestId={`${testId}-error`} />
+    </DraftForm>
   );
 }

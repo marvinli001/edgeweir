@@ -10,7 +10,7 @@ import {
   type NodeLogSource,
   nodeSupportsFeature,
 } from "@edgeweir/contract";
-import { Download01Icon, Search01Icon } from "@hugeicons/core-free-icons";
+import { Download01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
@@ -21,7 +21,7 @@ import { Input } from "@/components/arc/input/input";
 import { FormDialog } from "@/components/form-dialog";
 import { FormSelect, OptionSelect } from "@/components/form-select";
 import { Field, FieldError, FieldLabel } from "@/components/layout/form";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/layout/input-group";
+import { SearchField } from "@/components/layout/search-field";
 import { Spinner } from "@/components/layout/spinner";
 import { nodeLogSourceLabel } from "@/components/node-logs";
 import { EmptyState, QueryView } from "@/components/states";
@@ -384,23 +384,17 @@ function DebugLogViewer({
                   size="sm"
                   testId="node-debug-level"
                 />
-                <InputGroup>
-                  <InputGroupAddon>
-                    <HugeiconsIcon icon={Search01Icon} strokeWidth={2} />
-                  </InputGroupAddon>
-                  <InputGroupInput
-                    type="search"
-                    value={search}
-                    maxLength={200}
-                    onChange={(event) => {
-                      setSearch(event.target.value);
-                      setShown(PAGE);
-                    }}
-                    placeholder={m.node_logs_search()}
-                    aria-label={m.node_logs_search()}
-                    data-testid="node-debug-search"
-                  />
-                </InputGroup>
+                <SearchField
+                  value={search}
+                  maxLength={200}
+                  onValueChange={(value) => {
+                    setSearch(value);
+                    setShown(PAGE);
+                  }}
+                  placeholder={m.node_logs_search()}
+                  aria-label={m.node_logs_search()}
+                  data-testid="node-debug-search"
+                />
               </div>
               {entries.length === 0 ? (
                 <EmptyState compact title={m.node_debug_empty()} />

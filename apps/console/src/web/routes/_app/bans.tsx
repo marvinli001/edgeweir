@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import * as z from "zod";
 import { BansPage } from "@/components/bans";
+import { pageSizeParam } from "@/components/pager";
 
 export const Route = createFileRoute("/_app/bans")({
   validateSearch: z.object({
@@ -11,6 +12,7 @@ export const Route = createFileRoute("/_app/bans")({
     source: z.enum(["manual", "auto", "rule"]).optional(),
     scope: z.enum(["platform", "site"]).optional(),
     page: z.number().int().min(1).optional(),
+    pageSize: pageSizeParam,
   }),
   component: BansRoute,
 });

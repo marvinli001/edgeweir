@@ -22,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/arc/select/select";
+import { DraftForm } from "@/components/draft-form";
 import { FormSelect, OptionSelect } from "@/components/form-select";
 import { Field, FieldError, FieldLabel } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
@@ -181,14 +182,17 @@ function OriginsCard({ site }: { site: Site }) {
 
   return (
     <Panel data-testid="origins-card">
-      <form
+      <DraftForm
+        dirty={dirty}
+        pending={pending}
+        error={error}
+        disabled={noDefaultGroup || badHost}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={() => {
           // A URL typed without leaving the field fills the row now, visibly.
           const filled = rows.map((r) => ({ ...r, ...fillRow(r.address, r) }));
           setRows(filled);
-          void save({
+          return save({
             origins: filled.map((r) => ({
               address: r.address,
               port: Number(r.port) || (r.scheme === "https" ? 443 : 80),
@@ -273,14 +277,8 @@ function OriginsCard({ site }: { site: Site }) {
             </FieldError>
           ) : null}
         </PanelContent>
-        <SaveBar
-          sticky
-          dirty={dirty && !noDefaultGroup && !badHost}
-          pending={pending}
-          error={error}
-          testId="origins-save"
-        />
-      </form>
+        <SaveBar sticky testId="origins-save" />
+      </DraftForm>
     </Panel>
   );
 }
@@ -718,11 +716,13 @@ function PoolSettingsCard({ site }: { site: Site }) {
 
   return (
     <Panel className="animate-enter" style={{ animationDelay: "80ms" }} data-testid="pool-settings">
-      <form
+      <DraftForm
+        dirty={dirty}
+        pending={pending}
+        error={error}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save({
+        onSubmit={() => {
+          return save({
             // Every pool setting is sent: the update replaces them.
             originSettings: {
               ...s,
@@ -1184,8 +1184,8 @@ function PoolSettingsCard({ site }: { site: Site }) {
             />
           </SettingsGroup>
         </PanelContent>
-        <SaveBar dirty={dirty} pending={pending} error={error} testId="pool-save" />
-      </form>
+        <SaveBar testId="pool-save" />
+      </DraftForm>
     </Panel>
   );
 }

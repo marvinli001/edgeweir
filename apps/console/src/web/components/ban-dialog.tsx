@@ -11,6 +11,7 @@ import { Input } from "@/components/arc/input/input";
 import { FormDialog } from "@/components/form-dialog";
 import { FormSelect } from "@/components/form-select";
 import { Field, FieldLabel } from "@/components/layout/form";
+import { SearchField } from "@/components/layout/search-field";
 import { QueryView } from "@/components/states";
 import type { DialogProps } from "@/hooks/use-dialog-state";
 import { m } from "@/lib/i18n";
@@ -81,12 +82,7 @@ export function SiteSelect({
     <div className="grid items-start gap-4 sm:grid-cols-2">
       <Field>
         <FieldLabel htmlFor={`${id}-search`}>{m.bans_site_search()}</FieldLabel>
-        <Input
-          id={`${id}-search`}
-          type="search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        <SearchField id={`${id}-search`} value={search} onValueChange={setSearch} />
       </Field>
       <QueryView query={sites} loadingClassName="min-h-16">
         {() => (

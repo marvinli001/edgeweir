@@ -11,6 +11,7 @@ import { Button } from "@/components/arc/button/button";
 import { SiteChangeList } from "@/components/config-changes";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Countdown } from "@/components/countdown";
+import { DraftForm } from "@/components/draft-form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
 import { NumberField, SwitchField } from "@/components/site/fields";
 import { SaveBar } from "@/components/site/save-site";
@@ -271,10 +272,12 @@ function PolicyForm({ rollout }: { rollout: ClusterRollout }) {
   const [error, setError] = React.useState<string | null>(null);
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   return (
-    <form
+    <DraftForm
+      dirty={dirty}
+      pending={save.isPending}
+      error={error}
       className="flex flex-col gap-(--panel-pad)"
-      onSubmit={async (event) => {
-        event.preventDefault();
+      onSubmit={async () => {
         setError(null);
         try {
           await save.mutateAsync({
@@ -349,7 +352,7 @@ function PolicyForm({ rollout }: { rollout: ClusterRollout }) {
           onCheckedChange={(autoPromote) => set({ autoPromote })}
         />
       </PanelContent>
-      <SaveBar dirty={dirty} pending={save.isPending} error={error} testId="rollout-policy-save" />
-    </form>
+      <SaveBar testId="rollout-policy-save" />
+    </DraftForm>
   );
 }

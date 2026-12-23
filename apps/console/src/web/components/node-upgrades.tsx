@@ -5,7 +5,7 @@ import {
   releaseVersion,
   type UpgradeJob,
 } from "@edgeweir/contract";
-import { Add01Icon, ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as React from "react";
@@ -17,6 +17,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { FormSelect } from "@/components/form-select";
 import {
   Collapsible,
+  CollapsibleArrow,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/layout/collapsible";
@@ -138,11 +139,7 @@ export function NodeUpgrades({ clusterId }: { clusterId: string }) {
                           />
                         }
                       >
-                        <HugeiconsIcon
-                          icon={ArrowDown01Icon}
-                          strokeWidth={2}
-                          className="transition-transform group-data-[panel-open]:rotate-180 motion-reduce:transition-none"
-                        />
+                        <CollapsibleArrow />
                       </CollapsibleTrigger>
                     ) : null}
                   </PanelHeader>
@@ -413,12 +410,17 @@ function Delivery({
         </p>
       ) : null}
       {d.message && d.state === "failed" ? (
-        <details className="text-xs">
-          <summary className="cursor-pointer text-muted-foreground">{m.upgrade_details()}</summary>
-          <pre className="mt-2 rounded-lg bg-card p-2 whitespace-pre-wrap break-all font-mono">
-            {d.message}
-          </pre>
-        </details>
+        <Collapsible className="text-xs">
+          <CollapsibleTrigger className="focus-ring flex min-h-8 items-center gap-1 text-muted-foreground pointer-coarse:min-h-11">
+            {m.upgrade_details()}
+            <CollapsibleArrow />
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <pre className="mt-2 rounded-lg bg-card p-2 whitespace-pre-wrap break-all font-mono">
+              {d.message}
+            </pre>
+          </CollapsibleContent>
+        </Collapsible>
       ) : null}
     </div>
   );

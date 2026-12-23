@@ -2,11 +2,11 @@ import type { SiteUpdateInput } from "@edgeweir/contract";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import { Button } from "@/components/arc/button/button";
+import { DraftStateContext } from "@/components/draft-form";
 import { FieldError } from "@/components/layout/form";
 import { PanelFooter } from "@/components/layout/panel";
 import { Spinner } from "@/components/layout/spinner";
 import { followSiteDelivery } from "@/components/site/delivery-toast";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { m } from "@/lib/i18n";
 import { errorMessage, orpc } from "@/lib/orpc";
 import { toast } from "@/lib/toast";
@@ -47,9 +47,6 @@ export function useSaveSite(siteId: string) {
  * save sits on the same row as its one field.
  */
 export function SaveBar({
-  dirty,
-  pending,
-  error,
   indent = false,
   sticky = false,
   inline = false,
@@ -58,9 +55,6 @@ export function SaveBar({
   className,
   form,
 }: {
-  dirty: boolean;
-  pending: boolean;
-  error: string | null;
   /** Lines the button up with the controls of a label-left form (index.css [data-form]). */
   indent?: boolean;
   /** Keeps the bar at the bottom of the viewport while a long form scrolls. */
@@ -72,12 +66,14 @@ export function SaveBar({
   className?: string;
   form?: string;
 }) {
-  useUnsavedChanges(dirty);
+  const state = React.useContext(DraftStateContext);
+  if (!state) throw new Error("SaveBar requires a DraftForm");
+  const { dirty, pending, error, disabled } = state;
   const button = (
     <Button
       type="submit"
       form={form}
-      disabled={!dirty || pending}
+      disabled={!dirty || pending || disabled}
       className={
         indent ? "@min-[40rem]/save-bar:ml-[calc(var(--ew-form-label)+1.5rem)]" : undefined
       }

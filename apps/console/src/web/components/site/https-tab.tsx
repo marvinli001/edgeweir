@@ -14,7 +14,7 @@ import {
   type TlsSettings,
   tlsSettings,
 } from "@edgeweir/contract";
-import { Add01Icon, Alert02Icon, ArrowDown01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, Alert02Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
@@ -24,9 +24,11 @@ import { Input } from "@/components/arc/input/input";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DnsCredentialDialog } from "@/components/dns/credential-dialog";
+import { DraftForm } from "@/components/draft-form";
 import { FormSelect, OptionSelect } from "@/components/form-select";
 import {
   Collapsible,
+  CollapsibleArrow,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/layout/collapsible";
@@ -51,7 +53,6 @@ import { httpsBlockerText } from "@/lib/https-blockers";
 import { m } from "@/lib/i18n";
 import { checkFieldText } from "@/lib/lists";
 import { errorMessage, orpc } from "@/lib/orpc";
-import { cn } from "@/lib/utils";
 
 const CLIENT_MODE_LABEL = {
   off: m.https_client_cert_off,
@@ -390,14 +391,7 @@ function EnableHttps({ site, current }: { site: Site; current: TlsSettings }) {
             }
           >
             {m.https_customize()}
-            <HugeiconsIcon
-              icon={ArrowDown01Icon}
-              strokeWidth={2}
-              className={cn(
-                "transition-transform motion-reduce:transition-none",
-                customize && "rotate-180",
-              )}
-            />
+            <CollapsibleArrow />
           </CollapsibleTrigger>
           {blockers.length ? (
             <Button
@@ -501,10 +495,12 @@ function HttpsEditor({
   ] as const;
   return (
     <Panel className="animate-enter" style={{ animationDelay: "60ms" }}>
-      <form
+      <DraftForm
+        dirty={JSON.stringify(httpsOf(settings)) !== JSON.stringify(httpsOf(initial))}
+        pending={mutation.isPending}
+        error={error}
         className="flex flex-col gap-(--panel-pad)"
-        onSubmit={async (event) => {
-          event.preventDefault();
+        onSubmit={async () => {
           // Compression as saved: the cache tab owns it.
           const parsed = tlsSettings.safeParse({ ...settings, ...compressionOf(initial) });
           if (!parsed.success) {
@@ -787,13 +783,8 @@ function HttpsEditor({
             ) : null}
           </div>
         </PanelContent>
-        <SaveBar
-          dirty={JSON.stringify(httpsOf(settings)) !== JSON.stringify(httpsOf(initial))}
-          pending={mutation.isPending}
-          error={error}
-          testId="https-save"
-        />
-      </form>
+        <SaveBar testId="https-save" />
+      </DraftForm>
     </Panel>
   );
 }

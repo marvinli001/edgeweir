@@ -12,6 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import { Input } from "@/components/arc/input/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/arc/tabs/tabs";
+import { DraftForm } from "@/components/draft-form";
 import {
   TemplateBytes,
   TemplateInput,
@@ -192,7 +193,14 @@ function ErrorPagesForm({
     !editable || (!availabilityContent.available && !V1.includes(status) && !isPage(saved[status]));
 
   return (
-    <form className="flex flex-col gap-(--panel-pad)" onSubmit={form.submit}>
+    <DraftForm
+      dirty={form.dirty}
+      pending={form.pending}
+      error={form.error}
+      disabled={!editable || tooLarge || invalid}
+      className="flex flex-col gap-(--panel-pad)"
+      onSubmit={form.submit}
+    >
       <PanelContent className="flex flex-col gap-5">
         {availability.available ? null : (
           <SafetyNote className="animate-in fade-in" data-testid="error-pages-unavailable">
@@ -246,14 +254,8 @@ function ErrorPagesForm({
         />
         <TemplateVariables hideRulesV3={!availabilityV3.available} />
       </PanelContent>
-      <SaveBar
-        sticky
-        dirty={form.dirty && editable && !tooLarge && !invalid}
-        pending={form.pending}
-        error={form.error}
-        testId="error-pages-save"
-      />
-    </form>
+      <SaveBar sticky testId="error-pages-save" />
+    </DraftForm>
   );
 }
 

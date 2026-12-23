@@ -1,4 +1,4 @@
-import { type AnalyticsRange, displaySiteDomain, type Site, siteDomain } from "@edgeweir/contract";
+import { type AnalyticsRange, type Site, siteDomain } from "@edgeweir/contract";
 import {
   Add01Icon,
   Copy01Icon,
@@ -11,6 +11,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, useLocation, useMatch } from "@tanstack/react-router";
 import * as React from "react";
+import { AlertActivityCard } from "@/components/alert-activity";
 import { AnalyticsSection } from "@/components/analytics/analytics-section";
 import { Button } from "@/components/arc/button/button";
 import {
@@ -21,7 +22,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { Input } from "@/components/arc/input/input";
+import { SiteChanges } from "@/components/audit-table";
 import { ConfirmDialog, ControlledConfirmDialog } from "@/components/confirm-dialog";
+import { DraftForm } from "@/components/draft-form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
 import { Page } from "@/components/page";
 import { SafetyNote } from "@/components/safety-note";
@@ -47,6 +50,7 @@ import { RulesTab } from "@/components/site/rules-tab";
 import { SaveBar, useSaveSite } from "@/components/site/save-site";
 import { SecurityTab } from "@/components/site/security-tab";
 import { SiteOverview } from "@/components/site/site-overview";
+import { SitePurgeDialog } from "@/components/site/site-purge-dialog";
 import { SiteSwitcher } from "@/components/site/site-switcher";
 import {
   SiteWorkspaceContext,
@@ -230,6 +234,10 @@ export function SiteWorkspaceView({ view }: { view: SiteTab }) {
       return <ErrorPagesTab siteId={site.id} />;
     case "extensions":
       return <ExtensionsTab siteId={site.id} />;
+    case "alerts":
+      return <AlertActivityCard siteId={site.id} />;
+    case "changes":
+      return <SiteChanges siteId={site.id} />;
     case "logs": {
       const { blockReason, ip, cidr, path, crawler, from, to } = search;
       return (
@@ -298,10 +306,6 @@ function SiteEnabled({ site }: { site: Site }) {
 function SiteMenu({ site, back }: { site: Site; back: string }) {
   const navigate = Route.useNavigate();
   const queryClient = useQueryClient();
-  const purge = useMutation({
-    ...orpc.sites.purgeAll.mutationOptions(),
-    meta: { invalidates: [orpc.cacheTasks.key()] },
-  });
   const remove = useMutation(orpc.sites.delete.mutationOptions());
   const [open, setOpen] = React.useState<"copy" | "clone" | "purge" | "delete" | null>(null);
   const close = (next: boolean) => {
@@ -351,22 +355,7 @@ function SiteMenu({ site, back }: { site: Site; back: string }) {
         <CopySettingsDialog open onOpenChange={close} source={{ id: site.id, name: site.name }} />
       ) : null}
       {open === "clone" ? <CloneSiteDialog open onOpenChange={close} site={site} /> : null}
-      <ControlledConfirmDialog
-        open={open === "purge"}
-        onOpenChange={close}
-        destructive={false}
-        title={m.sites_purge()}
-        note={site.domains.map(displaySiteDomain).join(", ")}
-        onConfirm={async () => {
-          await purge.mutateAsync({ id: site.id });
-          toast.success(m.sites_purged(), {
-            action: {
-              label: m.purge_view_tasks(),
-              onClick: () => void navigate({ to: "/purge", search: { site: site.id } }),
-            },
-          });
-        }}
-      />
+      <SitePurgeDialog site={site} open={open === "purge"} onOpenChange={close} />
       <ControlledConfirmDialog
         open={open === "delete"}
         onOpenChange={close}
@@ -435,10 +424,12 @@ function DomainsTab({ site }: { site: Site }) {
     <div className="flex flex-col gap-4">
       <DnsSetupCard siteId={site.id} />
       <Panel>
-        <form
+        <DraftForm
+          dirty={dirty}
+          pending={pending}
+          error={invalid ?? error}
           className="flex flex-col gap-(--panel-pad)"
-          onSubmit={async (event) => {
-            event.preventDefault();
+          onSubmit={async () => {
             const values = take(domains.filter((d) => !site.domains.includes(d)));
             if (!values) return;
             const next = [...domains, ...values];
@@ -506,8 +497,8 @@ function DomainsTab({ site }: { site: Site }) {
               <SafetyNote data-testid="domain-forms-unavailable">{formsUnavailable}</SafetyNote>
             )}
           </PanelContent>
-          <SaveBar dirty={dirty} pending={pending} error={invalid ?? error} testId="domains-save" />
-        </form>
+          <SaveBar testId="domains-save" />
+        </DraftForm>
       </Panel>
       <SitePortsCard site={site} />
     </div>

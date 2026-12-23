@@ -13,6 +13,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { MetricValue } from "@/components/analytics/panel";
 import { Badge } from "@/components/arc/badge/badge";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
+import { DraftForm } from "@/components/draft-form";
 import { FormSelect } from "@/components/form-select";
 import { Field, FieldLabel } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
@@ -167,7 +168,13 @@ function TieredCacheEditor({
   });
   return (
     <Panel className="animate-enter" data-testid="tiered-cache-card">
-      <form className="flex flex-col gap-(--panel-pad)" onSubmit={submit}>
+      <DraftForm
+        dirty={dirty}
+        pending={pending}
+        error={error}
+        className="flex flex-col gap-(--panel-pad)"
+        onSubmit={submit}
+      >
         <PanelHeader>
           <PanelTitle>{m.tiered_cache_title()}</PanelTitle>
         </PanelHeader>
@@ -201,8 +208,8 @@ function TieredCacheEditor({
           ) : null}
           <SafetyNote>{m.tiered_cache_cached_only()}</SafetyNote>
         </PanelContent>
-        <SaveBar dirty={dirty} pending={pending} error={error} testId="tiered-cache-save" />
-      </form>
+        <SaveBar testId="tiered-cache-save" />
+      </DraftForm>
     </Panel>
   );
 }
