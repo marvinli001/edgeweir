@@ -420,7 +420,8 @@ await run([
 await selected(
   `the upper tier leaves ${byId[slow].name} once its round trip time to the origin grows`,
   (s) => roles(s).upper !== slow,
-  360,
+  // Ten-minute residence, plus time for RTT smoothing and the minute selection job.
+  10 * 60 + 3 * 60,
 );
 ({ upper } = roles(selection));
 const slowRtt = selection.nodes.flatMap((n) => n.uppers).find((u) => u.nodeId === slow)?.rttMs;

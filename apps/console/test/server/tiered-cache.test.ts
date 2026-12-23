@@ -208,6 +208,23 @@ describe("tiered cache", async () => {
     await seen("e1", now);
     expect(await selectTiers(ctx.db, now)).toEqual([]);
     expect((await uppers()).e1?.[0]).toBe("e2:lowest_latency");
+
+    const selection = () => admin.tieredCache.site.selection({ id: siteId });
+    const before = await selection();
+    const residenceEnd = now + 10 * 60_000;
+    for (let i = 24; i < 33; i++) expect(await tick(i, 1, 2000)).toEqual([]);
+    expect(await selectTiers(ctx.db, residenceEnd - 1)).toEqual([]);
+    const held = await selection();
+    const upperRtt = (s: typeof held) =>
+      s.nodes.find((n) => n.nodeId === nodes.e1)?.uppers[0]?.rttMs;
+    expect(upperRtt(held)).toBeGreaterThan(upperRtt(before) as number);
+    expect(held.chosenAt).toBe(before.chosenAt);
+    expect((await uppers()).e1?.[0]).toBe("e2:lowest_latency");
+
+    expect(await selectTiers(ctx.db, residenceEnd)).toEqual([clusterId]);
+    expect((await selection()).chosenAt).toBe(new Date(residenceEnd).toISOString());
+    expect((await uppers()).e2?.[0]).toBe("e1:lowest_latency");
+    expect((await config()).revision).toBe(revision + 3n);
     await ctx.db.update(schema.node).set({ lastSeenAt: new Date() });
   });
 
