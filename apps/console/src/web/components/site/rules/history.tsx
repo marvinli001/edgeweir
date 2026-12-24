@@ -217,7 +217,7 @@ function VersionItem({
   const same = current ? changedFields(current, version.rule).length === 0 : false;
   return (
     <li className="border-t border-edge first:border-t-0" data-testid="rule-version">
-      <div className="flex items-center gap-3 px-6 py-3">
+      <div className="flex items-center gap-3 px-5 py-3">
         <button
           type="button"
           className="flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
@@ -244,7 +244,7 @@ function VersionItem({
         />
       </div>
       {open ? (
-        <div className="animate-enter px-6 pb-4">
+        <div className="animate-enter px-5 pb-4">
           <RuleDiff current={current} version={version.rule} />
         </div>
       ) : null}
@@ -257,7 +257,7 @@ function VersionList({ versions, current }: { versions: RuleVersion[]; current?:
   const [target, setTarget] = React.useState<RuleVersion | null>(null);
   return (
     <>
-      <ul className="-mx-6 max-h-[60vh] overflow-y-auto border-t border-edge">
+      <ul className="-mx-5 max-h-[60vh] overflow-y-auto border-t border-edge">
         {versions.map((version) => (
           <VersionItem
             key={`${version.ruleId}:${version.version}`}
@@ -354,14 +354,14 @@ export function DeletedRules() {
           </DialogHeader>
           <QueryView query={deleted} empty={<EmptyState compact title={m.rules_deleted_empty()} />}>
             {(list) => (
-              <ul className="-mx-6 max-h-[60vh] overflow-y-auto border-t border-edge">
+              <ul className="-mx-5 max-h-[60vh] overflow-y-auto border-t border-edge">
                 {list.map((version) => (
                   <li
                     key={version.ruleId}
                     className="border-t border-edge first:border-t-0"
                     data-testid="rule-deleted"
                   >
-                    <div className="flex items-center gap-3 px-6 py-3">
+                    <div className="flex items-center gap-3 px-5 py-3">
                       <button
                         type="button"
                         className="flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
@@ -387,7 +387,7 @@ export function DeletedRules() {
                       />
                     </div>
                     {opened === version.ruleId ? (
-                      <div className="animate-enter px-6 pb-4">
+                      <div className="animate-enter px-5 pb-4">
                         <RuleDiff version={version.rule} />
                       </div>
                     ) : null}

@@ -79,9 +79,9 @@ export function FormDialog({
                 {error}
               </FieldError>
             ) : null}
-            {/* A hairline footer row that stays in view while a long form scrolls (-bottom-6: sticky
+            {/* A hairline footer row that stays in view while a long form scrolls (-bottom-5: sticky
                 insets count from inside the dialog's padding). */}
-            <DialogFooter className="sticky -bottom-6 z-1 -mx-6 -mb-6 border-t border-edge bg-popover px-6 py-4">
+            <DialogFooter className="sticky -bottom-5 z-1 -mx-5 -mb-5 border-t border-edge bg-popover px-5 py-4">
               <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
                 {m.common_cancel()}
               </Button>

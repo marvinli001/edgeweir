@@ -117,7 +117,7 @@ export function ControlledConfirmDialog({
             {error}
           </FieldError>
         ) : null}
-        <DialogFooter className="-mx-6 -mb-6 border-t border-edge px-6 py-4">
+        <DialogFooter className="-mx-5 -mb-5 border-t border-edge px-5 py-4">
           <Button variant="secondary" onClick={() => onOpenChange(false)}>
             {m.common_cancel()}
           </Button>
