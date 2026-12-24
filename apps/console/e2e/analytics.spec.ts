@@ -156,5 +156,6 @@ test.describe("right now on a phone", () => {
     await plot.press("ArrowLeft");
     await expect(plot).toHaveAttribute("aria-valuetext", /—$/);
     await expect(hit.locator("[data-slot=chart-line]")).toHaveAttribute("d", /h0M.*h0/);
+    await expect(hit.locator("[data-slot=chart-area]")).toBeVisible();
   });
 });

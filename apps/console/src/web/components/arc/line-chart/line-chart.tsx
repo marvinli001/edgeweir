@@ -464,17 +464,18 @@ export function LineChart({
             .map((points) => `M${points.map(xy).join("L")}${points.length === 1 ? "h0" : ""}`)
             .join(""),
         );
-      areas.current
-        .get(line.key)
-        ?.setAttribute(
-          "d",
-          runs
-            .map(
-              (points) =>
-                `M${points.map(xy).join("L")}L${(points.at(-1)![0] * w).toFixed(1)},${height}L${(points[0]![0] * w).toFixed(1)},${height}Z`,
-            )
-            .join(""),
-        );
+      areas.current.get(line.key)?.setAttribute(
+        "d",
+        runs
+          .map((points) => {
+            // A lone sample has no interval to fill. Tint a circle around its dot.
+            if (points.length === 1) {
+              return `M${xy(points[0]!)}m-4,0a4,4 0 1,0 8,0a4,4 0 1,0 -8,0Z`;
+            }
+            return `M${points.map(xy).join("L")}L${(points.at(-1)![0] * w).toFixed(1)},${height}L${(points[0]![0] * w).toFixed(1)},${height}Z`;
+          })
+          .join(""),
+      );
       const group = groups.current.get(line.key);
       if (group) group.style.opacity = String(p);
       const dot = dots.current.get(line.key);
