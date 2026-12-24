@@ -23,7 +23,6 @@ import { UnderAttackQuick } from "@/components/site/security-tab";
 import { SitePurgeDialog } from "@/components/site/site-purge-dialog";
 import { SiteTraffic } from "@/components/site/site-traffic";
 import { UsageGuardCard } from "@/components/site/usage-guard-card";
-import { SiteStatus } from "@/components/site-status";
 import { TagBadges, TagPicker } from "@/components/site-tags";
 import { TimeAgo } from "@/components/time-ago";
 import { useDraft } from "@/hooks/use-draft";
@@ -45,7 +44,7 @@ export function SiteOverview({
   const [purging, setPurging] = React.useState(false);
   return (
     <WorkspaceOverview
-      status={<SiteFacts site={site} />}
+      status={<LaunchCheck site={site} />}
       main={
         <>
           {site.enabled ? <LiveRequests siteId={site.id} /> : null}
@@ -55,7 +54,6 @@ export function SiteOverview({
             setRange={setRange}
             analyticsHref={analyticsHref}
           />
-          <LaunchCheck site={site} />
           <UsageGuardCard site={site} />
         </>
       }
@@ -80,6 +78,7 @@ export function SiteOverview({
               <SitePurgeDialog site={site} open={purging} onOpenChange={setPurging} />
             </PanelContent>
           </Panel>
+          <SiteFacts site={site} />
         </>
       }
     />
@@ -113,7 +112,7 @@ function SiteFacts({ site }: { site: Site }) {
         }}
       >
         <PanelHeader>
-          <PanelTitle>{m.scope_site_status()}</PanelTitle>
+          <PanelTitle>{m.scope_site_information()}</PanelTitle>
         </PanelHeader>
         <PanelContent>
           <Field className="pb-2">
@@ -128,9 +127,6 @@ function SiteFacts({ site }: { site: Site }) {
             />
           </Field>
           <dl className="divide-y border-t">
-            <InfoRow label={m.sites_col_status()}>
-              <SiteStatus site={site} />
-            </InfoRow>
             <InfoRow label={m.sites_col_domains()}>
               <span className="flex min-w-0 flex-col font-mono text-xs leading-5">
                 {site.domains.map((d) => (

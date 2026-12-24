@@ -21,6 +21,7 @@ export function MetricChart({
   domain,
   onClick,
   className,
+  height = 128,
 }: {
   data: MetricDatum[];
   label: string;
@@ -30,6 +31,7 @@ export function MetricChart({
   domain?: [number, number];
   onClick?: () => void;
   className?: string;
+  height?: number;
 }) {
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the card's own button opens the same details; this only widens the pointer target
@@ -39,7 +41,7 @@ export function MetricChart({
         data={chartData(data, ["value"], range)}
         series={[{ key: "value", label, color: "var(--arc-series-1)", area: true }]}
         label={label}
-        height={128}
+        height={height}
         legend={false}
         onActiveChange={onRead}
         curve="linear"

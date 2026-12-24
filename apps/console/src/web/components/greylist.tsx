@@ -89,10 +89,15 @@ function RemoveAction({ entry }: { entry: GreylistEntry }) {
  * Greylists an address on one site or on every site: challenged or rate-limited until it
  * expires. Greylisting the same address again replaces the entry.
  */
-function GreylistDialog({ open, onOpenChange }: DialogProps) {
+function GreylistDialog({ open, onOpenChange, siteId }: DialogProps & { siteId?: string }) {
   const queryClient = useQueryClient();
   const [scope, setScope] = React.useState<Scope>("site");
-  const [site, setSite] = React.useState<SiteChoice | null>(null);
+  const initial = useQuery({
+    ...orpc.sites.get.queryOptions({ input: { id: siteId ?? "" } }),
+    enabled: !!siteId,
+  });
+  const [picked, setSite] = React.useState<SiteChoice | null>(null);
+  const site = picked ?? initial.data ?? null;
   const [kind, setKind] = React.useState<GreylistAction["kind"]>("challenge");
   const [challenge, setChallenge] = React.useState<string>("js");
   const [reason, setReason] = React.useState<string>(MANUAL_BAN_REASONS[0]);
@@ -435,7 +440,12 @@ export function GreylistPage({
         )}
       </QueryView>
       {dialog.value ? (
-        <GreylistDialog key={dialog.key} open={dialog.open} onOpenChange={dialog.onOpenChange} />
+        <GreylistDialog
+          key={dialog.key}
+          open={dialog.open}
+          onOpenChange={dialog.onOpenChange}
+          siteId={siteId}
+        />
       ) : null}
     </Page>
   );

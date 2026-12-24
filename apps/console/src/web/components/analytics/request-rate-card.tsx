@@ -26,7 +26,7 @@ export function RequestRateCard({
       testId="live-requests"
       aside={live ? <LiveDot label={m.overview_live()} /> : undefined}
       value={
-        shown ? (
+        shown?.sampled ? (
           <>
             <FlowNumber
               value={Math.round(shown.requests / seconds)}
@@ -43,15 +43,14 @@ export function RequestRateCard({
         )
       }
     >
-      {points.some((p) => p.requests > 0) ? (
-        <MetricChart
-          data={points.map((p) => ({ time: p.time, value: p.requests / seconds }))}
-          label={title}
-          format={(n) => `${formatCompact(n)}${m.overview_per_second()}`}
-          range="1h"
-          onRead={live ? setReading : undefined}
-        />
-      ) : null}
+      <MetricChart
+        height={live ? 168 : 128}
+        data={points.map((p) => ({ time: p.time, value: p.sampled ? p.requests / seconds : null }))}
+        label={title}
+        format={(n) => `${formatCompact(n)}${m.overview_per_second()}`}
+        range="1h"
+        onRead={setReading}
+      />
     </MetricCard>
   );
 }

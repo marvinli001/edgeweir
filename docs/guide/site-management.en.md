@@ -120,12 +120,12 @@ The overview and analytics views keep the time range in `?range=`.
 | Block | Content |
 | --- | --- |
 | "Live requests" | Requests per second over the last hour, minute by minute, refreshed every 60 seconds; the current minute, still being counted, is left out. Shown only while the site is enabled |
-| "Launch check" | See [launch check](#launch-check) |
+| "Site status" | Current status and [launch check](#launch-check) |
 | "Traffic" | Requests, data transferred, cache hit ratio and error responses. Select a row to open its breakdown. |
-| "Site status" | Name and the rows below |
+| "Site information" | Name, domains, cluster, tags and last update |
 | "Connection" | CNAME or edge addresses and the DNS status of the domains |
-| "Quick actions" | Development mode and Under Attack |
-| "Usage protection" | Below the traffic and launch checks, see [usage protection](usage-protection.en.md) |
+| "Quick actions" | Development mode, Under Attack, maintenance and cache purge |
+| "Usage protection" | Below traffic, see [usage protection](usage-protection.en.md) |
 
 | Row | Details |
 | --- | --- |

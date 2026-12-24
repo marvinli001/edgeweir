@@ -245,9 +245,12 @@
   .message {
     position: absolute;
     inset: 0;
-    display: grid;
-    place-items: center;
-    margin: 0;
+    width: fit-content;
+    height: fit-content;
+    margin: auto;
+    padding: 2px 8px;
+    text-align: center;
+    background: var(--arc-surface);
     color: var(--arc-text-muted);
     font-size: var(--arc-text-sm);
     pointer-events: none;

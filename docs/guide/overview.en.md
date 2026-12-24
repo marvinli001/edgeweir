@@ -76,6 +76,8 @@ The statistics are the `ReportStats` counters nodes send every minute (per node 
 
 ### Metric cards
 
+Home and site charts keep the time axis visible. Reported zeros appear at zero. Missing reports and ratios without a denominator leave gaps.
+
 | Card | Value | Better when |
 | --- | --- | --- |
 | **Total requests** | requests in the range | up |
@@ -118,7 +120,7 @@ Beside the two large charts (below them on narrow screens).
 | --- | --- |
 | Header | **Edge network**, the egress of every online node summed, the **Live** marker |
 | Globe | One marker per place, sized by its number of nodes, colored by the worst standing there |
-| Location list | One row per region of each cluster: region name (the cluster name for nodes without a region), cluster name, state word, **N/M online**, egress; opens the cluster. **No nodes** when there are none |
+| Location list | One row per region of each cluster: region name (the cluster name for nodes without a region), cluster name, state word, **N/M online**, egress; opens the cluster. Each node links to its details and shows its IP, country and any reported subdivision. **No nodes** when there are none |
 
 Where markers go:
 
@@ -127,7 +129,7 @@ Where markers go:
 | Address located | Named by the console in the heartbeat answer: the node's first public scheduling address, else the public source address of its connection |
 | Lookup | The node looks the address up in its own GeoIP databases and reports country, subdivision and coordinates (coordinates need a City database) in its next heartbeat |
 | Coordinates | Coordinates when reported; the country's centre when only the country is known; nodes without a known country are left off the globe |
-| Grouping | Nodes whose coordinates match to one decimal share a marker, labelled `{place} · {N} nodes` on hover; a single node is labelled `{node name} · {place}` |
+| Grouping | Nodes whose coordinates match to one decimal share a marker, labelled `{place} · {N} nodes` on hover; a single marker shows the node name, place and IP |
 | Version | Nodes report their location since v1.6.2; older nodes are left off the globe but stay in the location list |
 | Scope | Enabled nodes only |
 

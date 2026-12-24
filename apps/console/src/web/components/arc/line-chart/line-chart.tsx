@@ -350,7 +350,7 @@ export function LineChart({
   useImperativeHandle(ref, () => figure.current as HTMLElement);
   const uid = `line${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const last = data.length - 1;
-  const empty = data.length === 0;
+  const empty = !data.some((item) => series.some((line) => item.values[line.key] != null));
 
   // Hidden series, controlled or not.
   const [ownHidden, setOwnHidden] = useState<string[]>(defaultHiddenSeries ?? []);
@@ -761,12 +761,13 @@ export function LineChart({
           className={styles.plot}
           style={{ height }}
           role="slider"
-          tabIndex={empty ? -1 : 0}
+          aria-hidden={empty || undefined}
+          tabIndex={empty ? undefined : 0}
           aria-label={m.chart_explore({ label, category: categoryLabel })}
           aria-orientation="horizontal"
           aria-valuemin={1}
           aria-valuemax={Math.max(1, data.length)}
-          aria-valuenow={(index ?? last) + 1}
+          aria-valuenow={Math.max(1, (index ?? last) + 1)}
           aria-valuetext={valueText}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -895,15 +896,16 @@ export function LineChart({
           <>
             <div className={styles.gutter} aria-hidden="true">
               <AnimatePresence initial={false}>
-                {steady.ticks.map((value) => (
-                  <TickLabel
-                    key={value}
-                    value={value}
-                    scale={scale}
-                    height={height}
-                    format={formatTick}
-                  />
-                ))}
+                {(!empty || domain) &&
+                  steady.ticks.map((value) => (
+                    <TickLabel
+                      key={value}
+                      value={value}
+                      scale={scale}
+                      height={height}
+                      format={formatTick}
+                    />
+                  ))}
               </AnimatePresence>
             </div>
             <div className={styles.axis} aria-hidden="true">

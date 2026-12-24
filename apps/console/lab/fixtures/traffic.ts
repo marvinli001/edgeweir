@@ -115,9 +115,10 @@ function pointAt(time: number, bucketSeconds: number, siteId?: string): TrafficP
   const status2xx = Math.max(0, requests - status3xx - status4xx - status5xx);
   // Refused requests are answered by the edge: no cache lookup, a small body.
   const cacheable = normal * 0.94;
-  const cacheHits = Math.round(cacheable * hit);
+  const cacheHits = Math.max(0, Math.round(cacheable * hit));
   return {
     time: new Date(time).toISOString(),
+    sampled: true,
     requests,
     bytesSent: Math.round(normal * avgBytes + attack * 1_200),
     bytesReceived: Math.round(requests * 1_350),
@@ -141,7 +142,7 @@ function window(range: AnalyticsRange) {
 }
 
 function totalsOf(points: TrafficPoint[], bucketSeconds: number): TrafficTotals {
-  const sum = (key: keyof Omit<TrafficPoint, "time">) =>
+  const sum = (key: keyof Omit<TrafficPoint, "time" | "sampled">) =>
     points.reduce((total, point) => total + point[key], 0);
   return {
     requests: sum("requests"),
@@ -154,6 +155,24 @@ function totalsOf(points: TrafficPoint[], bucketSeconds: number): TrafficTotals 
     status4xx: sum("status4xx"),
     status5xx: sum("status5xx"),
     peakBytesPerSecond: Math.max(0, ...points.map((p) => p.bytesSent / bucketSeconds)),
+  };
+}
+
+export function emptyTraffic(range: AnalyticsRange): Traffic {
+  const { count, from, bucketMs, bucketSeconds, last } = window(range);
+  const totals = totalsOf([], bucketSeconds);
+  return {
+    range,
+    bucketSeconds,
+    from: new Date(from).toISOString(),
+    to: new Date(last + bucketMs).toISOString(),
+    points: Array.from({ length: count }, (_, i) => ({
+      ...totals,
+      time: new Date(from + i * bucketMs).toISOString(),
+      sampled: false,
+    })),
+    totals,
+    previous: totals,
   };
 }
 

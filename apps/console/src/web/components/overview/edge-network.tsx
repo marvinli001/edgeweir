@@ -7,7 +7,9 @@ import { Dot, LiveDot, type StatusTone } from "@/components/status-dot";
 import { countryName } from "@/lib/access-logs";
 import { nodePlaceOf } from "@/lib/edge-map";
 import { formatBitRate, m } from "@/lib/i18n";
+import { nodeHref, nodeMainAddress } from "@/lib/node-views";
 import { cn } from "@/lib/utils";
+import { workspaceLink } from "@/lib/workspace-link";
 
 const EdgeGlobe = React.lazy(() => import("@/components/effects/edge-globe"));
 
@@ -16,6 +18,7 @@ const BIT_UNITS = ["bps", "Kbps", "Mbps", "Gbps", "Tbps"] as const;
 interface Location {
   id: string;
   region: string;
+  nodes: Node[];
   clusterId: string;
   clusterName: string;
   online: number;
@@ -63,7 +66,8 @@ function locationsOf(nodes: Node[], clusters: Cluster[]): Location[] {
   return [...groups.entries()].map(([key, list]) => {
     const first = list[0] as Node;
     return {
-      id: key.replace(/[^a-zA-Z0-9-]/g, "-"),
+      id: key,
+      nodes: list,
       region: first.regionName ?? first.clusterName,
       clusterId: first.clusterId,
       clusterName: first.clusterName,
@@ -73,6 +77,13 @@ function locationsOf(nodes: Node[], clusters: Cluster[]): Location[] {
       ...standingOf(list, latest),
     };
   });
+}
+
+function placeLabel(node: Node) {
+  const geo = node.location;
+  return geo?.country
+    ? [countryName(geo.country), geo.subdivision].filter(Boolean).join(" · ")
+    : m.overview_location_unknown();
 }
 
 /**
@@ -102,7 +113,7 @@ function markersOf(nodes: Node[], clusters: Cluster[]): GlobeMarker[] {
       tone: standingOf(place.nodes, latest).tone,
       weight: place.nodes.length / most,
       label: only
-        ? `${only.name} · ${country}`
+        ? `${only.name} · ${placeLabel(only)} · ${only.location?.address}`
         : m.overview_globe_place({ place: country, count: place.nodes.length }),
     };
   });
@@ -153,10 +164,13 @@ export function EdgeNetworkCard({
       <div className="grid flex-1 content-start items-center gap-2 p-2 @2xl/edge:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] @2xl/edge:content-center">
         <div className="relative mx-auto w-full max-w-60 py-2" aria-hidden>
           <React.Suspense fallback={<div className="aspect-square w-full" />}>
-            <EdgeGlobe markers={markers} />
+            <EdgeGlobe markers={markers} focus={markers[0]?.location[1]} />
           </React.Suspense>
         </div>
-        <ul className="flex min-w-0 flex-col" data-testid="edge-locations">
+        <ul
+          className="flex max-h-60 min-w-0 flex-col divide-y overflow-y-auto"
+          data-testid="edge-locations"
+        >
           {locations.length === 0 ? (
             <li className="flex h-10 items-center px-2 text-sm text-muted-foreground">
               {m.nodes_empty_title()}
@@ -179,7 +193,7 @@ export function EdgeNetworkCard({
                     own (and wraps there if even that is too narrow).
                   */}
                   <span className="max-w-max min-w-0 grow basis-0 truncate text-xs text-muted-foreground">
-                    {location.clusterName}
+                    {location.clusterName !== location.region ? location.clusterName : null}
                   </span>
                   {location.state ? (
                     <span className="text-xs font-medium">{location.state}</span>
@@ -192,6 +206,21 @@ export function EdgeNetworkCard({
                   {formatBitRate(location.egress / 8)}
                 </span>
               </Link>
+              {location.nodes.map((node) => (
+                <Link
+                  key={node.id}
+                  {...workspaceLink(nodeHref(node.id, "overview", { returnTo: "/overview" }))}
+                  className="flex min-h-10 flex-wrap items-center justify-between gap-x-3 rounded-md px-2 py-1 text-xs focus-ring hover:bg-wash pointer-coarse:min-h-11"
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate font-medium">{node.name}</span>
+                    <span className="font-mono break-all text-muted-foreground">
+                      {node.location?.address || nodeMainAddress(node)}
+                    </span>
+                  </span>
+                  <span className="break-words text-muted-foreground">{placeLabel(node)}</span>
+                </Link>
+              ))}
             </li>
           ))}
         </ul>

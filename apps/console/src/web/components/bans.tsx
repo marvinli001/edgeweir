@@ -260,7 +260,7 @@ export function BansPage({
   );
 
   const createButton = (
-    <Button onClick={() => dialog.show({})} data-testid="ban-create">
+    <Button onClick={() => dialog.show({ siteId })} data-testid="ban-create">
       <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
       {m.bans_create()}
     </Button>
@@ -343,7 +343,7 @@ export function BansPage({
             />
           ) : (
             <EmptyState icon={BlockedIcon} title={m.bans_empty()}>
-              <Button onClick={() => dialog.show({})}>
+              <Button onClick={() => dialog.show({ siteId })}>
                 <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
                 {m.bans_create()}
               </Button>

@@ -278,7 +278,7 @@ Every preset uses a 10-second window and keeps the captcha level as a captcha.
 
 ### State and events
 
-The **In effect** line at the top of the **Security** view shows Under Attack (the site's or global), CC (the preset, **Custom**, **Template** or **Off**), the CRS mode and preset, and the challenge preset; when an online node is above normal it also shows **Nodes: (highest level)**. The first four jump to their cards; **Nodes: …** opens the **Attacks** view. **This site's bans**, **Global rules** and **Protection settings** on the same line open those pages.
+The **In effect** line at the top of the **Security** view shows Under Attack (the site's or global), CC (the preset, **Custom**, **Template** or **Off**), the CRS mode and preset, and the challenge preset; when an online node is above normal it also shows **Nodes: (highest level)**. The first four jump to their cards; **Nodes: …** opens the **Attacks** view. **This site's bans** and **This site's greylist** filter the lists to the current site and preselect it for new entries. **Global rules** and **Protection settings** open their respective pages.
 
 The parts of a site's **Attacks** view (see [Attacks and automatic mitigation](attack-dashboard.en.md)) about challenges and CC:
 

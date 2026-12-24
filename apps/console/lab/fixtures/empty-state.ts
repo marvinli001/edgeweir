@@ -9,6 +9,7 @@ import { emptyAccessControlFixtures } from "./access-control";
 import type { Fixtures } from "./define";
 import { mergeFixtures } from "./define";
 import { fixtures } from "./index";
+import { emptyTraffic } from "./traffic";
 
 /** Procedures (or whole namespaces, `name.*`) that answer their full fixture when empty. */
 const KEEP = [
@@ -63,6 +64,7 @@ function picked(paths: readonly string[]): Fixtures {
 }
 
 export const emptyFixtures: Fixtures = mergeFixtures(picked(KEEP), emptyAccessControlFixtures, {
+  analytics: { traffic: (input) => emptyTraffic(input.range ?? "24h") },
   sites: {
     // The site keeps its name and domains; its origins and cache rules are gone.
     get: async (input) => {

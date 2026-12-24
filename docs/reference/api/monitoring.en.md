@@ -690,7 +690,7 @@ Every point and total of the [traffic object](#traffic-object) has these fields 
 | `bucketSeconds` | integer | Width of one point, in seconds |
 | `from` | datetime | Start of the first bucket |
 | `to` | datetime | The current time |
-| `points` | `array<object>` | One point per bucket, oldest first: `time` (datetime, start of the bucket) and the [traffic counters](#traffic-counters); buckets without statistics are zero |
+| `points` | `array<object>` | One point per bucket, oldest first: `time` (datetime, start of the bucket) and the [traffic counters](#traffic-counters); `sampled` indicates whether a record exists. Missing buckets have `sampled: false` and zero counters |
 | `totals` | object | The [traffic counters](#traffic-counters) summed over the range, plus `peakBytesPerSecond` (number): bytes sent per second in the busiest bucket |
 | `previous` | object | The same totals for the same-length period right before `from` |
 

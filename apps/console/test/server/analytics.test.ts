@@ -132,13 +132,19 @@ describe("analytics", async () => {
       statusCodes: { "200": 7 },
     });
 
+    await addStats(db, { minute: at(12, 1), nodeId: nodeA, siteId: siteA, requests: 0 });
     const all = await trafficSeries(db, { range: "1h" }, NOW);
+    expect(all.points.find((p) => p.time === at(12, 1).toISOString())).toMatchObject({
+      sampled: true,
+      requests: 0,
+    });
     expect(all.points).toHaveLength(60);
     expect(all.from).toBe(at(11, 35).toISOString());
     expect(all.to).toBe(new Date(NOW).toISOString());
     expect(all.points.at(0)?.time).toBe(at(11, 35).toISOString());
     expect(all.points.at(-1)?.time).toBe(at(12, 34).toISOString());
     expect(all.points.find((p) => p.time === at(12, 30).toISOString())).toMatchObject({
+      sampled: true,
       requests: 107,
       bytesSent: 6_000,
       status2xx: 95,
@@ -146,7 +152,10 @@ describe("analytics", async () => {
       status4xx: 8,
       status5xx: 2,
     });
-    expect(all.points.find((p) => p.time === at(12, 0).toISOString())?.requests).toBe(0);
+    expect(all.points.find((p) => p.time === at(12, 0).toISOString())).toMatchObject({
+      sampled: false,
+      requests: 0,
+    });
     expect(all.totals).toMatchObject({
       requests: 117,
       bytesSent: 7_200,

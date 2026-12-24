@@ -1293,7 +1293,7 @@ const trafficCounters = {
   status5xx: z.number().int(),
 };
 
-const trafficPoint = z.object({ time: isoDateTime, ...trafficCounters });
+const trafficPoint = z.object({ time: isoDateTime, sampled: z.boolean(), ...trafficCounters });
 
 const trafficTotals = z.object({
   ...trafficCounters,

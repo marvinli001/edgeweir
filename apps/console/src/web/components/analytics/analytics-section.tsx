@@ -175,35 +175,32 @@ export function AnalyticsSection({
   const chart = (item: Metric, series: Series, fill = false) => {
     const data = series.points.map((point) => ({
       time: point.time,
-      value: item.point(point, series.bucketSeconds),
+      value: point.sampled ? item.point(point, series.bucketSeconds) : null,
     }));
     const total = item.total(series.totals);
-    const sampled = series.points.some(
-      (p) => p.requests > 0 || p.bytesSent > 0 || p.cacheHits + p.cacheMisses > 0,
-    );
+    const sampled = series.points.some((p) => p.sampled);
     const open = () => detail.show(item.id);
     return (
       <div key={item.id} {...enter()}>
         <MetricCard
           title={item.title()}
-          value={total === null ? "—" : item.format(total)}
-          change={relativeChange(total, item.total(series.previous))}
+          value={!sampled || total === null ? "—" : item.format(total)}
+          change={sampled ? relativeChange(total, item.total(series.previous)) : null}
           better={item.better}
           size={item.size}
           onOpen={open}
           testId={`metric-${item.id}`}
           fill={fill}
         >
-          {sampled && total !== null ? (
-            <MetricChart
-              data={data}
-              label={item.title()}
-              format={item.format}
-              range={range}
-              domain={item.domain}
-              onClick={open}
-            />
-          ) : null}
+          <MetricChart
+            height={item.size === "lg" ? 184 : 128}
+            data={data}
+            label={item.title()}
+            format={item.format}
+            range={range}
+            domain={item.domain}
+            onClick={open}
+          />
         </MetricCard>
       </div>
     );

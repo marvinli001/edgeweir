@@ -139,6 +139,15 @@ export function SecurityTab({ siteId }: { siteId: string }) {
           >
             {m.security_site_bans()}
           </LinkButton>
+          <LinkButton
+            size="sm"
+            variant="secondary"
+            to="/greylist"
+            search={{ site: siteId }}
+            data-testid="security-site-greylist"
+          >
+            {m.security_site_greylist()}
+          </LinkButton>
           <LinkButton size="sm" variant="secondary" to="/rules">
             {m.rules_platform()}
           </LinkButton>

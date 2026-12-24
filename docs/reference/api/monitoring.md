@@ -690,7 +690,7 @@
 | `bucketSeconds` | integer | 每个点的宽度（秒） |
 | `from` | datetime | 第一个桶的开始 |
 | `to` | datetime | 当前时间 |
-| `points` | `array<object>` | 每个桶一个点，从旧到新：`time`（datetime，桶的开始）与[流量计数](#流量计数)；没有统计的桶各计数为 0 |
+| `points` | `array<object>` | 每个桶一个点，从旧到新：`time`（datetime，桶的开始）与[流量计数](#流量计数)；`sampled` 表示有统计记录，缺失时为 false 且各计数为 0 |
 | `totals` | object | 范围内的[流量计数](#流量计数)之和，另有 `peakBytesPerSecond`（number）：发送字节最多的桶的每秒字节数 |
 | `previous` | object | `from` 之前等长时段的汇总，字段同 `totals` |
 

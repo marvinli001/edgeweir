@@ -1,5 +1,6 @@
 import type { OverviewCard, Traffic } from "@edgeweir/contract";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { MetricChart } from "@/components/analytics/metric-chart";
 import { MetricCard } from "@/components/analytics/panel";
 import { RequestRateCard } from "@/components/analytics/request-rate-card";
@@ -81,7 +82,7 @@ function TrafficTiles({ traffic, tiles }: { traffic: Traffic; tiles: readonly Tr
   const points = traffic.points.slice(0, -1);
   const last = points.at(-1);
   const seconds = traffic.bucketSeconds;
-  const bandwidth = last ? formatBitRate(last.bytesSent / seconds) : "—";
+  const bandwidth = last?.sampled ? formatBitRate(last.bytesSent / seconds) : "—";
   const hit = cacheHitRatio({
     cacheHits: points.reduce((sum, p) => sum + p.cacheHits, 0),
     cacheMisses: points.reduce((sum, p) => sum + p.cacheMisses, 0),
@@ -93,14 +94,15 @@ function TrafficTiles({ traffic, tiles }: { traffic: Traffic; tiles: readonly Tr
       ) : null}
       {tiles.includes("live-egress") ? (
         <MetricCard title={m.overview_egress()} value={bandwidth} testId="live-egress">
-          {points.some((p) => p.bytesSent > 0 || p.requests > 0) ? (
-            <MetricChart
-              data={points.map((p) => ({ time: p.time, value: p.bytesSent / seconds }))}
-              label={m.overview_egress()}
-              format={formatBitRate}
-              range="1h"
-            />
-          ) : null}
+          <MetricChart
+            data={points.map((p) => ({
+              time: p.time,
+              value: p.sampled ? p.bytesSent / seconds : null,
+            }))}
+            label={m.overview_egress()}
+            format={formatBitRate}
+            range="1h"
+          />
         </MetricCard>
       ) : null}
       {tiles.includes("live-hit-ratio") ? (
@@ -112,15 +114,13 @@ function TrafficTiles({ traffic, tiles }: { traffic: Traffic; tiles: readonly Tr
           }
           testId="live-hit-ratio"
         >
-          {hit !== null ? (
-            <MetricChart
-              data={points.map((p) => ({ time: p.time, value: cacheHitRatio(p) }))}
-              label={m.analytics_hit_ratio()}
-              format={formatPercent}
-              domain={[0, 100]}
-              range="1h"
-            />
-          ) : null}
+          <MetricChart
+            data={points.map((p) => ({ time: p.time, value: cacheHitRatio(p) }))}
+            label={m.analytics_hit_ratio()}
+            format={formatPercent}
+            domain={[0, 100]}
+            range="1h"
+          />
         </MetricCard>
       ) : null}
     </>
@@ -133,16 +133,36 @@ function NodesTile({ online, total }: { online: number; total: number }) {
       title={m.clusters_nodes_online()}
       testId="live-nodes"
       value={<FlowNumber value={online} suffix={` / ${formatNumber(total)}`} />}
-      footer={
-        total > 0 ? (
-          <Meter
-            value={(online / total) * 100}
-            high={99.9}
-            optimum={100}
-            label={m.clusters_nodes_count({ online, total })}
-          />
-        ) : null
-      }
-    />
+    >
+      <div className="flex flex-1 flex-col justify-center gap-4 text-sm">
+        {total > 0 ? (
+          <>
+            <div className="flex justify-between gap-2">
+              <span>
+                {m.nodes_online()} · {formatNumber(online)}
+              </span>
+              <span>
+                {m.nodes_offline()} · {formatNumber(total - online)}
+              </span>
+            </div>
+            <Meter
+              value={(online / total) * 100}
+              high={99.9}
+              optimum={100}
+              label={m.clusters_nodes_count({ online, total })}
+            />
+          </>
+        ) : (
+          <span className="text-muted-foreground">{m.nodes_empty_title()}</span>
+        )}
+        <Link
+          to="/clusters"
+          search={total ? {} : { enroll: true }}
+          className="w-fit rounded-sm text-primary-ink focus-ring hover:underline"
+        >
+          {total ? m.clusters_title() : m.enroll_title()}
+        </Link>
+      </div>
+    </MetricCard>
   );
 }

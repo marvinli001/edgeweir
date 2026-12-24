@@ -447,7 +447,7 @@ function TrendView({
   const series = [{ key: "value", label: metric.title(), color: "var(--metric)" }];
   const rows: ChartRow[] = traffic.points.map((point) => ({
     time: point.time,
-    value: metric.point(point, traffic.bucketSeconds),
+    value: point.sampled ? metric.point(point, traffic.bucketSeconds) : null,
   }));
   return (
     <Panel data-testid="detail-chart">

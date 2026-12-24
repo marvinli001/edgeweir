@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { LinesChart, SeriesLegend } from "@/components/analytics/breakdown-charts";
 import { type DetailTarget, MetricDetailDialog } from "@/components/analytics/detail-dialog";
 import { TrafficMetricRow, WorkspaceTraffic } from "@/components/analytics/workspace-traffic";
-import { EmptyState, QueryView } from "@/components/states";
+import { QueryView } from "@/components/states";
 import { useDialogState } from "@/hooks/use-dialog-state";
 import {
   detailViews,
@@ -45,19 +45,13 @@ export function SiteTraffic({
       <WorkspaceTraffic range={range} setRange={setRange} href={analyticsHref}>
         <QueryView query={traffic}>
           {({ totals, previous, points, bucketSeconds }) => {
-            if (!totals.requests && !totals.bytesSent) {
-              return (
-                <div className="p-5">
-                  <EmptyState compact title={m.analytics_no_traffic()} />
-                </div>
-              );
-            }
+            const sampled = points.some((point) => point.sampled);
             const errorCount = totals.status4xx + totals.status5xx;
             const errorTitle = m.scope_error_responses();
             return (
               <div className="divide-y divide-border" aria-busy={traffic.isPlaceholderData}>
                 {TRAFFIC_METRICS.map((metric) => {
-                  const total = metric.total(totals);
+                  const total = sampled ? metric.total(totals) : null;
                   const label = metric.title();
                   const note =
                     metric.id === "data-transfer"
@@ -73,7 +67,7 @@ export function SiteTraffic({
                       value={total === null ? "—" : metric.format(total)}
                       change={relativeChange(total, metric.total(previous))}
                       better={metric.id === "hit-ratio" ? "up" : undefined}
-                      note={note}
+                      note={sampled ? note : undefined}
                       onOpen={() =>
                         detail.show({
                           id: metric.id,
@@ -83,28 +77,29 @@ export function SiteTraffic({
                         })
                       }
                     >
-                      {total !== null ? (
-                        <LinesChart
-                          data={points.map((point) => ({
-                            time: point.time,
-                            value: metric.point(point, bucketSeconds),
-                          }))}
-                          series={[{ key: "value", label, color: SERIES_COLORS[0] }]}
-                          format={metric.format}
-                          range={range}
-                          domain={metric.domain}
-                          label={label}
-                          height={140}
-                        />
-                      ) : null}
+                      <LinesChart
+                        data={points.map((point) => ({
+                          time: point.time,
+                          value: point.sampled ? metric.point(point, bucketSeconds) : null,
+                        }))}
+                        series={[{ key: "value", label, color: SERIES_COLORS[0] }]}
+                        format={metric.format}
+                        range={range}
+                        domain={metric.domain}
+                        label={label}
+                        height={140}
+                      />
                     </TrafficMetricRow>
                   );
                 })}
                 <TrafficMetricRow
                   testId="site-overview-errors"
                   label={errorTitle}
-                  value={formatCompact(errorCount)}
-                  change={relativeChange(errorCount, previous.status4xx + previous.status5xx)}
+                  value={sampled ? formatCompact(errorCount) : "—"}
+                  change={relativeChange(
+                    sampled ? errorCount : null,
+                    previous.status4xx + previous.status5xx,
+                  )}
                   better="down"
                   note={
                     totals.requests
@@ -123,11 +118,15 @@ export function SiteTraffic({
                     mark="line"
                     series={ERRORS.map((series) => ({
                       ...series,
-                      value: formatCompact(totals[series.key]),
+                      value: sampled ? formatCompact(totals[series.key]) : "—",
                     }))}
                   />
                   <LinesChart
-                    data={points}
+                    data={points.map((point) => ({
+                      time: point.time,
+                      status4xx: point.sampled ? point.status4xx : null,
+                      status5xx: point.sampled ? point.status5xx : null,
+                    }))}
                     series={[...ERRORS]}
                     format={formatCompact}
                     range={range}

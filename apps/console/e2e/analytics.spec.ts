@@ -114,6 +114,7 @@ test.describe("right now on a phone", () => {
       const body: { json: Traffic } = await response.json();
       const { points, bucketSeconds } = body.json;
       for (const [index, point] of points.entries()) {
+        point.sampled = true;
         point.requests = 60 * bucketSeconds;
         point.bytesSent = (index === points.length - 1 ? 900_000 : 100_000) * bucketSeconds;
         // The open minute has hits. Only two isolated completed minutes have cache observations.
@@ -127,6 +128,7 @@ test.describe("right now on a phone", () => {
     const value = hit.locator("[data-slot=metric-value]");
     await expect(value).toHaveText("—");
     await expect(hit.getByRole("slider")).toHaveCount(0);
+    await expect(hit.getByText("该时间范围内暂无数据", { exact: true })).toBeVisible();
 
     const egress = page.getByTestId("live-egress");
     await expect(egress.locator("[data-slot=metric-value]")).toHaveText("800 Kbps");

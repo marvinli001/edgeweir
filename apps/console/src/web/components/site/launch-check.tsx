@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/arc/button/button";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
 import { ResourceRow } from "@/components/resource-list";
-import { canaryLabel } from "@/components/site-status";
+import { canaryLabel, SiteStatus } from "@/components/site-status";
 import { QueryView } from "@/components/states";
 import { Dot, type StatusTone } from "@/components/status-dot";
 import { useAction } from "@/hooks/use-action";
@@ -190,10 +190,14 @@ export function LaunchCheck({ site }: { site: Site }) {
   return (
     <Panel data-testid="launch-check">
       <PanelHeader className="flex flex-row items-center gap-3">
-        <PanelTitle className="flex-1">{m.site_launch_title()}</PanelTitle>
-        <RecheckButton queries={[launch]} />
+        <PanelTitle className="flex-1">{m.scope_site_status()}</PanelTitle>
+        <SiteStatus site={site} />
       </PanelHeader>
       <PanelContent>
+        <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+          {m.site_launch_title()}
+          <RecheckButton queries={[launch]} />
+        </div>
         <QueryView query={launch} loadingClassName="min-h-33">
           {(data) => (
             <ul className="flex flex-col animate-enter [&>li:last-child>a]:border-b-0">

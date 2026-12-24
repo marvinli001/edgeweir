@@ -139,7 +139,11 @@ export async function trafficSeries(
     bucketSeconds,
     from: window.from.toISOString(),
     to: new Date(Math.min(now, window.end.getTime())).toISOString(),
-    points: current.map((p) => ({ ...p, time: new Date(p.time).toISOString() })),
+    points: current.map((p) => ({
+      ...p,
+      time: new Date(p.time).toISOString(),
+      sampled: byBucket.has(p.time),
+    })),
     totals: totalsOf(current, bucketSeconds),
     previous: totalsOf(previous, bucketSeconds),
   };
@@ -174,12 +178,13 @@ export async function l4TrafficSeries(
   `);
   const byTime = new Map(result.rows.map((row) => [new Date(row.bucket).getTime(), row]));
   const series = (from: Date, to: Date) => {
-    const points: (Counters & { time: string })[] = [];
+    const points: (Counters & { time: string; sampled: boolean })[] = [];
     for (let at = from.getTime(); at < to.getTime(); at += bucketSeconds * 1000) {
       const row = byTime.get(at);
       points.push({
         ...zero(),
         time: new Date(at).toISOString(),
+        sampled: !!row,
         bytesSent: Number(row?.bytes_sent ?? 0),
         bytesReceived: Number(row?.bytes_received ?? 0),
       });
