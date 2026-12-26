@@ -227,9 +227,11 @@ class SelectionTests(unittest.TestCase):
     def test_scoped_core_ui_preserves_dependency_selection_and_main_is_full(self):
         files = ["apps/console/src/web/routes/_app/purge.tsx"]
         partial = plan.select("edgeweir", files)
+        self.assertTrue(partial["tests"])
         self.assertEqual(partial["e2e_sections"], "m2")
         self.assertFalse(partial["full"])
         full = plan.select("edgeweir", files, default_branch=True)
+        self.assertTrue(full["tests"])
         self.assertTrue(full["full"])
         self.assertEqual(full["e2e_sections"], "")
 
