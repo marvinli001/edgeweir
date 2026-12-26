@@ -148,8 +148,6 @@ jobs:
             VERSION=${{ steps.version.outputs.version }}
             REVISION=${{ github.sha }}
           labels: org.opencontainers.image.created=${{ steps.version.outputs.created }}
-          cache-from: type=gha,scope=console-image
-          cache-to: type=gha,scope=console-image,mode=max
           sbom: true
           provenance: mode=max
       - name: Inspect the immutable candidate
