@@ -33,6 +33,7 @@ jobs:
     outputs:
       product: ${{ steps.plan.outputs.product }}
       checks: ${{ steps.plan.outputs.checks }}
+      tests: ${{ steps.plan.outputs.tests }}
       certd: ${{ steps.plan.outputs.certd }}
       image: ${{ steps.plan.outputs.image }}
       containers: ${{ steps.plan.outputs.containers }}
@@ -64,6 +65,35 @@ jobs:
     needs: changes
     if: needs.changes.outputs.checks == 'true'
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: python3 -m unittest discover -s tests/ci -p 'test_*.py'
+      - name: Generated TypeScript matches proto/
+        run: pnpm proto:gen && git diff --exit-code -- packages/proto
+      - name: proto/ stays compatible with the newest proto tag
+        run: pnpm proto:breaking
+        env:
+          PROTO_REMOTE: https://github.com/${{ github.repository }}.git
+      - run: pnpm typecheck
+      - if: needs.changes.outputs.tests == 'true'
+        run: pnpm exec turbo run test --filter='!@edgeweir/console'
+
+  console-tests:
+    name: console tests (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: changes
+    if: needs.changes.outputs.tests == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     services:
       # Tests of concurrent transactions (PGlite runs one at a time).
       postgres:
@@ -85,17 +115,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: python3 -m unittest discover -s tests/ci -p 'test_*.py'
-      - name: Generated TypeScript matches proto/
-        run: pnpm proto:gen && git diff --exit-code -- packages/proto
-      - name: proto/ stays compatible with the newest proto tag
-        run: pnpm proto:breaking
-        env:
-          PROTO_REMOTE: https://github.com/${{ github.repository }}.git
-      - run: pnpm typecheck
-      - if: needs.changes.outputs.reuse != 'true'
-        run: pnpm test
+      - run: pnpm exec turbo run test --filter=@edgeweir/console -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
           EDGEWEIR_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
@@ -350,7 +370,7 @@ jobs:
 
   acceptance:
     if: always() && needs.changes.outputs.product == 'true'
-    needs: [changes, checks, certd, image, fixtures, e2e]
+    needs: [changes, checks, console-tests, certd, image, fixtures, e2e]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -361,7 +381,7 @@ jobs:
           import json, os
           plan, results = json.loads(os.environ['PLAN']), json.loads(os.environ['RESULTS'])
           assert results['changes']['result'] == 'success'
-          for job, key in [('checks', 'checks'), ('certd', 'certd'), ('image', 'image'), ('fixtures', 'containers'), ('e2e', 'containers')]:
+          for job, key in [('checks', 'checks'), ('console-tests', 'tests'), ('certd', 'certd'), ('image', 'image'), ('fixtures', 'containers'), ('e2e', 'containers')]:
               expected = 'success' if plan[key] == 'true' else 'skipped'
               assert results[job]['result'] == expected, (job, results[job]['result'], expected)
           PY_GATE
