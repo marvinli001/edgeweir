@@ -237,12 +237,55 @@ jobs:
           path: ~/.cache/edgeweir-e2e
           key: ${{ steps.key.outputs.key }}
 
+  # These targets only need the pinned checkout. On a cold cache compile
+  # OpenResty once while fixtures builds the packages and old node images.
+  e2e-images:
+    needs: changes
+    if: needs.changes.outputs.containers == 'true'
+    runs-on: ubuntu-latest
+    env:
+      EDGEWEIR_NODE_CONTEXT: ./edgeweir-node
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: marvinli001/edgeweir-node
+          ref: ${{ needs.changes.outputs.node_revision }}
+          path: edgeweir-node
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build shared E2E images
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: compose.e2e.yml
+          targets: |
+            node
+            geoip-fixture
+          load: true
+          set: |
+            node.args.OPENRESTY_JOBS=4
+            node.cache-from=type=gha,scope=e2e-node
+            node.cache-to=type=gha,scope=e2e-node,mode=max
+            geoip-fixture.cache-from=type=gha,scope=e2e-geoip
+            geoip-fixture.cache-to=type=gha,scope=e2e-geoip,mode=max
+      - run: docker image save -o "$RUNNER_TEMP/e2e-images.tar" edgeweir-node:e2e edgeweir-geoip-fixture:e2e
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: e2e-images
+          path: ${{ runner.temp }}/e2e-images.tar
+          compression-level: 0
+          retention-days: 7
+
   e2e:
     name: end-to-end (compose.e2e.yml)
     runs-on: ubuntu-latest
     # Not after the image job: every shard prepares while the image builds and
     # waits for the candidate just before the run (containers implies image).
-    needs: [changes, fixtures]
+    needs: [changes, fixtures, e2e-images]
     if: needs.changes.outputs.containers == 'true'
     strategy:
       # Every shard reports, so one failure does not hide another.
@@ -302,22 +345,11 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ steps.playwright.outputs.version }}
       - run: pnpm --filter @edgeweir/console exec playwright install --with-deps chromium
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build isolated E2E images
-        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          source: .
-          files: compose.e2e.yml
-          targets: |
-            node
-            geoip-fixture
-          load: true
-          set: |
-            node.args.OPENRESTY_JOBS=4
-            node.cache-from=type=gha,scope=e2e-node
-            node.cache-to=type=gha,scope=e2e-node,mode=max
-            geoip-fixture.cache-from=type=gha,scope=e2e-geoip
-            geoip-fixture.cache-to=type=gha,scope=e2e-geoip,mode=max
+          name: e2e-images
+          path: ${{ runner.temp }}
+      - run: docker image load -i "$RUNNER_TEMP/e2e-images.tar"
       - name: Wait for the candidate image
         timeout-minutes: 45
         env:
