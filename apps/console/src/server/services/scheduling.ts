@@ -58,8 +58,8 @@ interface ClusterData {
 async function loadClusterData(
   db: Executor,
   clusterId: string,
-  settings: ProbeSettings,
   now: Date,
+  probeSettings?: ProbeSettings,
 ): Promise<ClusterData | null> {
   const [row] = await db
     .select({ id: schema.cluster.id, name: schema.cluster.name, mode: schema.cluster.probeMode })
@@ -67,6 +67,7 @@ async function loadClusterData(
     .where(eq(schema.cluster.id, clusterId));
   if (!row) return null;
   const cluster = { id: row.id, name: row.name };
+  const settings = probeSettings ?? (await getProbeSettings(db));
   const mode = probeModeOf(row.mode, settings);
   const nodes = await db.select().from(schema.node).where(eq(schema.node.clusterId, clusterId));
   const nodeIds = nodes.map((n) => n.id);
@@ -499,7 +500,7 @@ async function evaluateCluster(
 ) {
   return db.transaction(async (tx) => {
     await lockClusterScheduling(tx, clusterId);
-    const data = await loadClusterData(tx, clusterId, settings, now);
+    const data = await loadClusterData(tx, clusterId, now, settings);
     if (!data) return false;
     let published = false;
     if (await updateAddressStates(tx, data, settings, now))
@@ -903,9 +904,7 @@ export async function previewScheduling(
   clusterId: string,
   now = new Date(),
 ): Promise<SchedulingPreview> {
-  await assertCluster(db, clusterId);
-  const settings = await getProbeSettings(db);
-  const data = await loadClusterData(db, clusterId, settings, now);
+  const data = await loadClusterData(db, clusterId, now);
   if (!data) fail("CLUSTER_NOT_FOUND", "cluster not found");
   return {
     clusterId,
