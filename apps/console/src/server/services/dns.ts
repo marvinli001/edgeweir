@@ -837,15 +837,15 @@ async function addressOwners(
  * look offline). Manual bindings are "applied" as soon as they are saved:
  * the console does not write them.
  */
-async function publishBinding(
+async function publishLockedBinding(
   tx: Tx,
-  clusterId: string,
+  row: BindingRow,
   policy: BindingPolicy,
   reason: DnsRevisionReason,
   opts: { force?: boolean; save?: boolean; params?: Record<string, string | number> } = {},
 ) {
   const reasonParams = opts.params ?? {};
-  const row = await lockBinding(tx, clusterId);
+  const { clusterId } = row;
   const cluster = await assertCluster(tx, clusterId);
   if (opts.save)
     await tx
@@ -997,7 +997,7 @@ export async function publishClusterDns(
     .where(eq(schema.dnsBinding.clusterId, clusterId))
     .for("update");
   if (row?.mode !== "auto") return null;
-  const revision = await publishBinding(tx, clusterId, bindingPolicy(row), reason, { params });
+  const revision = await publishLockedBinding(tx, row, bindingPolicy(row), reason, { params });
   return revision.revision === row.desiredRevision || revision.status === "blocked"
     ? null
     : revision;
@@ -1094,7 +1094,8 @@ export async function saveBinding(
   await validateBinding(app.db, clusterId, policy);
   return app.db.transaction(async (tx) => {
     await assertLabelsFree(tx, policy);
-    const revision = await publishBinding(tx, clusterId, policy, "manual", { save: true });
+    const locked = await lockBinding(tx, clusterId);
+    const revision = await publishLockedBinding(tx, locked, policy, "manual", { save: true });
     await recordAudit(tx, actor, {
       action: "dns.binding_update",
       targetType: "cluster",
@@ -1172,7 +1173,8 @@ export async function rollbackBinding(
   await validateBinding(app.db, clusterId, policy);
   return app.db.transaction(async (tx) => {
     await assertLabelsFree(tx, policy);
-    const result = await publishBinding(tx, clusterId, policy, "rollback", { save: true });
+    const locked = await lockBinding(tx, clusterId);
+    const result = await publishLockedBinding(tx, locked, policy, "rollback", { save: true });
     await recordAudit(tx, actor, {
       action: "dns.rollback",
       targetType: "cluster",
@@ -1193,7 +1195,7 @@ export async function forceBindingPublish(
     const held = await revisionRow(tx, clusterId, blockedRevision);
     if (held?.status !== "blocked") fail("DNS_NOT_BLOCKED", "this DNS revision is not held back");
     const row = await lockBinding(tx, clusterId);
-    const revision = await publishBinding(tx, clusterId, bindingPolicy(row), "force", {
+    const revision = await publishLockedBinding(tx, row, bindingPolicy(row), "force", {
       force: true,
     });
     await recordAudit(tx, actor, {
@@ -1439,7 +1441,7 @@ export async function reconcileBinding(
     }
     const revision = await app.db.transaction(async (tx) => {
       const current = await lockBinding(tx, clusterId);
-      return publishBinding(tx, clusterId, bindingPolicy(current), "health");
+      return publishLockedBinding(tx, current, bindingPolicy(current), "health");
     });
     const policy = parsePolicy(revision.policy, row.allLabel);
     // Switched to manual meanwhile (hands off), or held back with nothing to keep.
