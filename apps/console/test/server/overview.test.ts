@@ -60,6 +60,19 @@ describe("overview, whole-site purge and site deletion", async () => {
       { clusterId: clusterB, name: "never-seen" },
     ]);
 
+    const nodes = await admin.nodes.list({ clusterId: clusterB });
+    expect(nodes).toHaveLength(2);
+    for (const node of nodes) {
+      expect(node).toMatchObject({
+        clusterName: "edge-b",
+        nodeGroupName: null,
+        regionName: null,
+        applyState: null,
+        certificateFailures: [],
+      });
+      expect(await admin.nodes.get({ id: node.id })).toEqual(node);
+    }
+
     const overview = await admin.overview.get();
     expect(overview).toMatchObject({ clusters: 2, nodes: 3, onlineNodes: 1, sites: 3 });
     expect(overview.revisions.length).toBeGreaterThan(0);

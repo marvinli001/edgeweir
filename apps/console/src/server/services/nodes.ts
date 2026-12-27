@@ -6,7 +6,7 @@ import {
   unicastAddress,
 } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
-import { and, asc, eq, inArray, notInArray } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, type SQL } from "drizzle-orm";
 import { fail } from "../lib/errors";
 import { isOnline, onlineWindowSeconds } from "../lib/node-online";
 import { alertPolicySetting } from "./alert-policy";
@@ -42,17 +42,35 @@ export { isOnline, onlineWindowSeconds };
 
 type NodeRow = typeof schema.node.$inferSelect;
 
-async function toNodeDtos(db: Executor, rows: NodeRow[]): Promise<Node[]> {
+async function readNodeDtos(db: Executor, where: SQL | undefined): Promise<Node[]> {
+  const status = schema.nodeConfigStatus;
+  const rows = await db
+    .select({
+      node: schema.node,
+      status: {
+        appliedRevision: status.appliedRevision,
+        appliedContentHash: status.appliedContentHash,
+        state: status.state,
+        message: status.message,
+        dataPlaneHealthy: status.dataPlaneHealthy,
+        certificateFailures: status.certificateFailures,
+      },
+      clusterName: schema.cluster.name,
+      nodeGroupName: schema.nodeGroup.name,
+      regionName: schema.region.name,
+    })
+    .from(schema.node)
+    .leftJoin(status, eq(status.nodeId, schema.node.id))
+    .leftJoin(schema.cluster, eq(schema.cluster.id, schema.node.clusterId))
+    .leftJoin(schema.nodeGroup, eq(schema.nodeGroup.id, schema.node.nodeGroupId))
+    .leftJoin(schema.region, eq(schema.region.id, schema.nodeGroup.regionId))
+    .where(where)
+    .orderBy(asc(schema.node.createdAt));
   if (rows.length === 0) return [];
-  const ids = rows.map((r) => r.id);
+  const ids = rows.map((r) => r.node.id);
+  const failures = rows.flatMap((r) => r.status?.certificateFailures ?? []);
+  const failedIds = [...new Set(failures.map((f) => f.certificateId))];
   // Sequential on purpose: `db` may be a transaction, i.e. a single connection.
-  const statuses = await db
-    .select()
-    .from(schema.nodeConfigStatus)
-    .where(inArray(schema.nodeConfigStatus.nodeId, ids));
-  const failedIds = [
-    ...new Set(statuses.flatMap((st) => st.certificateFailures.map((f) => f.certificateId))),
-  ];
   const failedCertificates = failedIds.length
     ? await db
         .select({ id: schema.certificate.id, name: schema.certificate.name })
@@ -61,32 +79,15 @@ async function toNodeDtos(db: Executor, rows: NodeRow[]): Promise<Node[]> {
     : [];
   const ips = await nodeIpRows(db, ids);
   const down = await downAddresses(db, ids);
-  const clusters = await db
-    .select({ id: schema.cluster.id, name: schema.cluster.name })
-    .from(schema.cluster);
-  const groupIds = [...new Set(rows.map((r) => r.nodeGroupId).filter((v): v is string => !!v))];
-  const groups = groupIds.length
-    ? await db
-        .select({
-          id: schema.nodeGroup.id,
-          name: schema.nodeGroup.name,
-          regionName: schema.region.name,
-        })
-        .from(schema.nodeGroup)
-        .leftJoin(schema.region, eq(schema.region.id, schema.nodeGroup.regionId))
-        .where(inArray(schema.nodeGroup.id, groupIds))
-    : [];
   const { clockSkewSeconds } = await alertPolicySetting.read(db);
   const required = new Map<string, string[]>();
   const targets = new Map<string, RolloutTargets<RevisionHead>>();
-  for (const clusterId of new Set(rows.map((r) => r.clusterId))) {
+  for (const clusterId of new Set(rows.map((r) => r.node.clusterId))) {
     const latest = await latestRevision(db, clusterId);
     required.set(clusterId, latest ? nodeRequirements(decodeNodeConfig(latest.ir)) : []);
     targets.set(clusterId, await rolloutTargets(db, clusterId, "head"));
   }
-  return rows.map((r) => {
-    const st = statuses.find((s) => s.nodeId === r.id);
-    const group = groups.find((g) => g.id === r.nodeGroupId);
+  return rows.map(({ node: r, status: st, clusterName, nodeGroupName, regionName }) => {
     const own = ips.get(r.id) ?? [];
     const scheduling = schedulingAddressesOf(own);
     const unreachable = down.get(r.id) ?? new Set<string>();
@@ -94,10 +95,10 @@ async function toNodeDtos(db: Executor, rows: NodeRow[]): Promise<Node[]> {
       id: r.id,
       name: r.name,
       clusterId: r.clusterId,
-      clusterName: clusters.find((c) => c.id === r.clusterId)?.name ?? "",
+      clusterName: clusterName ?? "",
       nodeGroupId: r.nodeGroupId,
-      nodeGroupName: group?.name ?? null,
-      regionName: group?.regionName ?? null,
+      nodeGroupName,
+      regionName,
       hostname: r.hostname,
       status: r.status === "disabled" ? "disabled" : "active",
       online: isOnline(r.lastSeenAt),
@@ -218,12 +219,7 @@ export async function setNodeCache(
 }
 
 export async function listNodes(db: Database, clusterId?: string): Promise<Node[]> {
-  const rows = await db
-    .select()
-    .from(schema.node)
-    .where(clusterId ? eq(schema.node.clusterId, clusterId) : undefined)
-    .orderBy(asc(schema.node.createdAt));
-  return toNodeDtos(db, rows);
+  return readNodeDtos(db, clusterId ? eq(schema.node.clusterId, clusterId) : undefined);
 }
 
 async function findNode(db: Executor, id: string): Promise<NodeRow> {
@@ -233,7 +229,7 @@ async function findNode(db: Executor, id: string): Promise<NodeRow> {
 }
 
 export async function getNode(db: Executor, id: string): Promise<Node> {
-  const [dto] = await toNodeDtos(db, [await findNode(db, id)]);
+  const [dto] = await readNodeDtos(db, eq(schema.node.id, id));
   if (!dto) fail("NODE_NOT_FOUND", "node not found");
   return dto;
 }
