@@ -52,13 +52,13 @@ function ClustersPage() {
   const navigate = Route.useNavigate();
   const [createOpen, setCreateOpen] = React.useState(false);
   const [createRegion, setCreateRegion] = React.useState(false);
+  const regions = search.view === "regions";
   const clusters = useQuery({
     ...orpc.clusters.list.queryOptions(),
-    refetchInterval: 5_000,
+    refetchInterval: regions && search.enroll !== true ? false : 5_000,
     meta: { background: true },
   });
   const selected = clusters.data?.find((c) => c.id === search.cluster) ?? clusters.data?.[0];
-  const regions = search.view === "regions";
 
   const setEnrollOpen = (open: boolean) =>
     navigate({ search: (prev) => ({ ...prev, enroll: open || undefined }), replace: true });
