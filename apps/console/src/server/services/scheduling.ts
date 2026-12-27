@@ -31,7 +31,14 @@ const TRIGGER_DEBOUNCE_MS = 2000;
 
 type RuleRow = typeof schema.schedulingRule.$inferSelect;
 type StateRow = typeof schema.schedulingState.$inferSelect;
-type NodeRow = typeof schema.node.$inferSelect;
+const nodeColumns = {
+  id: schema.node.id,
+  name: schema.node.name,
+  nodeGroupId: schema.node.nodeGroupId,
+  status: schema.node.status,
+  metrics: schema.node.metrics,
+};
+type NodeRow = Pick<typeof schema.node.$inferSelect, keyof typeof nodeColumns>;
 type ResultRow = typeof schema.probeResult.$inferSelect;
 type State = "idle" | "pending" | "active" | "recovering";
 type Condition = RuleRow["conditions"][number];
@@ -69,7 +76,10 @@ async function loadClusterData(
   const cluster = { id: row.id, name: row.name };
   const settings = probeSettings ?? (await getProbeSettings(db));
   const mode = probeModeOf(row.mode, settings);
-  const nodes = await db.select().from(schema.node).where(eq(schema.node.clusterId, clusterId));
+  const nodes = await db
+    .select(nodeColumns)
+    .from(schema.node)
+    .where(eq(schema.node.clusterId, clusterId));
   const nodeIds = nodes.map((n) => n.id);
   const ips = await nodeIpRows(db, nodeIds);
   const addresses = new Map(nodeIds.map((id) => [id, schedulingAddressesOf(ips.get(id) ?? [])]));
