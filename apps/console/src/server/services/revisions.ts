@@ -49,17 +49,18 @@ const REVISION_RETENTION = 200;
 type RevisionRow = typeof schema.configRevision.$inferSelect;
 
 /** The columns a Revision is made of: never the configuration (`ir`). */
-export type RevisionSummary = Pick<
-  RevisionRow,
-  | "clusterId"
-  | "revision"
-  | "contentHash"
-  | "siteCount"
-  | "reason"
-  | "reasonCode"
-  | "reasonParams"
-  | "createdAt"
->;
+export const revisionSummaryColumns = {
+  clusterId: schema.configRevision.clusterId,
+  revision: schema.configRevision.revision,
+  contentHash: schema.configRevision.contentHash,
+  siteCount: schema.configRevision.siteCount,
+  reason: schema.configRevision.reason,
+  reasonCode: schema.configRevision.reasonCode,
+  reasonParams: schema.configRevision.reasonParams,
+  createdAt: schema.configRevision.createdAt,
+};
+
+export type RevisionSummary = Pick<RevisionRow, keyof typeof revisionSummaryColumns>;
 
 export function toRevisionDto(row: RevisionSummary): Revision {
   return {
