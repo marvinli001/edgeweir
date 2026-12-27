@@ -5,7 +5,7 @@ import type { AppContext } from "../lib/context";
 import { listBindings } from "./dns";
 import { listNodes } from "./nodes";
 import { rolloutWindowEndsAt } from "./rollout";
-import { listUpgrades } from "./upgrades";
+import { latestUpgradeFailures } from "./upgrades";
 
 /** A rolled-back canary or a failed upgrade stays on the list this long. */
 export const ATTENTION_RECENT_MS = 24 * 3_600_000;
@@ -74,7 +74,7 @@ export async function listAttention(app: AppContext, now = Date.now()): Promise<
 
   const nodes = await listNodes(db);
   const bindings = await listBindings(app);
-  const upgrades = await listUpgrades(app);
+  const failures = await latestUpgradeFailures(db);
   for (const cluster of clusters) {
     const own = nodes.filter((n) => n.clusterId === cluster.id);
     const unhealthy = own.filter(nodeUnhealthy).length;
@@ -94,18 +94,9 @@ export async function listAttention(app: AppContext, now = Date.now()): Promise<
       if (unaddressed) items.push(item("nodes_no_address", cluster, { count: unaddressed }));
     }
 
-    // The newest upgrade of the cluster (the list is newest first).
-    const upgrade = upgrades.find((u) => u.clusterId === cluster.id);
-    if (upgrade) {
-      const failed = upgrade.deliveries.filter((d) => d.state === "failed");
-      const finished = failed
-        .map((d) => d.finishedAt)
-        .filter((at): at is string => !!at)
-        .sort()
-        .at(-1);
-      if ((upgrade.state === "failed" || failed.length) && recent(finished ?? upgrade.createdAt))
-        items.push(item("upgrade_failed", cluster, { version: upgrade.version }));
-    }
+    const failure = failures.get(cluster.id);
+    if (failure && recent(failure.at))
+      items.push(item("upgrade_failed", cluster, { version: failure.version }));
 
     const { rollout } = cluster;
     if (rollout?.enabled) {
