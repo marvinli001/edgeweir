@@ -417,6 +417,10 @@ describe("analytics", async () => {
       admin.analytics.breakdown({ by: "status", siteId: unknownSite }),
     );
     expect(unknown).toMatchObject({ code: "SITE_NOT_FOUND", status: 404 });
+    const dimensions = await rpcError(
+      admin.analytics.dimensions({ range: "1h", siteId: unknownSite }),
+    );
+    expect(dimensions).toMatchObject({ code: "SITE_NOT_FOUND", status: 404 });
     const edge = await admin.analytics.breakdown({ range: "1h", by: "node", siteId: siteA });
     expect(edge.items.map((i) => [i.name, i.total])).toEqual([["edge-a", 5]]);
   });

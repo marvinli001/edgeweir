@@ -304,28 +304,28 @@ export const sitesRouter = {
   },
   analytics: {
     topRequests: authed.analytics.topRequests.handler(async ({ input, context }) => {
-      if (input.siteId) await getSite(context.app.db, input.siteId);
+      if (input.siteId) await findSite(context.app.db, input.siteId);
       return topRequests(context.app.db, input);
     }),
     l4Traffic: authed.analytics.l4Traffic.handler(({ input, context }) =>
       l4TrafficSeries(context.app.db, input),
     ),
     traffic: authed.analytics.traffic.handler(async ({ input, context }) => {
-      if (input.siteId) await getSite(context.app.db, input.siteId);
+      if (input.siteId) await findSite(context.app.db, input.siteId);
       return trafficSeries(context.app.db, input);
     }),
     topSites: authed.analytics.topSites.handler(({ input, context }) =>
       topSites(context.app.db, input),
     ),
     breakdown: authed.analytics.breakdown.handler(async ({ input, context }) => {
-      if (input.siteId) await getSite(context.app.db, input.siteId);
+      if (input.siteId) await findSite(context.app.db, input.siteId);
       return trafficBreakdown(context.app.db, input);
     }),
     topNodes: authed.analytics.topNodes.handler(({ input, context }) =>
       topNodes(context.app.db, input),
     ),
     dimensions: authed.analytics.dimensions.handler(async ({ input, context }) => {
-      if (input.siteId) await getSite(context.app.db, input.siteId);
+      if (input.siteId) await findSite(context.app.db, input.siteId);
       return statsDimensions(context.app.db, input);
     }),
   },
