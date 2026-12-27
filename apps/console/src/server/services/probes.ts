@@ -457,7 +457,7 @@ export async function recordProbeResults(
   results: readonly ReportedResult[],
   now = new Date(),
 ) {
-  const targets = await probeTargets(db, prober);
+  const targets = results.length ? await probeTargets(db, prober) : [];
   const byKey = new Map(targets.map((t) => [`${t.nodeId}|${t.address}|${t.port}`, t]));
   const rows = new Map<string, typeof schema.probeResult.$inferInsert>();
   for (const r of results.slice(0, MAX_PROBE_RESULTS)) {
