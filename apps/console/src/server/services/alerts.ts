@@ -763,10 +763,7 @@ export async function sweepAlerts(app: AppContext, now = Date.now()) {
       (event.status === "firing");
     const latestById = new Map(latest.map((e) => [e.id, e]));
     const channels = latest.length
-      ? await app.db
-          .select()
-          .from(schema.alertChannel)
-          .where(eq(schema.alertChannel.enabled, true))
+      ? await app.db.select().from(schema.alertChannel).where(eq(schema.alertChannel.enabled, true))
       : [];
     for (const event of latest) {
       if (!currentEvent(event)) continue;
