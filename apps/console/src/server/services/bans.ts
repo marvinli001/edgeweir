@@ -502,6 +502,8 @@ export async function banChanges(
     await lockBans(tx, "shared");
     const current = await currentBanSequence(tx);
     const reset = afterSequence === 0n || afterSequence > current;
+    if (!reset && afterSequence === current)
+      return { reset, bans: [], removedIds: [], liftedOwn: [], sequence: current, more: false };
     const distributed = and(
       or(isNull(schema.ipBan.clusterId), eq(schema.ipBan.clusterId, node.clusterId)),
       eq(schema.ipBan.distributed, true),

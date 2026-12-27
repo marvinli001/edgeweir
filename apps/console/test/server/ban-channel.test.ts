@@ -268,6 +268,7 @@ describe("dynamic ban channel", async () => {
     const quiet = await mtls.getBans({ afterSequence: current });
     expect(quiet).toMatchObject({ reset: false, bans: [], removedIds: [], more: false });
     expect(quiet.sequence).toBe(await currentBanSequence(ctx.db));
+    expect(await mtls.getBans({ afterSequence: quiet.sequence })).toEqual(quiet);
     await liftAll();
   });
 
