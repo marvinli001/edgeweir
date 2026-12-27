@@ -333,11 +333,16 @@ describe("cluster DNS bindings", async () => {
     await reconcileDns(ctx);
     expect(await reconcileAlert()).toBe("firing");
     const overview = await admin.dns.bindings();
+    const current = await admin.dns.binding({ clusterId: b.clusterId });
+    expect(current.revision?.recordCount).toBe(current.records.length);
+    const history = await admin.dns.bindingRevisions({ clusterId: b.clusterId });
+    expect(history[0]).toEqual(current.revision);
     expect(overview.find((x) => x.clusterId === b.clusterId)).toMatchObject({
       mode: "auto",
       zone: "b.test",
       domain: "cdn.b.test",
       applied: true,
+      revision: current.revision,
     });
     dnsFixture.down.delete("token-a");
     await admin.dns.reconcile({});
