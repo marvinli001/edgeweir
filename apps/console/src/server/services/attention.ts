@@ -1,10 +1,9 @@
 import { ATTENTION_KINDS, type AttentionItem, type Node } from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import type { AppContext } from "../lib/context";
 import { listBindings } from "./dns";
 import { listNodes } from "./nodes";
-import { loadRollout } from "./revisions";
 import { rolloutWindowEndsAt } from "./rollout";
 import { listUpgrades } from "./upgrades";
 
@@ -64,8 +63,9 @@ const item = (
 export async function listAttention(app: AppContext, now = Date.now()): Promise<AttentionItem[]> {
   const db = app.db;
   const clusters = await db
-    .select({ id: schema.cluster.id, name: schema.cluster.name })
+    .select({ id: schema.cluster.id, name: schema.cluster.name, rollout: schema.clusterRollout })
     .from(schema.cluster)
+    .leftJoin(schema.clusterRollout, eq(schema.clusterRollout.clusterId, schema.cluster.id))
     .orderBy(asc(schema.cluster.name));
   if (!clusters.length) return [];
   const items: AttentionItem[] = [];
@@ -107,7 +107,7 @@ export async function listAttention(app: AppContext, now = Date.now()): Promise<
         items.push(item("upgrade_failed", cluster, { version: upgrade.version }));
     }
 
-    const rollout = await loadRollout(db, cluster.id);
+    const { rollout } = cluster;
     if (rollout?.enabled) {
       if (rollout.state === "canary" && rollout.candidateRevision !== null)
         items.push(
