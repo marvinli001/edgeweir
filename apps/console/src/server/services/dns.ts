@@ -75,12 +75,26 @@ type Plan = { records: DnsRecord[]; managedNames: ManagedName[] };
 
 const privateNetworks = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"];
 const MAX_RECORDS = 10000;
-const revisionDto = (r: Revision): DnsRevision => ({
+const revisionSummary = {
+  revision: schema.dnsRevision.revision,
+  status: schema.dnsRevision.status,
+  reason: schema.dnsRevision.reason,
+  reasonParams: schema.dnsRevision.reasonParams,
+  recordCount: sql<number>`jsonb_array_length(${schema.dnsRevision.records})`,
+  createdAt: schema.dnsRevision.createdAt,
+  appliedAt: schema.dnsRevision.appliedAt,
+  lastError: schema.dnsRevision.lastError,
+  lastErrorParams: schema.dnsRevision.lastErrorParams,
+};
+type RevisionSummary = Pick<Revision, Exclude<keyof DnsRevision, "recordCount">> & {
+  recordCount: number;
+};
+const revisionDto = (r: Revision | RevisionSummary): DnsRevision => ({
   revision: r.revision,
   status: r.status as DnsRevision["status"],
   reason: r.reason,
   reasonParams: r.reasonParams ?? {},
-  recordCount: r.records.length,
+  recordCount: "recordCount" in r ? r.recordCount : r.records.length,
   createdAt: r.createdAt.toISOString(),
   appliedAt: r.appliedAt?.toISOString() ?? null,
   lastError: r.lastError,
@@ -1039,7 +1053,7 @@ export async function listBindings(app: AppContext) {
   const desired = rows.map((r) => r.desiredRevision).filter((r): r is number => !!r);
   const revisions = desired.length
     ? await app.db
-        .select()
+        .select(revisionSummary)
         .from(schema.dnsRevision)
         .where(inArray(schema.dnsRevision.revision, desired))
     : [];
@@ -1133,7 +1147,7 @@ export async function listBindingRevisions(app: AppContext, clusterId: string) {
   await assertCluster(app.db, clusterId);
   return (
     await app.db
-      .select()
+      .select(revisionSummary)
       .from(schema.dnsRevision)
       .where(eq(schema.dnsRevision.clusterId, clusterId))
       .orderBy(desc(schema.dnsRevision.revision))
