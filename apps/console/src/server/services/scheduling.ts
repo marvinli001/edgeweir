@@ -124,10 +124,12 @@ async function loadClusterData(
           ),
         )
     : [];
-  const [binding] = await db
-    .select({ lines: schema.dnsBinding.lines })
-    .from(schema.dnsBinding)
-    .where(eq(schema.dnsBinding.clusterId, clusterId));
+  const [binding] = rules.some((rule) => rule.lineName)
+    ? await db
+        .select({ lines: schema.dnsBinding.lines })
+        .from(schema.dnsBinding)
+        .where(eq(schema.dnsBinding.clusterId, clusterId))
+    : [];
   return {
     cluster,
     mode,
