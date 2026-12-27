@@ -4,6 +4,7 @@ import type { AppContext } from "../../lib/context";
 import { outboundAddress } from "../../lib/outbound";
 import type { Actor } from "../../services/audit";
 import {
+  assertClusterExists,
   createCluster,
   deleteCluster,
   getCluster,
@@ -239,7 +240,7 @@ export const clustersRouter = {
       return ok;
     }),
     revisions: authed.clusters.revisions.handler(async ({ input, context }) => {
-      await getCluster(context.app.db, input.id);
+      await assertClusterExists(context.app.db, input.id);
       const rows = await context.app.db
         .select()
         .from(schema.configRevision)

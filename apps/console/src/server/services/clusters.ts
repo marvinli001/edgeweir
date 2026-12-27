@@ -116,6 +116,14 @@ export async function getCluster(db: Database, id: string): Promise<Cluster> {
   return toClusterDto(db, await findCluster(db, id));
 }
 
+export async function assertClusterExists(db: Executor, id: string) {
+  const [row] = await db
+    .select({ id: schema.cluster.id })
+    .from(schema.cluster)
+    .where(eq(schema.cluster.id, id));
+  if (!row) fail("CLUSTER_NOT_FOUND", "cluster not found");
+}
+
 async function assertNameFree(db: Executor, name: string, exceptId?: string) {
   const [existing] = await db
     .select({ id: schema.cluster.id })
