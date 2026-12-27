@@ -486,7 +486,10 @@ export async function getRollout(db: Executor, clusterId: string): Promise<Clust
       ),
     )
     .orderBy(schema.node.name);
-  const latest = await latestRevision(db, clusterId);
+  const stableRevision =
+    row?.enabled && row.stableRevision !== null
+      ? row.stableRevision
+      : ((await latestRevision(db, clusterId, "head"))?.revision ?? null);
   const participating =
     running && row ? nodes.filter((n) => row.canaryNodeIds.includes(n.node.id)) : [];
   const candidate =
@@ -499,9 +502,7 @@ export async function getRollout(db: Executor, clusterId: string): Promise<Clust
     clusterId,
     policy: policyOf(row),
     state: (row?.enabled ? row.state : "idle") as RolloutState,
-    stableRevision: row?.enabled
-      ? (row.stableRevision ?? latest?.revision ?? null)
-      : (latest?.revision ?? null),
+    stableRevision,
     candidateRevision: row?.enabled ? row.candidateRevision : null,
     lastCandidateRevision: row?.lastCandidateRevision ?? null,
     windowStartedAt: running ? (row?.windowStartedAt?.toISOString() ?? null) : null,
