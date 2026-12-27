@@ -13,7 +13,7 @@ import {
 } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
 import { ListenerProtocol } from "@edgeweir/proto";
-import { and, desc, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { fail } from "../lib/errors";
 import { type Actor, recordAudit } from "./audit";
 import { nodeIpRows, schedulingAddressesOf } from "./node-addresses";
@@ -384,20 +384,16 @@ export async function listProbeResults(
  * `prober` null: the targets of a probe (no node of its own).
  */
 export async function probeTargets(db: Executor, prober: Prober | null): Promise<ProbeTarget[]> {
-  const nodes = await db
-    .select()
-    .from(schema.node)
-    .where(
-      and(
-        eq(schema.node.status, "active"),
-        prober?.kind === "node" ? ne(schema.node.id, prober.id) : undefined,
-      ),
-    );
-  if (!nodes.length) return [];
   const allActive = await db
-    .select({ clusterId: schema.node.clusterId, features: schema.node.supportedFeatures })
+    .select({
+      id: schema.node.id,
+      clusterId: schema.node.clusterId,
+      features: schema.node.supportedFeatures,
+    })
     .from(schema.node)
     .where(eq(schema.node.status, "active"));
+  const nodes = prober?.kind === "node" ? allActive.filter((n) => n.id !== prober.id) : allActive;
+  if (!nodes.length) return [];
   const ips = await nodeIpRows(
     db,
     nodes.map((n) => n.id),
