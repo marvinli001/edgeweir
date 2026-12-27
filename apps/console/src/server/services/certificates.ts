@@ -51,8 +51,24 @@ export const dnsCredentialBinding = (id: string) => ({
   recordId: id,
 });
 
+const certificateColumns = {
+  id: schema.certificate.id,
+  name: schema.certificate.name,
+  names: schema.certificate.names,
+  source: schema.certificate.source,
+  status: schema.certificate.status,
+  fingerprint: schema.certificate.fingerprint,
+  notBefore: schema.certificate.notBefore,
+  notAfter: schema.certificate.notAfter,
+  autoRenew: schema.certificate.autoRenew,
+  renewAt: schema.certificate.renewAt,
+  lastError: schema.certificate.lastError,
+};
+
 function certificateDto(
-  row: typeof schema.certificate.$inferSelect,
+  row: Pick<typeof schema.certificate.$inferSelect, keyof typeof certificateColumns> & {
+    acme: { bindSiteId?: string | null };
+  },
   nodeFailures: CertificateDto["nodeFailures"] = [],
 ): CertificateDto {
   return {
@@ -403,7 +419,13 @@ export async function markUnloadableCertificates(app: AppContext) {
 
 export async function listCertificates(app: AppContext) {
   const failures = await certificateNodeFailures(app.db);
-  return (await app.db.select().from(schema.certificate)).map((row) =>
+  const rows = await app.db
+    .select({
+      ...certificateColumns,
+      acme: { bindSiteId: sql<string | null>`${schema.certificate.acme}->>'bindSiteId'` },
+    })
+    .from(schema.certificate);
+  return rows.map((row) =>
     certificateDto(row, (failures.get(row.id) ?? []) as CertificateDto["nodeFailures"]),
   );
 }
