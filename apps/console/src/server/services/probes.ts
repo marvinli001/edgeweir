@@ -339,6 +339,7 @@ export async function listProbeResults(
     )
     .orderBy(desc(schema.probeResult.checkedAt))
     .limit(5000);
+  if (!rows.length) return [];
   const probes = await db
     .select({ id: schema.probe.id, name: schema.probe.name })
     .from(schema.probe);
