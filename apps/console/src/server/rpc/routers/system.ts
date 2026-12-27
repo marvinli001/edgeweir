@@ -26,7 +26,7 @@ import {
   setMcpSettings,
 } from "../../services/mcp";
 import { onlineWindowSeconds } from "../../services/nodes";
-import { toRevisionDto } from "../../services/revisions";
+import { revisionSummaryColumns, toRevisionDto } from "../../services/revisions";
 import {
   createServiceAccount,
   createServiceAccountKey,
@@ -125,7 +125,7 @@ export const systemRouter = {
         db.select({ n: count() }).from(schema.node).where(gt(schema.node.lastSeenAt, since)),
         countSites(db),
         db
-          .select()
+          .select(revisionSummaryColumns)
           .from(schema.configRevision)
           .orderBy(desc(schema.configRevision.createdAt))
           .limit(10),
