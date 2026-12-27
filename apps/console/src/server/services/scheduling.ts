@@ -73,7 +73,8 @@ async function loadClusterData(
   const ips = await nodeIpRows(db, nodeIds);
   const addresses = new Map(nodeIds.map((id) => [id, schedulingAddressesOf(ips.get(id) ?? [])]));
   const since = new Date(now.getTime() - probeWindowSeconds(settings) * 1000);
-  const fresh = nodeIds.length
+  const readInternal = mode !== "external" && nodeIds.length > 0;
+  const fresh = readInternal
     ? await db
         .select()
         .from(schema.probeResult)
@@ -105,7 +106,7 @@ async function loadClusterData(
         )
     : [];
   const allowed = new Set([...probes, ...nodeProbers].map((p) => p.id));
-  const internal = mode === "external" ? [] : fresh.filter((r) => allowed.has(r.proberId));
+  const internal = fresh.filter((r) => allowed.has(r.proberId));
   const external = mode === "internal" ? [] : await externalProbeRows(db, addresses, now);
   const results = [...internal, ...external];
   const rules = await db
