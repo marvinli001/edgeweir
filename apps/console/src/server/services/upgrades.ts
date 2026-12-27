@@ -200,7 +200,11 @@ async function dtos(db: Executor, rows: JobRow[], now = Date.now()): Promise<Upg
       ),
     )
     .orderBy(asc(delivery.phase), asc(delivery.nodeName));
-  const ids = [...new Set(deliveries.map((d) => d.nodeId))];
+  // Only canary jobs need live node health to decide whether they can be promoted.
+  const canaryJobs = rows.filter((r) => r.state === "canary");
+  const canaryIds = new Set(canaryJobs.map((r) => r.id));
+  const candidates = deliveries.filter((d) => canaryIds.has(d.upgradeId) && d.phase === "canary");
+  const ids = [...new Set(candidates.map((d) => d.nodeId))];
   const nodes = ids.length
     ? await db
         .select({ node: schema.node, status: schema.nodeConfigStatus })
@@ -211,7 +215,7 @@ async function dtos(db: Executor, rows: JobRow[], now = Date.now()): Promise<Upg
   const nodeMap = new Map(nodes.map((n) => [n.node.id, n]));
   // Healthy means running the node's own target (canary groups may run a candidate).
   const targets = new Map<string, RolloutTargets<RevisionHead>>();
-  for (const clusterId of [...new Set(rows.map((r) => r.clusterId))])
+  for (const clusterId of [...new Set(canaryJobs.map((r) => r.clusterId))])
     targets.set(clusterId, await rolloutTargets(db, clusterId, "head"));
   return rows.map((r) => {
     const items = deliveries.filter((d) => d.upgradeId === r.id),
