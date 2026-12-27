@@ -281,5 +281,39 @@ describe("what needs the operator: canary changes and the attention list", async
     const off = await kinds();
     expect(off).not.toContain("dns_blocked");
     expect(off).not.toContain("nodes_no_address");
+    // A delivery can fail before the job does, even without a finish time.
+    await ctx.db
+      .update(schema.nodeUpgrade)
+      .set({ state: "canary" })
+      .where(eq(schema.nodeUpgrade.id, job.id));
+    await ctx.db
+      .update(schema.nodeUpgradeDelivery)
+      .set({ finishedAt: null })
+      .where(eq(schema.nodeUpgradeDelivery.upgradeId, job.id));
+    expect(await kinds()).toContain("upgrade_failed");
+    await ctx.db
+      .update(schema.nodeUpgradeDelivery)
+      .set({ finishedAt: new Date(Date.now() - ATTENTION_RECENT_MS - 60_000) })
+      .where(eq(schema.nodeUpgradeDelivery.upgradeId, job.id));
+    await ctx.db.insert(schema.nodeUpgradeDelivery).values({
+      upgradeId: job.id,
+      nodeId: stable,
+      nodeName: "edge-stable",
+      arch: "amd64",
+      phase: "rollout",
+      state: "failed",
+      finishedAt: new Date(),
+    });
+    expect(await kinds()).toContain("upgrade_failed");
+    await ctx.db.insert(schema.nodeUpgrade).values({
+      clusterId,
+      clusterName: "default",
+      groupName: "canary",
+      version: "0.9.2",
+      state: "succeeded",
+      artifacts: [],
+      createdAt: new Date(job.createdAt.getTime() + 1000),
+    });
+    expect(await kinds()).not.toContain("upgrade_failed");
   });
 });

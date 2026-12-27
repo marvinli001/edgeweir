@@ -15,7 +15,7 @@ import {
   TaskState,
   UpgradeTaskSchema,
 } from "@edgeweir/proto";
-import { and, asc, desc, eq, inArray, lt, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, max, or } from "drizzle-orm";
 import type { AppContext } from "../lib/context";
 import { fail } from "../lib/errors";
 import { lockClusterUpgrade } from "../lib/locks";
@@ -200,7 +200,11 @@ async function dtos(db: Executor, rows: JobRow[], now = Date.now()): Promise<Upg
       ),
     )
     .orderBy(asc(delivery.phase), asc(delivery.nodeName));
-  const ids = [...new Set(deliveries.map((d) => d.nodeId))];
+  // Only canary jobs need live node health to decide whether they can be promoted.
+  const canaryJobs = rows.filter((r) => r.state === "canary");
+  const canaryIds = new Set(canaryJobs.map((r) => r.id));
+  const candidates = deliveries.filter((d) => canaryIds.has(d.upgradeId) && d.phase === "canary");
+  const ids = [...new Set(candidates.map((d) => d.nodeId))];
   const nodes = ids.length
     ? await db
         .select({ node: schema.node, status: schema.nodeConfigStatus })
@@ -211,7 +215,7 @@ async function dtos(db: Executor, rows: JobRow[], now = Date.now()): Promise<Upg
   const nodeMap = new Map(nodes.map((n) => [n.node.id, n]));
   // Healthy means running the node's own target (canary groups may run a candidate).
   const targets = new Map<string, RolloutTargets<RevisionHead>>();
-  for (const clusterId of [...new Set(rows.map((r) => r.clusterId))])
+  for (const clusterId of [...new Set(canaryJobs.map((r) => r.clusterId))])
     targets.set(clusterId, await rolloutTargets(db, clusterId, "head"));
   return rows.map((r) => {
     const items = deliveries.filter((d) => d.upgradeId === r.id),
@@ -389,6 +393,41 @@ export async function discardNodeUpgrades(tx: Executor, nodeId: string, now = ne
   }
   return rows.length;
 }
+/** Only the newest job per cluster in the same 50-job window can raise attention. */
+export async function latestUpgradeFailures(db: Executor) {
+  const rows = await db
+    .select({
+      id: job.id,
+      clusterId: job.clusterId,
+      version: job.version,
+      state: job.state,
+      createdAt: job.createdAt,
+    })
+    .from(job)
+    .orderBy(desc(job.createdAt))
+    .limit(50);
+  const failures = new Map<string, { version: string; at: Date }>();
+  if (!rows.length) return failures;
+  const latest = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
+    if (!latest.has(row.clusterId)) latest.set(row.clusterId, row);
+  }
+  const ids = [...latest.values()].map((row) => row.id);
+  const failed = await db
+    .select({ upgradeId: delivery.upgradeId, finishedAt: max(delivery.finishedAt) })
+    .from(delivery)
+    .where(and(inArray(delivery.upgradeId, ids), eq(delivery.state, "failed")))
+    .groupBy(delivery.upgradeId);
+  for (const row of latest.values()) {
+    const failure = failed.find((d) => d.upgradeId === row.id);
+    if (row.state === "failed" || failure) {
+      const at = failure?.finishedAt ?? row.createdAt;
+      failures.set(row.clusterId, { version: row.version, at });
+    }
+  }
+  return failures;
+}
+
 export async function listUpgrades(app: AppContext, clusterId?: string) {
   return dtos(
     app.db,

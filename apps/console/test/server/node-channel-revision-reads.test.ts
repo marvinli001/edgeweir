@@ -85,6 +85,9 @@ describe("revision reads of the node channel", async () => {
     expect(await nodeTarget(ctx.db, node, "head")).toEqual(head);
     expect((await rolloutTargets(ctx.db, clusterId, "head")).stable).toEqual(head);
     expect((await nodeTarget(ctx.db, node))?.ir).toEqual(row?.ir);
+    const from = queries.length;
+    expect((await getRollout(db, clusterId)).stableRevision).toBe(row?.revision);
+    expect(configReads(from)).toEqual([]);
   });
 
   it("serves heartbeats and the watch stream from revision heads, GetConfig with the configuration", async () => {
@@ -149,6 +152,9 @@ describe("revision reads of the node channel", async () => {
       },
       actor,
     );
+    const pinned = queries.length;
+    expect((await getRollout(db, clusterId)).stableRevision).toBe(created.revision);
+    expect(revisionReads(pinned)).toEqual([]);
     const rename = async (name: string) =>
       (await updateSite(ctx.db, siteUpdateInput.parse({ id: site.id, name }), services)).revision;
     const candidate = await rename("shop-2");

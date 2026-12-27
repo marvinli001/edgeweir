@@ -4,6 +4,7 @@ import type { AppContext } from "../../lib/context";
 import { outboundAddress } from "../../lib/outbound";
 import type { Actor } from "../../services/audit";
 import {
+  assertClusterExists,
   createCluster,
   deleteCluster,
   getCluster,
@@ -68,7 +69,7 @@ import {
   updateProbe,
 } from "../../services/probes";
 import { createRegion, deleteRegion, listRegions, updateRegion } from "../../services/regions";
-import { toRevisionDto } from "../../services/revisions";
+import { revisionSummaryColumns, toRevisionDto } from "../../services/revisions";
 import { abortRollout, getRollout, promoteRollout, setRolloutPolicy } from "../../services/rollout";
 import {
   createSchedulingRule,
@@ -239,9 +240,9 @@ export const clustersRouter = {
       return ok;
     }),
     revisions: authed.clusters.revisions.handler(async ({ input, context }) => {
-      await getCluster(context.app.db, input.id);
+      await assertClusterExists(context.app.db, input.id);
       const rows = await context.app.db
-        .select()
+        .select(revisionSummaryColumns)
         .from(schema.configRevision)
         .where(
           and(

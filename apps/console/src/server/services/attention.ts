@@ -3,9 +3,8 @@ import { schema } from "@edgeweir/db";
 import { and, asc, eq, exists, ne } from "drizzle-orm";
 import type { AppContext } from "../lib/context";
 import { listNodes } from "./nodes";
-import { loadRollout } from "./revisions";
 import { rolloutWindowEndsAt } from "./rollout";
-import { listUpgrades } from "./upgrades";
+import { latestUpgradeFailures } from "./upgrades";
 
 /** A rolled-back canary or a failed upgrade stays on the list this long. */
 export const ATTENTION_RECENT_MS = 24 * 3_600_000;
@@ -63,8 +62,9 @@ const item = (
 export async function listAttention(app: AppContext, now = Date.now()): Promise<AttentionItem[]> {
   const db = app.db;
   const clusters = await db
-    .select({ id: schema.cluster.id, name: schema.cluster.name })
+    .select({ id: schema.cluster.id, name: schema.cluster.name, rollout: schema.clusterRollout })
     .from(schema.cluster)
+    .leftJoin(schema.clusterRollout, eq(schema.clusterRollout.clusterId, schema.cluster.id))
     .orderBy(asc(schema.cluster.name));
   if (!clusters.length) return [];
   const items: AttentionItem[] = [];
@@ -93,7 +93,7 @@ export async function listAttention(app: AppContext, now = Date.now()): Promise<
       and(eq(dnsRevision.revision, dnsBinding.desiredRevision), eq(dnsRevision.status, "failed")),
     )
     .where(ne(dnsBinding.mode, "off"));
-  const upgrades = await listUpgrades(app);
+  const failures = await latestUpgradeFailures(db);
   for (const cluster of clusters) {
     const own = nodes.filter((n) => n.clusterId === cluster.id);
     const unhealthy = own.filter(nodeUnhealthy).length;
@@ -113,20 +113,11 @@ export async function listAttention(app: AppContext, now = Date.now()): Promise<
       if (unaddressed) items.push(item("nodes_no_address", cluster, { count: unaddressed }));
     }
 
-    // The newest upgrade of the cluster (the list is newest first).
-    const upgrade = upgrades.find((u) => u.clusterId === cluster.id);
-    if (upgrade) {
-      const failed = upgrade.deliveries.filter((d) => d.state === "failed");
-      const finished = failed
-        .map((d) => d.finishedAt)
-        .filter((at): at is string => !!at)
-        .sort()
-        .at(-1);
-      if ((upgrade.state === "failed" || failed.length) && recent(finished ?? upgrade.createdAt))
-        items.push(item("upgrade_failed", cluster, { version: upgrade.version }));
-    }
+    const failure = failures.get(cluster.id);
+    if (failure && recent(failure.at))
+      items.push(item("upgrade_failed", cluster, { version: failure.version }));
 
-    const rollout = await loadRollout(db, cluster.id);
+    const { rollout } = cluster;
     if (rollout?.enabled) {
       if (rollout.state === "canary" && rollout.candidateRevision !== null)
         items.push(
