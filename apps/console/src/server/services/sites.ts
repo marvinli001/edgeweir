@@ -127,10 +127,15 @@ async function toSiteDtos(db: Executor, rows: SiteRow[]): Promise<Site[]> {
         )
         .orderBy(asc(schema.origin.createdAt), asc(schema.origin.id))
     : [];
-  const credentials = await db
-    .select({ id: schema.originCredential.id, accessKeyId: schema.originCredential.accessKeyId })
-    .from(schema.originCredential)
-    .where(inArray(schema.originCredential.siteId, ids));
+  const credentials = origins.some((o) => o.credentialId)
+    ? await db
+        .select({
+          id: schema.originCredential.id,
+          accessKeyId: schema.originCredential.accessKeyId,
+        })
+        .from(schema.originCredential)
+        .where(inArray(schema.originCredential.siteId, ids))
+    : [];
   const deliveries = await siteDeliveries(db, rows);
   const purgeKeys = await db
     .select({ siteId: schema.siteSecret.siteId })
