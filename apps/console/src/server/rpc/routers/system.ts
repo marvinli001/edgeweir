@@ -1,5 +1,5 @@
 import { schema } from "@edgeweir/db";
-import { count, desc, gt, sql } from "drizzle-orm";
+import { count, desc, sql } from "drizzle-orm";
 import {
   createAccessKey,
   listAccessKeys,
@@ -119,10 +119,10 @@ export const systemRouter = {
     get: authed.overview.get.handler(async ({ context }) => {
       const db = context.app.db;
       const since = sql`now() - make_interval(secs => ${onlineWindowSeconds()})`;
-      const [[clusters], [nodes], [online], sites, revisions, attention] = await Promise.all([
+      const online = sql<number>`count(*) filter (where ${schema.node.lastSeenAt} > ${since})`;
+      const [[clusters], [nodes], sites, revisions, attention] = await Promise.all([
         db.select({ n: count() }).from(schema.cluster),
-        db.select({ n: count() }).from(schema.node),
-        db.select({ n: count() }).from(schema.node).where(gt(schema.node.lastSeenAt, since)),
+        db.select({ n: count(), online: online.mapWith(Number) }).from(schema.node),
         countSites(db),
         db
           .select()
@@ -134,7 +134,7 @@ export const systemRouter = {
       return {
         clusters: clusters?.n ?? 0,
         nodes: nodes?.n ?? 0,
-        onlineNodes: online?.n ?? 0,
+        onlineNodes: nodes?.online ?? 0,
         sites,
         revisions: revisions.map(toRevisionDto),
         attention,
