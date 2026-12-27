@@ -229,7 +229,7 @@ describe("what needs the operator: canary changes and the attention list", async
     await ctx.db
       .insert(schema.dnsRevision)
       .values({ clusterId, policy: {}, contentHash: "y", reason: "health", status: "blocked" });
-    expect(await kinds()).toContain("dns_blocked");
+    expect(await kinds()).toEqual(expect.arrayContaining(["dns_blocked", "dns_failed"]));
 
     const [job] = await ctx.db
       .insert(schema.nodeUpgrade)
@@ -264,5 +264,22 @@ describe("what needs the operator: canary changes and the attention list", async
       .set({ finishedAt: new Date(Date.now() - ATTENTION_RECENT_MS - 60_000) })
       .where(eq(schema.nodeUpgradeDelivery.upgradeId, job.id));
     expect(await kinds()).not.toContain("upgrade_failed");
+
+    // The blocked revision and missing addresses still matter without a desired revision.
+    await ctx.db
+      .update(schema.dnsBinding)
+      .set({ desiredRevision: null })
+      .where(eq(schema.dnsBinding.clusterId, clusterId));
+    const active = await kinds();
+    expect(active).toContain("dns_blocked");
+    expect(active).toContain("nodes_no_address");
+    expect(active).not.toContain("dns_failed");
+    await ctx.db
+      .update(schema.dnsBinding)
+      .set({ mode: "off" })
+      .where(eq(schema.dnsBinding.clusterId, clusterId));
+    const off = await kinds();
+    expect(off).not.toContain("dns_blocked");
+    expect(off).not.toContain("nodes_no_address");
   });
 });

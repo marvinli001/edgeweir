@@ -1,8 +1,7 @@
 import { ATTENTION_KINDS, type AttentionItem, type Node } from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
-import { asc } from "drizzle-orm";
+import { and, asc, eq, exists, ne } from "drizzle-orm";
 import type { AppContext } from "../lib/context";
-import { listBindings } from "./dns";
 import { listNodes } from "./nodes";
 import { loadRollout } from "./revisions";
 import { rolloutWindowEndsAt } from "./rollout";
@@ -73,7 +72,27 @@ export async function listAttention(app: AppContext, now = Date.now()): Promise<
     !!at && now - new Date(at).getTime() <= ATTENTION_RECENT_MS;
 
   const nodes = await listNodes(db);
-  const bindings = await listBindings(app);
+  const { dnsBinding, dnsRevision } = schema;
+  const bindings = await db
+    .select({
+      clusterId: dnsBinding.clusterId,
+      failedRevision: dnsRevision.revision,
+      // A blocked publication does not replace the desired revision.
+      blocked: exists(
+        db
+          .select({ id: dnsRevision.clusterId })
+          .from(dnsRevision)
+          .where(
+            and(eq(dnsRevision.clusterId, dnsBinding.clusterId), eq(dnsRevision.status, "blocked")),
+          ),
+      ),
+    })
+    .from(dnsBinding)
+    .leftJoin(
+      dnsRevision,
+      and(eq(dnsRevision.revision, dnsBinding.desiredRevision), eq(dnsRevision.status, "failed")),
+    )
+    .where(ne(dnsBinding.mode, "off"));
   const upgrades = await listUpgrades(app);
   for (const cluster of clusters) {
     const own = nodes.filter((n) => n.clusterId === cluster.id);
@@ -83,10 +102,10 @@ export async function listAttention(app: AppContext, now = Date.now()): Promise<
     if (lagging) items.push(item("nodes_lagging", cluster, { count: lagging }));
 
     const binding = bindings.find((b) => b.clusterId === cluster.id);
-    if (binding && binding.mode !== "off") {
+    if (binding) {
       if (binding.blocked) items.push(item("dns_blocked", cluster));
-      if (binding.revision?.status === "failed")
-        items.push(item("dns_failed", cluster, { revision: binding.revision.revision }));
+      if (binding.failedRevision !== null)
+        items.push(item("dns_failed", cluster, { revision: binding.failedRevision }));
       // Only DNS answers with node addresses: elsewhere a missing one does not matter.
       const unaddressed = own.filter(
         (n) => n.status === "active" && n.online && n.dnsIssue === "no_public_address",
