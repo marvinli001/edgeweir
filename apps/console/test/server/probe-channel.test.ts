@@ -467,21 +467,30 @@ describe("probe channel", async () => {
       (t) => `${t.nodeId}|${t.address}|${String(t.port).padStart(5, "0")}`,
     );
     expect(keys).toEqual([...keys].sort());
-    // Every active node of the cluster answers the health endpoint: HTTP(S) requests.
+    // The probing node is not a target but still counts towards cluster health support.
+    await setNodeProbe(ctx.db, { id: own.id, enabled: true }, actor);
     const active = await ctx.db
       .select()
       .from(schema.node)
       .where(and(eq(schema.node.clusterId, clusterId), eq(schema.node.status, "active")));
-    for (const node of active)
+    for (const node of active.filter((n) => n.id !== own.id))
       await ctx.db
         .update(schema.node)
         .set({ supportedFeatures: ["probe-health-v1"] })
         .where(eq(schema.node.id, node.id));
+    response = await own.probe.getProbeTargets({});
+    expect(strip(ofNodes(response.targets))).toEqual(
+      expected(() => ProbeMethod.TCP, [reported, configured]),
+    );
+    // Every active node of the cluster answers the health endpoint: HTTP(S) requests.
+    await ctx.db
+      .update(schema.node)
+      .set({ supportedFeatures: ["probe-health-v1"] })
+      .where(eq(schema.node.id, own.id));
     response = await probe.client.getProbeTargets({});
     const https = (port: number) => (port === 80 ? ProbeMethod.HTTP : ProbeMethod.HTTPS);
     expect(strip(ofNodes(response.targets))).toEqual(expected(https));
     // A node that probes skips itself.
-    await setNodeProbe(ctx.db, { id: own.id, enabled: true }, actor);
     response = await own.probe.getProbeTargets({});
     expect(strip(ofNodes(response.targets))).toEqual(expected(https, [reported, configured]));
 
