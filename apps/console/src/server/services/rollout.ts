@@ -24,6 +24,7 @@ import {
   notifyClusterTargets,
   prebuilt,
   publisher,
+  revisionSummaryColumns,
   type Tx,
   toRevisionDto,
   updateRollout,
@@ -445,7 +446,7 @@ async function candidateChanges(
   const stable =
     stableRevision === null ? undefined : await getRevision(db, clusterId, stableRevision);
   const revisions = await db
-    .select()
+    .select(revisionSummaryColumns)
     .from(schema.configRevision)
     .where(
       and(

@@ -17,6 +17,7 @@ import {
   type Executor,
   latestRevision,
   publishRevision,
+  revisionSummaryColumns,
   rolloutTargets,
   type Tx,
   targetFor,
@@ -68,18 +69,8 @@ async function toClusterDto(
     .select({ n: count() })
     .from(schema.site)
     .where(eq(schema.site.clusterId, row.id));
-  // The newest revision's summary: its configuration (`ir`) can be large and is never shown.
   const [latest] = await db
-    .select({
-      clusterId: schema.configRevision.clusterId,
-      revision: schema.configRevision.revision,
-      contentHash: schema.configRevision.contentHash,
-      siteCount: schema.configRevision.siteCount,
-      reason: schema.configRevision.reason,
-      reasonCode: schema.configRevision.reasonCode,
-      reasonParams: schema.configRevision.reasonParams,
-      createdAt: schema.configRevision.createdAt,
-    })
+    .select(revisionSummaryColumns)
     .from(schema.configRevision)
     .where(eq(schema.configRevision.clusterId, row.id))
     .orderBy(desc(schema.configRevision.revision))
