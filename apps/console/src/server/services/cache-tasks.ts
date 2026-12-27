@@ -617,18 +617,18 @@ function missedPurges(nodeId: string) {
 
 /** Whether a node has tasks to pull: deliverable ones, or missed purges to make up. */
 export async function hasDeliverableTasks(db: Executor, nodeId: string): Promise<boolean> {
-  const [row] = await db
-    .select({ n: count() })
+  const waiting = db
+    .select({ taskId: schema.cacheTaskNode.taskId })
     .from(schema.cacheTaskNode)
     .where(deliverable(nodeId, new Date()));
-  if ((row?.n ?? 0) > 0) return true;
-  const [missed] = await db
-    .select({ n: count() })
+  const missed = db
+    .select({ taskId: schema.cacheTaskNode.taskId })
     .from(schema.cacheTaskNode)
     .innerJoin(schema.cacheTask, eq(schema.cacheTask.id, schema.cacheTaskNode.taskId))
     .innerJoin(schema.node, eq(schema.node.id, schema.cacheTaskNode.nodeId))
     .where(missedPurges(nodeId));
-  return (missed?.n ?? 0) > 0;
+  const [task] = await waiting.unionAll(missed).limit(1);
+  return task !== undefined;
 }
 
 /**
