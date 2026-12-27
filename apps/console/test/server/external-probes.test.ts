@@ -184,6 +184,16 @@ describe("external probe sources", async () => {
   });
   afterAll(() => db.close());
 
+  it("skips the mapping query when there are no sources to check", async () => {
+    const selectDistinct = vi.spyOn(ctx.db, "selectDistinct");
+    try {
+      await sweepProbeSourceAlerts(ctx.db, now);
+      expect(selectDistinct).not.toHaveBeenCalled();
+    } finally {
+      selectDistinct.mockRestore();
+    }
+  });
+
   it("never returns secrets and shows a made webhook secret once", async () => {
     const created = await admin.probeSources.create({ name: "hooks", provider: "generic_webhook" });
     expect(created.webhookSecret).toMatch(/^ewh_[A-Za-z0-9_-]{43}$/);

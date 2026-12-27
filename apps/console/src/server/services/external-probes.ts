@@ -942,6 +942,7 @@ export async function pollProbeSources(app: AppContext, now = new Date(), http?:
  */
 export async function sweepProbeSourceAlerts(db: Database, now = new Date()) {
   const rows = await db.select().from(schema.externalProbeSource);
+  if (!rows.length) return;
   const mapped = new Set(
     (
       await db
