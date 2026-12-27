@@ -49,6 +49,11 @@ describe("cluster summary: how many live nodes run their target revision", async
 
   it("counts nothing without nodes", async () => {
     expect(await summary()).toEqual({ revision: 1, live: 0, applied: 0 });
+    expect((await admin.clusters.list()).find((c) => c.id === clusterId)).toMatchObject({
+      nodeCount: 0,
+      onlineNodeCount: 0,
+      siteCount: 0,
+    });
   });
 
   it("counts online active nodes and those that applied the latest revision", async () => {
@@ -78,6 +83,12 @@ describe("cluster summary: how many live nodes run their target revision", async
       origins: [{ address: "origin.test", port: 8080 }],
     });
     expect(await summary()).toEqual({ revision: 2, live: 2, applied: 0 });
+    expect((await admin.clusters.list()).find((c) => c.id === clusterId)).toMatchObject({
+      nodeCount: 5,
+      onlineNodeCount: 3,
+      liveNodeCount: 2,
+      siteCount: 1,
+    });
   });
 
   it("compares each node with its own target during a canary window", async () => {

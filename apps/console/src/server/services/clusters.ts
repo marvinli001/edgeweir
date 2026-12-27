@@ -49,25 +49,38 @@ async function clusterDelivery(db: Executor, clusterId: string, now = Date.now()
   return { live: live.length, applied };
 }
 
-async function toClusterDto(
-  db: Executor,
-  row: typeof schema.cluster.$inferSelect,
-): Promise<Cluster> {
+function nodeCounts() {
   const since = sql`now() - make_interval(secs => ${onlineWindowSeconds()})`;
-  // Sequential on purpose: `db` may be a transaction, i.e. a single connection.
+  return {
+    nodeCount: count().as("node_count"),
+    onlineNodeCount: sql<number>`count(*) filter (where ${schema.node.lastSeenAt} > ${since})`
+      .mapWith(Number)
+      .as("online_node_count"),
+  };
+}
+
+async function clusterCounts(db: Executor, id: string) {
   const [nodes] = await db
-    .select({
-      n: count(),
-      online: sql<number>`count(*) filter (where ${schema.node.lastSeenAt} > ${since})`.mapWith(
-        Number,
-      ),
-    })
+    .select(nodeCounts())
     .from(schema.node)
-    .where(eq(schema.node.clusterId, row.id));
+    .where(eq(schema.node.clusterId, id));
   const [sites] = await db
     .select({ n: count() })
     .from(schema.site)
-    .where(eq(schema.site.clusterId, row.id));
+    .where(eq(schema.site.clusterId, id));
+  return {
+    nodeCount: nodes?.nodeCount ?? 0,
+    onlineNodeCount: nodes?.onlineNodeCount ?? 0,
+    siteCount: sites?.n ?? 0,
+  };
+}
+
+async function toClusterDto(
+  db: Executor,
+  row: typeof schema.cluster.$inferSelect,
+  counts?: Pick<Cluster, "nodeCount" | "onlineNodeCount" | "siteCount">,
+): Promise<Cluster> {
+  const totals = counts ?? (await clusterCounts(db, row.id));
   // The newest revision's summary: its configuration (`ir`) can be large and is never shown.
   const [latest] = await db
     .select({
@@ -89,11 +102,11 @@ async function toClusterDto(
     id: row.id,
     name: row.name,
     description: row.description,
-    nodeCount: nodes?.n ?? 0,
-    onlineNodeCount: nodes?.online ?? 0,
+    nodeCount: totals.nodeCount,
+    onlineNodeCount: totals.onlineNodeCount,
     liveNodeCount: delivery.live,
     appliedNodeCount: delivery.applied,
-    siteCount: sites?.n ?? 0,
+    siteCount: totals.siteCount,
     latestRevision: latest ? toRevisionDto(latest) : null,
     clientIpMode: row.clientIp?.mode ?? "direct",
     cache: { maxSizeGb: row.cacheMaxSizeGb, inactiveDays: row.cacheInactiveDays },
@@ -102,8 +115,37 @@ async function toClusterDto(
 }
 
 export async function listClusters(db: Database): Promise<Cluster[]> {
-  const rows = await db.select().from(schema.cluster).orderBy(asc(schema.cluster.createdAt));
-  return Promise.all(rows.map((r) => toClusterDto(db, r)));
+  // Aggregate separately so each site does not multiply the node counts.
+  const nodes = db
+    .select({ clusterId: schema.node.clusterId, ...nodeCounts() })
+    .from(schema.node)
+    .groupBy(schema.node.clusterId)
+    .as("nodes");
+  const sites = db
+    .select({ clusterId: schema.site.clusterId, siteCount: count().as("site_count") })
+    .from(schema.site)
+    .groupBy(schema.site.clusterId)
+    .as("sites");
+  const rows = await db
+    .select({
+      cluster: schema.cluster,
+      nodeCount: nodes.nodeCount,
+      onlineNodeCount: nodes.onlineNodeCount,
+      siteCount: sites.siteCount,
+    })
+    .from(schema.cluster)
+    .leftJoin(nodes, eq(nodes.clusterId, schema.cluster.id))
+    .leftJoin(sites, eq(sites.clusterId, schema.cluster.id))
+    .orderBy(asc(schema.cluster.createdAt));
+  return Promise.all(
+    rows.map((r) =>
+      toClusterDto(db, r.cluster, {
+        nodeCount: r.nodeCount ?? 0,
+        onlineNodeCount: r.onlineNodeCount ?? 0,
+        siteCount: r.siteCount ?? 0,
+      }),
+    ),
+  );
 }
 
 async function findCluster(db: Executor, id: string) {
