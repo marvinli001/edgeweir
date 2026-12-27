@@ -488,12 +488,14 @@ export async function compileBindingPlan(
     .where(eq(schema.nodeGroup.clusterId, clusterId));
   // Each node is compared with its own target: during a canary window the
   // non-canary nodes run the stable revision and stay in the plan.
-  const targets: RolloutTargets | undefined = manual
+  const targets: RolloutTargets<TargetRevision> | undefined = manual
     ? undefined
-    : await rolloutTargets(db, clusterId);
+    : await rolloutTargets(db, clusterId, "head");
   // During a canary window nodes follow two lines; only their target's age counts.
   const [settled] =
-    manual || targets?.candidate
+    !targets?.stable ||
+    targets.candidate ||
+    now - targets.stable.createdAt.getTime() >= DNS_APPLY_GRACE_MS
       ? []
       : await db
           .select({
