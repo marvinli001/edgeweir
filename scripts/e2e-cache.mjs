@@ -57,7 +57,7 @@ const exists = (path) =>
 const git = async (context, ...args) =>
   (await execute("git", ["-C", context, ...args])).stdout.trim();
 const sh = (script, ...args) =>
-  execute("sh", ["-c", script, "sh", ...args], { maxBuffer: 16 * 1024 * 1024 });
+  execute("bash", ["-o", "pipefail", "-c", script, "bash", ...args], { maxBuffer: 16 * 1024 * 1024 });
 const dockerArch = async () =>
   (await execute("docker", ["version", "--format", "{{.Server.Arch}}"])).stdout.trim();
 
@@ -96,11 +96,7 @@ async function saveImage(image, sha, file) {
   const partial = `${file}.${process.pid}.partial`;
   try {
     await execute("docker", ["tag", image, cacheTag(sha)]);
-    await sh(
-      'set -o pipefail 2>/dev/null; docker save "$1" | gzip -1 >"$2"',
-      cacheTag(sha),
-      partial,
-    );
+    await sh('docker save "$1" | gzip -1 >"$2"', cacheTag(sha), partial);
     await rename(partial, file);
   } finally {
     await rm(partial, { force: true });
