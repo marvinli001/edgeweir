@@ -57,7 +57,9 @@ const exists = (path) =>
 const git = async (context, ...args) =>
   (await execute("git", ["-C", context, ...args])).stdout.trim();
 const sh = (script, ...args) =>
-  execute("bash", ["-o", "pipefail", "-c", script, "bash", ...args], { maxBuffer: 16 * 1024 * 1024 });
+  execute("bash", ["-o", "pipefail", "-c", script, "bash", ...args], {
+    maxBuffer: 16 * 1024 * 1024,
+  });
 const dockerArch = async () =>
   (await execute("docker", ["version", "--format", "{{.Server.Arch}}"])).stdout.trim();
 
