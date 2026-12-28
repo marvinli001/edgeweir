@@ -1,0 +1,35 @@
+version: 2.1
+jobs:
+  preflight:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: large.gen2
+    steps:
+      - run:
+          name: Check release access without writing to GitHub or GHCR
+          command: |
+            set -euo pipefail
+            test "$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME" = marvinli001/edgeweir
+            docker buildx version
+            docker compose version
+            if [[ -z "${GH_TOKEN:-}" ]]; then
+              echo 'Add GH_TOKEN to the project settings and rerun this job.' >&2
+              exit 1
+            fi
+            test "$(gh api user --jq .login)" = marvinli001
+            test "$(gh api repos/marvinli001/edgeweir --jq .permissions.push)" = true
+            gh api --include user | python3 -c '
+            import re,sys
+            match=re.search(r"(?im)^x-oauth-scopes: *(.*)$",sys.stdin.read())
+            scopes={s.strip() for s in match[1].split(",")} if match else set()
+            if "write:packages" not in scopes or not scopes.intersection({"repo","public_repo"}):
+                sys.exit("GH_TOKEN requires write:packages and public_repo or repo")
+            '
+
+workflows:
+  setup:
+    jobs:
+      - preflight:
+          filters:
+            branches:
+              only: ci/circleci-setup
