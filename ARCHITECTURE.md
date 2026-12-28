@@ -584,6 +584,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `extension_version` | 扩展上传的各版本：扩展包字节、SHA-256（唯一）、大小、签名、签名 kid、清单 |
 | `extension_node_setting` | 节点作用范围扩展的监听器绑定与目标集群，独立于网站配置 |
 | `site_extension` | 网站的扩展：开启与网站配置 |
+| `cache_guard` | 按网站和扩展保存只读缓存请求标记、策略代次与激活状态，扩展停用后仍保留保护记录 |
 
 ### 证书、DNS 与域名
 
@@ -740,6 +741,8 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `0093_ordinary_randall_flagg` | `site_usage.resource_kind` 区分网站和四层用量，回填四层历史；`node.traffic_limit` 持久化网卡流量限额 |
 | `0094_origin_certificate_idempotency` | 清除源站证书签发的历史幂等响应缓存，移除其中只应显示一次的私钥；不变更表结构 |
 | `0095_natural_squirrel_girl` | `site_api_endpoint`；`site.api_security` 保存网站策略，`access_log.api_security` 保存有界检查结果 |
+| `0096_careful_gabe_jones` | `node_minute_stats.ext_counters` 保存节点按分钟上报的扩展计数 |
+| `0097_marvelous_puck` | 新增 `cache_guard`，约束同一网站的请求头和标记组合唯一 |
 
 ## 构建产物
 

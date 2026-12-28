@@ -581,6 +581,7 @@ Tables are defined in `packages/db/src/schema`; migrations are plain SQL generat
 | `extension` | Installed node extensions: active version, enabled, failure mode, global configuration |
 | `extension_version` | Uploaded versions of an extension: package bytes, SHA-256 (unique), size, signature, signing kid, manifest |
 | `site_extension` | A site's extensions: enabled and site configuration |
+| `cache_guard` | Per-site cache-only request markers, generations and activation state retained after an extension is disabled |
 
 ### Certificates, DNS, and domains
 
@@ -732,6 +733,8 @@ The view `traffic_hour_stats` combines hourly rollups with minute data not rolle
 | `0089_node_extensions` | `extension_key`, `extension`, `extension_version`, `site_extension` (node extensions); `node.extension_status` (per extension state reported by the node) |
 | `0090_extension_secrets_data` | `extension.secret_envelope`, `extension.secret_version` (console-generated extension secrets); `site_extension_data` (per-site data items of extensions) |
 | `0091_oauth_mcp` | The OAuth authorization server of MCP: `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_consent`, `oauth_access_token`, `oauth_refresh_token`, `oauth_client_assertion` |
+| `0096_careful_gabe_jones` | Store per-minute extension counters in `node_minute_stats.ext_counters` |
+| `0097_marvelous_puck` | Add `cache_guard` with unique header and marker pairs per site |
 
 ## Build output
 
