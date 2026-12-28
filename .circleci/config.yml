@@ -10,6 +10,10 @@ jobs:
           command: |
             set -euo pipefail
             test "$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME" = marvinli001/edgeweir
+            curl -fsSL --retry 4 https://github.com/cli/cli/releases/download/v2.104.0/gh_2.104.0_linux_amd64.tar.gz -o gh.tgz
+            echo '98cb101ad87dbbd3f6b2f2bfcbd43197ccd07643140121d8a9cfaa91eadbc24e  gh.tgz' | sha256sum -c -
+            tar xzf gh.tgz
+            export PATH="$PWD/gh_2.104.0_linux_amd64/bin:$PATH"
             docker buildx version
             docker compose version
             if [[ -z "${GH_TOKEN:-}" ]]; then
