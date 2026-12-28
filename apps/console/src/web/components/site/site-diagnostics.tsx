@@ -63,7 +63,7 @@ export function SiteDiagnostics({
   const busy =
     action.pending ||
     (!!run && query.isPending) ||
-    (!query.isError && query.data?.state === "running");
+    (!query.isRefetchError && query.data?.state === "running");
   function perform(work: () => Promise<unknown>) {
     setError(null);
     void action.run(work).catch(setError);
