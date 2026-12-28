@@ -12,7 +12,7 @@ sudo apt-get -o Acquire::Retries=4 update -qq
 sudo apt-get -o Acquire::Retries=4 install -y --no-install-recommends libarchive-tools jq skopeo
 fetch https://github.com/cli/cli/releases/download/v2.104.0/gh_2.104.0_linux_amd64.tar.gz gh.tgz 98cb101ad87dbbd3f6b2f2bfcbd43197ccd07643140121d8a9cfaa91eadbc24e
 tar xzf "$tools/gh.tgz" -C "$tools" --strip-components=2 gh_2.104.0_linux_amd64/bin/gh
-if [[ "$CIRCLE_JOB" = publish ]]; then
+if [[ "$CIRCLE_JOB" = publish || "$CIRCLE_JOB" = acceptance ]]; then
   printf 'export PATH=%q:$PATH\n' "$tools/bin:$tools/edgeweir-cosign:$tools:$tools/go/bin" >> "$BASH_ENV"
   exit 0
 fi

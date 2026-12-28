@@ -31,11 +31,28 @@ case "${1:-}" in
     go vet ./...
     go test -race ./...
     ;;
-  containers)
+  shard)
+    [[ $2 =~ ^[1-9][0-9]*$ ]]
+    shared="$CI_ACCEPTANCE_DIR/../part-0"
+    pnpm install --frozen-lockfile
+    pnpm --filter @edgeweir/console run generate
+    pnpm --filter @edgeweir/console exec playwright install --with-deps chromium
+    (cd "$shared" && sha256sum -c images.sha256)
+    docker load -i "$shared/node.tar.gz"
+    python3 scripts/ci-image.py load --directory "$shared/candidate"
+    CI_E2E_SHARD="$2" bash scripts/ci-accept.sh e2e
+    ;;
+  containers|images)
     python3 scripts/ci-image.py build --directory "$candidate"
     python3 scripts/ci-image.py load --directory "$candidate"
     node_context="$(realpath "${EDGEWEIR_NODE_CONTEXT:-../edgeweir-node}")"
     docker buildx bake --allow="fs.read=$node_context" -f compose.e2e.yml --set node.args.OPENRESTY_JOBS=4 --load node geoip-fixture
+    if [[ $1 = images ]]; then
+      cd "$CI_ACCEPTANCE_DIR"
+      docker save "edgeweir-node:$E2E_TAG" "edgeweir-geoip-fixture:$E2E_TAG" | gzip -1 >node.tar.gz
+      sha256sum node.tar.gz candidate/image.tar >images.sha256
+      exit 0
+    fi
     pnpm --filter @edgeweir/console exec playwright install --with-deps chromium
     ;&
   e2e)

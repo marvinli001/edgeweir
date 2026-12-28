@@ -4,17 +4,19 @@ executors:
     machine:
       image: ubuntu-2404:current
     resource_class: large.gen2
+    environment:
+      ACCEPTANCE_PIPELINE_ID: << pipeline.id >>
 
 jobs:
-  acceptance:
+  prepare:
     executor: linux
     steps:
       - checkout:
           method: full
       - run: bash .circleci/setup.sh
       - run:
-          name: Verify source, run complete acceptance and record immutable evidence
-          no_output_timeout: 90m
+          name: Verify source, run tests and build the shared candidate
+          no_output_timeout: 45m
           command: |
             test "$(git rev-parse HEAD)" = "$CIRCLE_SHA1"
             test "$CIRCLE_BRANCH" = master
@@ -24,16 +26,14 @@ jobs:
               -f context=edgeweir/circleci-acceptance-v1 -f target_url="$CIRCLE_BUILD_URL"
             unset BASH_ENV
             python3 -m unittest discover -s tests/ci -p 'test_*.py'
-            python3 -u scripts/ci-verify.py run
-            printf '%s' "$GH_TOKEN" | docker login ghcr.io -u marvinli001 --password-stdin
-            python3 scripts/ci-verify.py publish
-      - run:
+            python3 -u scripts/ci-verify.py run --part 0
+      - run: &failure
           name: Report failed acceptance
           when: on_fail
           command: |
             if [[ -n "${GH_TOKEN:-}" ]]; then
               summary="CircleCI setup or acceptance failed"
-              receipt=.local/acceptance/receipt.json
+              receipt=.local/acceptance/part-${PART:-0}/receipt.json
               if test -f "$receipt"; then
                 summary=$(jq -r '"CircleCI: " + .stages[-1].name + " exit " + (.stages[-1].exit_code|tostring)' "$receipt")
               fi
@@ -41,20 +41,63 @@ jobs:
                 -f context=edgeweir/circleci-acceptance-v1 -f target_url="$CIRCLE_BUILD_URL"
             fi
       - store_artifacts:
+          path: .local/acceptance/part-0/receipt.json
+      - store_artifacts:
+          path: .local/acceptance/part-0/checks.log
+      - store_artifacts:
+          path: .local/acceptance/part-0/tests.log
+      - store_artifacts:
+          path: .local/acceptance/part-0/certd.log
+      - store_artifacts:
+          path: .local/acceptance/part-0/images.log
+      - persist_to_workspace:
+          root: .local/acceptance
+          paths: [part-0]
+
+  e2e:
+    executor: linux
+    parameters:
+      shard:
+        type: integer
+    environment:
+      PART: "<< parameters.shard >>"
+    steps:
+      - checkout:
+          method: full
+      - run: bash .circleci/setup.sh
+      - attach_workspace:
+          at: .local/acceptance
+      - run:
+          name: Run shard << parameters.shard >> on the shared candidate
+          no_output_timeout: 50m
+          command: |
+            unset BASH_ENV
+            python3 -u scripts/ci-verify.py run --part "$PART"
+      - run: *failure
+      - store_artifacts:
+          path: .local/acceptance/part-<< parameters.shard >>
+      - persist_to_workspace:
+          root: .local/acceptance
+          paths:
+            - part-<< parameters.shard >>
+
+  acceptance:
+    executor: linux
+    steps:
+      - checkout:
+          method: full
+      - run: bash .circleci/setup.sh
+      - attach_workspace:
+          at: .local/acceptance
+      - run:
+          name: Verify every checkpoint and publish the accepted digest
+          command: |
+            printf '%s' "$GH_TOKEN" | docker login ghcr.io -u marvinli001 --password-stdin
+            python3 scripts/ci-verify.py publish
+      - run: *failure
+      - store_artifacts:
           path: .local/acceptance/receipt.json
           destination: acceptance/receipt.json
-      - store_artifacts:
-          path: .local/acceptance/checks.log
-          destination: acceptance/checks.log
-      - store_artifacts:
-          path: .local/acceptance/tests.log
-          destination: acceptance/tests.log
-      - store_artifacts:
-          path: .local/acceptance/certd.log
-          destination: acceptance/certd.log
-      - store_artifacts:
-          path: .local/acceptance/containers.log
-          destination: acceptance/containers.log
 
   publish:
     executor: linux
@@ -79,10 +122,19 @@ jobs:
 workflows:
   release:
     jobs:
-      - acceptance:
+      - prepare:
           filters: &master
             branches:
               only: master
+      - e2e:
+          matrix:
+            parameters:
+              shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+          requires: [prepare]
+          filters: *master
+      - acceptance:
+          requires: [e2e]
+          filters: *master
       - publish:
           requires: [acceptance]
           serial-group: << pipeline.project.slug >>/release

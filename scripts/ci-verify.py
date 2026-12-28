@@ -107,6 +107,17 @@ def validate_runtime(tools, config):
             raise ValueError("Acceptance used a different Go toolchain.")
 
 
+def stage_commands(config, origin):
+    if origin != "circleci" or "circle_shards" not in config:
+        return config["stages"]
+    steps = dict(config["stages"])
+    del steps["containers"]
+    steps["images"] = "bash scripts/ci-accept.sh images"
+    for i in range(1, config["circle_shards"] + 1):
+        steps[f"e2e-{i}"] = f"bash scripts/ci-accept.sh shard {i}"
+    return steps
+
+
 def validate(receipt, config, revision, tree, at=None):
     at = at or now()
     if not isinstance(receipt, dict) or receipt.get("format") != 1 or receipt.get("repository") != config["repository"]:
@@ -124,7 +135,7 @@ def validate(receipt, config, revision, tree, at=None):
     if (not started <= finished <= at + dt.timedelta(minutes=5)
             or finished - started > dt.timedelta(days=1) or at - finished > MAX_AGE):
         raise ValueError("Acceptance is expired or has invalid timestamps.")
-    expected = config["stages"]
+    expected = stage_commands(config, receipt["origin"])
     stages = receipt.get("stages", [])
     if not isinstance(stages, list) or any(not isinstance(s, dict) for s in stages):
         raise ValueError("Invalid acceptance stages.")
@@ -243,7 +254,38 @@ def publish(receipt_path, config, resume=False):
         api(f"repos/{repo}/actions/workflows/image.yml/dispatches", {"ref": config["branch"]})
 
 
-def run(config, directory):
+def assemble(config, directory):
+    checkout = source()
+    base = directory / "part-0"
+    combined = json.loads((base / "receipt.json").read_text())
+    pipeline = os.environ["ACCEPTANCE_PIPELINE_ID"]
+    candidate = json.loads((base / "candidate/candidate.json").read_text())
+    jobs, stages = [], []
+    for i in range(config["circle_shards"] + 1):
+        part = directory / f"part-{i}"
+        r = json.loads((part / "receipt.json").read_text())
+        if (r["source"] != checkout or r["policy"] != config["hash"] or r["origin"] != "circleci"
+                or r["pipeline_id"] != pipeline or r["job_id"] in jobs or r["part"] != i
+                or r["node_revision"] != combined["node_revision"] or r["candidate"] != candidate
+                or r["complete"] is not False or r["repository"] != config["repository"]):
+            raise ValueError(f"Unexpected CircleCI checkpoint {i}")
+        validate_runtime(r["tools"], config)
+        jobs.append(r["job_id"])
+        for stage in r["stages"]:
+            if stage["name"] not in stage_commands(config, "circleci"):
+                raise ValueError("Unknown acceptance stage")
+            log = stage["name"] + ".log"
+            (directory / log).write_bytes((part / log).read_bytes())
+            stages.append(stage)
+    combined.pop("part")
+    combined.update(stages=stages, complete=True, job_id=os.environ["CIRCLE_BUILD_NUM"],
+                    jobs=jobs, finished=now().isoformat())
+    validate(combined, config, checkout["sha"], checkout["tree"])
+    (base / "candidate").rename(directory / "candidate")
+    write_json(directory / "receipt.json", combined)
+
+
+def run(config, directory, part=None):
     checkout = source()
     origin, job_id = "instabox", os.environ.get("INSTABOX_JOB_ID")
     if os.environ.get("CIRCLECI") == "true":
@@ -267,15 +309,30 @@ def run(config, directory):
         node = os.environ.get("EDGEWEIR_NODE_CONTEXT", "../edgeweir-node")
         if command("git", "-C", node, "rev-parse", "HEAD") != receipt["node_revision"] or command("git", "-C", node, "status", "--porcelain"):
             raise ValueError("The node checkout must be clean and match the pinned revision.")
+    commands = stage_commands(config, origin)
+    if part is not None:
+        if origin != "circleci" or not 0 <= part <= config["circle_shards"]:
+            raise ValueError("Invalid CircleCI partition")
+        shards = command("bash", "scripts/e2e.sh", "--shards").splitlines()
+        if [int(s.split()[0]) for s in shards] != list(range(1, config["circle_shards"] + 1)):
+            raise ValueError("CircleCI partitions must cover all e2e shards")
+        receipt.update(part=part, pipeline_id=os.environ["ACCEPTANCE_PIPELINE_ID"])
+        directory = directory / f"part-{part}"
+        commands = {k: v for k, v in commands.items()
+                    if (k == f"e2e-{part}" if part else not k.startswith("e2e-"))}
+    elif origin == "circleci" and config.get("circle_shards"):
+        raise ValueError("Use CircleCI partitions")
     directory.mkdir(parents=True, exist_ok=False)
     env = {k: v for k, v in os.environ.items() if k not in ["GH_TOKEN", "GITHUB_TOKEN", "IPINFO_TOKEN"]}
-    for key in ["CI_E2E_SECTIONS", "E2E_SUITE", "E2E_DB_SUFFIX", "CLOUD_BROWSER_RUN_ID", "PROTO_TAG"]:
+    for key in ["CI_E2E_SECTIONS", "CI_E2E_SHARD", "E2E_SUITE", "E2E_DB_SUFFIX", "CLOUD_BROWSER_RUN_ID", "PROTO_TAG"]:
         env.pop(key, None)
+    if part is not None:
+        env["E2E_TAG"] = "e2e"
     env["CI_ACCEPTANCE_DIR"] = str(directory.resolve())
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env.setdefault("COMPOSE_PROJECT_NAME", f"ci-accept-{checkout['sha'][:8]}-{int(time.time())}")
     try:
-        for name, script in config["stages"].items():
+        for name, script in commands.items():
             started = time.monotonic()
             path = directory / f"{name}.log"
             if name == "containers" and config.get("resume_image"):
@@ -302,6 +359,10 @@ def run(config, directory):
         subprocess.run(["bash", "-euo", "pipefail", "-c", config["cleanup"]], env=env, check=True)
     if source() != checkout:
         raise ValueError("The checkout changed during acceptance.")
+    if part is not None:
+        receipt["candidate"] = json.loads((directory.parent / "part-0/candidate/candidate.json").read_text())
+        write_json(directory / "receipt.json", receipt)
+        return
     receipt["complete"] = True
     receipt["finished"] = now().isoformat()
     validate(receipt, config, checkout["sha"], checkout["tree"])
@@ -311,6 +372,7 @@ def run(config, directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["run", "publish", "lookup", "resolve", "circle"])
+    parser.add_argument("--part", type=int)
     parser.add_argument("--directory", type=Path, default=Path(".local/acceptance"))
     parser.add_argument("--sha", default=os.environ.get("GITHUB_SHA"))
     parser.add_argument("--require", action="store_true")
@@ -318,9 +380,11 @@ def main():
     args = parser.parse_args()
     config = policy()
     if args.action == "run":
-        run(config, args.directory)
+        run(config, args.directory, args.part)
         return
     if args.action == "publish":
+        if os.environ.get("CIRCLECI") == "true" and config.get("circle_shards"):
+            assemble(config, args.directory)
         publish(args.directory / "receipt.json", config, args.resume_image)
         return
     revision = args.sha or command("git", "rev-parse", "HEAD")

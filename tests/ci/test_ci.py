@@ -65,6 +65,38 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.validate()
 
+    def test_split_circleci_requires_every_shard_of_one_candidate(self):
+        self.config["circle_shards"] = 2
+        self.config["image"] = "ghcr.io/owner/repo"
+        self.receipt.update(origin="circleci", job_id="12", pipeline_id="pipeline", tools={},
+                            node_revision="d" * 40, complete=False,
+                            candidate={"image": self.config["image"], "revision": SHA,
+                                       "platforms": ["linux/amd64", "linux/arm64"], "digest": "sha256:" + "f" * 64})
+        commands = verify.stage_commands(self.config, "circleci")
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(verify, "source", return_value=self.receipt["source"]), \
+             patch.dict("os.environ", ACCEPTANCE_PIPELINE_ID="pipeline", CIRCLE_BUILD_NUM="4"):
+            root = Path(tmp)
+            (root / "part-0/candidate").mkdir(parents=True)
+            verify.write_json(root / "part-0/candidate/candidate.json", self.receipt["candidate"])
+            for i, names in enumerate([["checks", "images"], ["e2e-1"], ["e2e-2"]]):
+                part = root / f"part-{i}"
+                part.mkdir(exist_ok=True)
+                stages = []
+                for name in names:
+                    (part / f"{name}.log").write_bytes(b"ok")
+                    stages.append(dict(name=name, exit_code=0, command_sha256=verify.sha256(commands[name].encode()),
+                                       log_sha256=verify.sha256(b"ok")))
+                checkpoint = dict(self.receipt, job_id=str(i+1), part=i, stages=stages)
+                verify.write_json(part / "receipt.json", checkpoint)
+            for change in (dict(pipeline_id="other"), dict(candidate={}), dict(stages=[]), dict(job_id="1")):
+                verify.write_json(part / "receipt.json", {**checkpoint, **change})
+                with self.assertRaises(ValueError):
+                    verify.assemble(self.config, root)
+            verify.write_json(part / "receipt.json", checkpoint)
+            verify.assemble(self.config, root)
+            self.assertTrue(json.loads((root / "receipt.json").read_text())["complete"])
+
     def test_accepts_complete_exact_source(self):
         self.assertIs(self.validate(), self.receipt)
 
