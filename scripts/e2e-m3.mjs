@@ -75,11 +75,23 @@ if (process.env.E2E_FORCE_ENROLL === "1") {
   );
   await run("docker", [...compose, "start", "node"]);
 }
-await waitFor("capable online node", async () =>
+const edgeNode = await waitFor("capable online node", async () =>
   (await api("GET", "/nodes")).find(
-    (n) => n.clusterId === cluster.id && n.online && n.supportedFeatures.includes("http3-v1"),
+    (n) =>
+      n.name === "edge-e2e-1" &&
+      n.clusterId === cluster.id &&
+      n.online &&
+      n.supportedFeatures.includes("http3-v1"),
   ),
 );
+// Pebble resolves the Compose alias to a private address, not the VM's public IP.
+const container = (await run("docker", [...compose, "ps", "-q", "node"])).trim();
+const networks = JSON.parse(
+  await run("docker", ["inspect", "--format", "{{json .NetworkSettings.Networks}}", container]),
+);
+const address = Object.values(networks).find((n) => n.Aliases?.includes(domain))?.IPAddress;
+assert.ok(address, `missing Compose address for ${domain}`);
+await api("PUT", `/nodes/${edgeNode.id}/addresses`, { addresses: [{ address, level: 0 }] });
 let site = (await api("GET", "/sites")).items.find((s) => s.domains.includes(domain));
 if (!site)
   site = (
