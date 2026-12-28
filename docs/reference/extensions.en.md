@@ -57,7 +57,7 @@ UTF-8 JSON, at most 64 KiB. Unknown top-level members are rejected (so that a ne
 | Member | Rule |
 | --- | --- |
 | `format` | Exactly `edgeweir-node-extension-v1` |
-| `id` | `^[a-z][a-z0-9-]{1,38}[a-z0-9]$`; not `edgeweir`, `core`, `challenge`, `session`, `health`, `ext` |
+| `id` | `^[a-z][a-z0-9-]{1,38}[a-z0-9]$`. Reserved IDs include `edgeweir`, `core`, `challenge`, `session`, `health`, `ext`, `settings`, `verify` |
 | `version` | Semantic Versioning 2.0.0 without build metadata (`1.2.3`, `1.2.3-rc.1`) |
 | `publisher` | `^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$`, usually a domain the publisher controls; must equal the publisher of the signing key |
 | `name` | Map of locale (`en` required, `zh-CN` optional) to ≤ 64 characters |
@@ -229,6 +229,23 @@ Files under `assets/` are served at `/.edgeweir/ext/<id>/assets/<path>` (GET / H
 - Rule fields `ext.<id>.<name>` are usable in the request phases (`request-transform`, `redirect`, `config`, `waf-custom`, `ratelimit`, `origin`) and require `extensions-v1`. A rule may use a field only while the extension is installed and declares it; unset fields read as `""`, `0` or `false`.
 - Access logs carry `ext.<id>.<name>` log fields and `ext.<id>.verdict` (`deny`, `challenge`, `allow`, `respond`) when set.
 - Minute statistics carry per-site counters `ext.<id>.<name>` and `ext.<id>.faults`.
+
+#### Site extension counters
+
+`GET /api/v1/sites/{siteId}/extensions/{id}/stats?range=24h` accepts a read or write AccessKey in `x-api-key`. The required `range` is `24h` or `7d`. The response sums reported counters across nodes for this site and extension ID, keeping the full keys.
+
+```json
+{
+  "from": "2026-12-19T09:35:00.000Z",
+  "to": "2026-12-20T09:35:00.000Z",
+  "totals": { "ext.hello-header.greeted": 7 }
+}
+```
+
+- The UTC interval `[from,to)` ends at the start of the current minute. Valid late reports update totals. Duplicate and older batch sequences are ignored. Nodes can only report for sites in their own cluster.
+- Counters share the seven-day retention and cleanup of minute records. Disabling, upgrading, uninstalling or reinstalling an extension preserves history under the same ID. Missing data returns 200 with `totals: {}`, including sites with no installation, traffic or reports yet. These diagnostic counters cannot establish installation status or traffic volume.
+- IDs follow the manifest rules. Names match `^[a-z][a-z0-9_]{0,31}$`. Invalid keys, zeros and values outside the positive safe integer range are ignored. Sums saturate at `9007199254740991`. Each node-site minute and each query keep the first 64 full keys in byte order.
+- Missing or invalid credentials return 401, service accounts 403. An invalid site UUID, extension ID or range returns 400. A missing site returns 404 (`SITE_NOT_FOUND`).
 
 ## Example
 
@@ -459,7 +476,7 @@ Requests handed to the sidecar get block reason none, access log field `ext.<id>
 
 ### Site data
 
-Extensions with `data` accept opaque items per site, uploaded through the console API by whoever manages the site, never signed by the publisher (function bundles, per-site secrets):
+Extensions with `data` accept opaque items per site, uploaded through the console API by whoever manages the site, never signed by the publisher (program bundles, pre-encrypted site data):
 
 | Route | Notes |
 | --- | --- |
@@ -467,7 +484,7 @@ Extensions with `data` accept opaque items per site, uploaded through the consol
 | `PUT /sites/{siteId}/extensions/{id}/data/{name}` | Body `{ "content": "<base64>" }` (requests up to 34 MiB); name `^[a-z0-9][a-z0-9._-]{0,63}$`; limits from the manifest's `data`; audited (`site.extension_data_put`), publishes a revision |
 | `DELETE /sites/{siteId}/extensions/{id}/data/{name}` | Audited (`site.extension_data_delete`), publishes a revision |
 
-Items are stored in the console's database. Configuration carries `{name, sha256, size}` per site and extension; nodes fetch missing items by digest over the node channel (`GetExtensionData`, mTLS, in chunks of 4 MiB), check the digest, and store them under `<id>/data/<site id>/<name>` in the sidecar directory, readable by the node's user and the sidecar user's group only, deleting items no configuration references. Data changes are hot: no nginx reload.
+Items are stored in the console's database. Configuration carries `{name, sha256, size}` per site and extension; nodes fetch missing items by digest over the node channel (`GetExtensionData`, mTLS, in chunks of 4 MiB), check the digest, and store them under `<id>/data/<site id>/` in the sidecar directory, readable by the node's user and the sidecar user's group only. Filenames may include a digest. Always use the current index entry’s `data[].path`. Never construct paths from `name`. Old files are cleaned up after the batch commits. Data changes are hot: no nginx reload.
 
 The sidecar learns about sites, configuration and data from `$EDGEWEIR_EXT_DATA/index.json`, written atomically after every item of a revision is present, followed by `SIGHUP`:
 
@@ -477,11 +494,21 @@ The sidecar learns about sites, configuration and data from `$EDGEWEIR_EXT_DATA/
     "data": [{ "name": "fn-main.wasm", "sha256": "…", "size": 9123456, "path": "/var/lib/edgeweir-node-sidecar/<id>/data/<site id>/fn-main.wasm" }] } } }
 ```
 
-Only sites that turn the extension on appear. Site configuration is visible to Lua and the console API (masked `x-secret` values aside); secrets belong in data items.
+Only sites that turn the extension on appear. Site configuration is visible to Lua and the console API (masked `x-secret` values aside); data items are stored as supplied. Base64, digests and x-secret masking do not encrypt data at rest. Encrypt sensitive values before upload and bind them to the site, extension, purpose and revision. Supply independent decryption material only to authorized sidecars. Keep plaintext keys out of configuration, names, logs, receipts and backups. Disabling a site, binding, extension or all extensions prevents new retrieval of the affected site data and secrets. Handle copies on offline nodes separately.
 
 ### Node state details
 
-Each extension's node state carries `details` (JSON, ≤ 4 KiB): `sidecar` (state, pid, restarts, last exit, since), and whatever the sidecar returns from `GET /status` on its socket under `sidecar.status` (≤ 2 KiB, polled every 30 s). An implementation of `extensions-node-v1` must also report `listeners` (`{name: {port, state: "listening" | "failed", message}}`); a details member alone does not establish listener support.
+Each extension's node state carries `details` (JSON up to 4 KiB excluding site receipts): `sidecar` (state, pid, restarts, last exit, since), and whatever the sidecar returns from `GET /status` on its socket under `sidecar.status` (≤ 2 KiB, polled every 30 s). An implementation of `extensions-node-v1` must also report `listeners` (`{name: {port, state: "listening" | "failed", message}}`); a details member alone does not establish listener support.
+
+A sidecar may advertise `receipts: 1` in `/status`. The node reads `GET /receipts?offset=0&limit=64` over the local socket with stable site order and a single revision across pages. Successful loads appear in `nodes[].details.sidecar.receipts` on `GET /extensions/{id}`, keyed by lowercase site UUID with a 64-character lowercase hexadecimal SHA-256 value. The limit is 512 sites and 64 KiB for the entire details object including receipts. Invalid, oversized or out-of-scope maps are discarded as a whole. Each digest must match a current data item for that exact site and extension. A site with no loaded data may have a verified process without a digest.
+
+For per-site processes, treat only `isolated: true`, `isolation_mode: "per-site"` and `isolation_verified: true` together as a positive report. The console checks the node's authenticated heartbeat and current revision receipt. The sidecar must be running with a valid receipt map, `status.receipts: 1` and a matching `status.revision`. A failed load contributes to `status.failed_sites` and has no digest. The sum of failed loads and loaded digests must not exceed the site count. Both `verified_sites` and `status.sites` must equal the number of enabled site bindings in that cluster. A shared process cannot establish per-site isolation. A downgrade, stale report or invalid receipt removes the positive evidence. The node checks kernel enforcement locally.
+
+`status.binding_lease: 1` reports support for short-lived binding leases on that revision. It gives no assurance that any particular lease remains valid. Verify expiry and revocation with the independent issuer, including after restoring a backup. Do not send key material or bearer tokens in status.
+
+Per-site isolation requires `--sidecar-mode per-site`, a dedicated unprivileged user and cgroup v2. Set `Delegate=yes` and `DelegateSubgroup=agent` in the systemd unit. The sidecar refuses to start if prerequisites are missing.
+
+Count only online nodes with healthy data planes running the target revision and loaded extension. Verify the running sidecar, package digest and expected digest for each site. Missing or mismatched receipts and legacy global status alone leave loading unconfirmed. A heartbeat describes the last observation and cannot rule out a later failure.
 
 ### Distribution changes in 1.1
 
@@ -492,3 +519,11 @@ Each extension's node state carries `details` (JSON, ≤ 4 KiB): `sidecar` (stat
 
 - Format and Lua API versions only grow: a node that supports Lua API 1 keeps every call above; new calls normally come with a higher `lua_api`; `ew.early_hints` stays on API 2 and requires the separate `extensions-early-hints-v1` node feature. The console refuses packages that need an API or feature a target node lacks.
 - Consoles reject manifests with unknown members, so a package for a later format fails verification instead of running half-understood.
+
+## Site extensions and local cache reads
+
+Declare Lua API 2, the cache_only capability, cache_check hook and a signed `"cache_only":{"header":"Example-Load-Tags","member":"read-local-v1"}` together. Use a Sec- or Example- header ending in -Tags and a case-sensitive 1–64 character member from letters, digits and `._~-`. Only response_headers and header_filter, endpoint and log can accompany the check. Require extensions-cache-only-v1. Each site's reserved SiteExtension entry _cache_only carries up to eight records in config_json.records (id, header, member, generation, ready), independently of packages and including incremental updates.
+
+Enable the signed package and PUT the site binding. Read protection.applied, total, revision and reason on the site's extensions. Repeat the same PUT after all active nodes have acknowledged the revision and loaded the package. Core probes each public address of every exact hostname over HTTPS on port 443 at `/.edgeweir/cache-check/<nonce>` with the marker. It follows no redirects and requires a proof from every node for every hostname. Wait for all activation receipts. Disable before changing ingress, then verify again. External routing and direct origin access require separate operator controls.
+
+cache_check(ew) reads only req.path, uri, scheme, host, header and the site and global config. Returning true permits a local lookup. Other hooks can read ew.cache_ready(), ew.public_response() and the terminal ew.cache_result() (hit, miss or blocked). Unsafe routes and missing fresh public objects get a local 503. Normal requests are unaffected. Disable, uninstall and rollback retain rejection records. Back up cache_guard, node configuration and trust material together. Restore protection before activation. Never remove protection or route old clients to incompatible nodes while old pages may still send markers. Site deletion removes the records.

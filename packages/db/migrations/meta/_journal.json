@@ -673,6 +673,20 @@
       "when": 1794902042936,
       "tag": "0095_natural_squirrel_girl",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1798248022378,
+      "tag": "0096_careful_gabe_jones",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1798248357169,
+      "tag": "0097_marvelous_puck",
+      "breakpoints": true
     }
   ]
 }

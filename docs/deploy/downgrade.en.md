@@ -2,6 +2,12 @@
 
 Conditions, steps, and risks of returning the console and nodes to an earlier version; crossing a migration needs the pre-upgrade backup.
 
+## Extensions and read-only cache requests
+
+Cluster revision rollback uses current extension installations, site bindings, data digests and key versions. To revert a package, select a trusted version separately. First convert routes and data to a format the older runtime accepts and confirm loading on every node. Keep revoked keys and withdrawn packages out of service.
+
+Stop generating markers before disabling the extension. While old pages can send markers, retain `cache_guard` and compatible nodes. Keep traffic away from unprotected older nodes and direct origin access. Isolate traffic before restoring a database that predates the guard migration until ingress can still reject marked misses.
+
 ## When a downgrade is possible
 
 | Between the two versions | Method | Data |

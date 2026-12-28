@@ -3662,8 +3662,10 @@ export type ExtensionStatus = Message<"edgeweir.node.v1.ExtensionStatus"> & {
   trips: bigint;
 
   /**
-   * JSON object, at most 4 KiB: "sidecar" {state, restarts, last_exit,
-   * since, status} and "listeners" (extension version 1.1).
+   * JSON object: "sidecar" {state, restarts, last_exit, since, status,
+   * isolated} and "listeners", up to 4 KiB. Optional sidecar.receipts
+   * maps at most 512 site UUIDs to loaded SHA-256 digests (lowercase
+   * hex). The entire object including receipts is at most 64 KiB.
    *
    * @generated from field: string details_json = 8;
    */

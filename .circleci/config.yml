@@ -1,0 +1,88 @@
+version: 2.1
+executors:
+  linux:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: large.gen2
+
+jobs:
+  acceptance:
+    executor: linux
+    steps:
+      - checkout:
+          method: full
+      - run: bash .circleci/setup.sh
+      - run:
+          name: Verify source, run complete acceptance and record immutable evidence
+          no_output_timeout: 90m
+          command: |
+            test "$(git rev-parse HEAD)" = "$CIRCLE_SHA1"
+            test "$CIRCLE_BRANCH" = master
+            test "$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME" = marvinli001/edgeweir
+            test "$(gh api user --jq .login)" = marvinli001
+            gh api "repos/marvinli001/edgeweir/statuses/$CIRCLE_SHA1" -f state=pending \
+              -f context=edgeweir/circleci-acceptance-v1 -f target_url="$CIRCLE_BUILD_URL"
+            python3 -m unittest discover -s tests/ci -p 'test_*.py'
+            python3 -u scripts/ci-verify.py run
+            printf '%s' "$GH_TOKEN" | docker login ghcr.io -u marvinli001 --password-stdin
+            python3 scripts/ci-verify.py publish
+      - run:
+          name: Report failed acceptance
+          when: on_fail
+          command: |
+            if [[ -n "${GH_TOKEN:-}" ]]; then
+              summary="CircleCI setup or acceptance failed"
+              receipt=.local/acceptance/receipt.json
+              if test -f "$receipt"; then
+                summary=$(jq -r '"CircleCI: " + .stages[-1].name + " exit " + (.stages[-1].exit_code|tostring)' "$receipt")
+              fi
+              gh api "repos/marvinli001/edgeweir/statuses/$CIRCLE_SHA1" -f state=failure -f description="$summary" \
+                -f context=edgeweir/circleci-acceptance-v1 -f target_url="$CIRCLE_BUILD_URL"
+            fi
+      - store_artifacts:
+          path: .local/acceptance/receipt.json
+          destination: acceptance/receipt.json
+      - store_artifacts:
+          path: .local/acceptance/checks.log
+          destination: acceptance/checks.log
+      - store_artifacts:
+          path: .local/acceptance/tests.log
+          destination: acceptance/tests.log
+      - store_artifacts:
+          path: .local/acceptance/certd.log
+          destination: acceptance/certd.log
+      - store_artifacts:
+          path: .local/acceptance/containers.log
+          destination: acceptance/containers.log
+
+  publish:
+    executor: linux
+    steps:
+      - checkout:
+          method: full
+      - run: bash .circleci/setup.sh
+      - run:
+          name: Check the accepted digest, request signing and promote
+          command: |
+            printf '%s' "$GH_TOKEN" | docker login ghcr.io -u marvinli001 --password-stdin
+            python3 scripts/ci-verify.py circle > /tmp/accepted.json
+            digest=$(jq -er '.candidate.digest' /tmp/accepted.json)
+            python3 scripts/ci-image.py smoke --digest "$digest"
+            bash .circleci/sign.sh master "$digest"
+            test "$(gh api repos/marvinli001/edgeweir/commits/master --jq .sha)" = "$CIRCLE_SHA1"
+            python3 scripts/ci-image.py promote --digest "$digest"
+            for tag in "$(bash scripts/image-version.sh)" latest; do
+              test "$(docker buildx imagetools inspect "ghcr.io/marvinli001/edgeweir:$tag" --format '{{json .Manifest}}' | jq -r .digest)" = "$digest"
+            done
+
+workflows:
+  release:
+    jobs:
+      - acceptance:
+          filters: &master
+            branches:
+              only: master
+      - publish:
+          requires: [acceptance]
+          serial-group: << pipeline.project.slug >>/release
+          filters: *master

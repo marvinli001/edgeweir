@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { isExtensionCounter, MAX_EXTENSION_COUNTERS } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
 import { eq, sql } from "drizzle-orm";
 import { lockStats, lockUsage } from "../lib/locks";
@@ -35,6 +36,7 @@ export interface ReportedMinuteStats {
   wafRules?: Record<string, number>;
   /** Id of a rule with the log action → matched requests (rule-log-v1). */
   loggedRules?: Record<string, number>;
+  extCounters?: Record<string, number>;
   /** Requests access authentication refused (access-auth-v1). */
   authFailures?: number;
   /** Bytes WebP / AVIF variants saved against their originals (image-convert-v1). */
@@ -58,6 +60,7 @@ interface Bucket extends DimensionBucket {
   top_ips: Record<string, number>;
   waf_rules: Record<string, number>;
   logged_rules: Record<string, number>;
+  ext_counters: Record<string, number>;
   auth_failures: number;
   image_bytes_saved: number;
   markdown_responses: number;
@@ -117,6 +120,7 @@ export async function ingestMinuteStats(
         top_ips: cleanTop(s.topIps, "ip"),
         waf_rules: cleanTop(s.wafRules, "rule"),
         logged_rules: cleanTop(s.loggedRules, "id"),
+        ext_counters: mergeExtensionCounters({}, s.extCounters),
         auth_failures: s.authFailures ?? 0,
         image_bytes_saved: s.imageBytesSaved ?? 0,
         markdown_responses: s.markdownResponses ?? 0,
@@ -137,6 +141,7 @@ export async function ingestMinuteStats(
     b.top_ips = mergeTop(b.top_ips, cleanTop(s.topIps, "ip"));
     b.waf_rules = mergeTop(b.waf_rules, cleanTop(s.wafRules, "rule"));
     b.logged_rules = mergeTop(b.logged_rules, cleanTop(s.loggedRules, "id"));
+    b.ext_counters = mergeExtensionCounters(b.ext_counters, s.extCounters);
     for (const [code, n] of Object.entries(s.statusCodes)) {
       if (/^[1-5][0-9]{2}$/.test(code))
         b.status_codes[code] = addTrafficCounter(b.status_codes[code] ?? 0, n);
@@ -147,14 +152,14 @@ export async function ingestMinuteStats(
   const t = schema.nodeMinuteStats;
   const result = await db.execute<{ site_id: string }>(sql`
     with stored as (
-    insert into ${t} (minute, node_id, site_id, requests, bytes_sent, bytes_received, cache_hits, cache_misses, status_codes, top_urls, top_ips, waf_rules, logged_rules, auth_failures, image_bytes_saved, markdown_responses, ${dimensionList})
+    insert into ${t} (minute, node_id, site_id, requests, bytes_sent, bytes_received, cache_hits, cache_misses, status_codes, top_urls, top_ips, waf_rules, logged_rules, ext_counters, auth_failures, image_bytes_saved, markdown_responses, ${dimensionList})
     select b.minute, ${node.id}::uuid, b.site_id, b.requests, b.bytes_sent, b.bytes_received,
            b.cache_hits, b.cache_misses, coalesce(b.status_codes, '{}'::jsonb), b.top_urls, b.top_ips, b.waf_rules, b.logged_rules,
-           b.auth_failures, b.image_bytes_saved, b.markdown_responses, ${dimensionList}
+           b.ext_counters, b.auth_failures, b.image_bytes_saved, b.markdown_responses, ${dimensionList}
     from jsonb_to_recordset(${JSON.stringify([...buckets.values()])}::jsonb) as b(
       minute timestamptz, site_id uuid, requests bigint, bytes_sent bigint, bytes_received bigint,
       cache_hits bigint, cache_misses bigint, status_codes jsonb, top_urls jsonb, top_ips jsonb, waf_rules jsonb, logged_rules jsonb,
-      auth_failures bigint, image_bytes_saved bigint, markdown_responses bigint, ${dimensionTypes})
+      ext_counters jsonb, auth_failures bigint, image_bytes_saved bigint, markdown_responses bigint, ${dimensionTypes})
     join ${schema.site} on ${schema.site.id} = b.site_id and ${schema.site.clusterId} = ${node.clusterId}::uuid
     on conflict (minute, node_id, site_id) do update set
       requests = least(9007199254740991::numeric, ${t}.requests::numeric + excluded.requests),
@@ -177,6 +182,9 @@ export async function ingestMinuteStats(
       logged_rules = (select coalesce(jsonb_object_agg(k,n),'{}'::jsonb) from (
         select k, least(9007199254740991::numeric, coalesce((${t}.logged_rules ->> k)::numeric,0)+coalesce((excluded.logged_rules ->> k)::numeric,0)) as n
         from jsonb_object_keys(${t}.logged_rules || excluded.logged_rules) as k order by n desc,k limit ${MAX_LOGGED_RULES}) q),
+      ext_counters = (select coalesce(jsonb_object_agg(k,n),'{}'::jsonb) from (
+        select k, least(9007199254740991::numeric, coalesce((${t}.ext_counters ->> k)::numeric,0)+coalesce((excluded.ext_counters ->> k)::numeric,0)) as n
+        from jsonb_object_keys(${t}.ext_counters || excluded.ext_counters) as k order by k collate "C" limit ${MAX_EXTENSION_COUNTERS}) q),
       ${dimensionUpsert("node_minute_stats")},
       -- Sum per-status counters key by key.
       status_codes = (
@@ -206,6 +214,18 @@ const dimensionTypes = sql.raw(
     ", ",
   ),
 );
+
+/** Keep the first names in byte order, like the agent and the upsert. */
+function mergeExtensionCounters(totals: Record<string, number>, incoming?: Record<string, number>) {
+  if (!incoming) return totals;
+  for (const [key, n] of Object.entries(incoming)) {
+    if (Number.isSafeInteger(n) && n > 0 && isExtensionCounter(key))
+      totals[key] = addTrafficCounter(totals[key] ?? 0, n);
+  }
+  const keys = Object.keys(totals);
+  for (const key of keys.sort().slice(MAX_EXTENSION_COUNTERS)) delete totals[key];
+  return totals;
+}
 
 /** Heavy hitters kept per site, node and minute (URLs and addresses; CRS rules below). */
 const MAX_TOP = 50;

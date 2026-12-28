@@ -17,6 +17,7 @@ import time
 import uuid
 
 CONTEXT = "edgeweir/instabox-acceptance-v1"
+CIRCLE_CONTEXT = "edgeweir/circleci-acceptance-v1"
 MAX_AGE = dt.timedelta(days=7)
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -112,8 +113,10 @@ def validate(receipt, config, revision, tree, at=None):
         raise ValueError("Wrong acceptance repository or format.")
     if receipt.get("source") != {"sha": revision, "tree": tree}:
         raise ValueError("Acceptance belongs to another source checkout.")
-    if receipt.get("policy") != config["hash"] or receipt.get("origin") != "instabox":
+    if receipt.get("policy") != config["hash"] or receipt.get("origin") not in ("instabox", "circleci"):
         raise ValueError("Acceptance policy or execution origin differs.")
+    if receipt["origin"] == "circleci" and not re.fullmatch(r"[1-9][0-9]*", str(receipt.get("job_id", ""))):
+        raise ValueError("Missing CircleCI job number.")
     if receipt.get("complete") is not True:
         raise ValueError("Acceptance did not finish successfully.")
     validate_runtime(receipt.get("tools", {}), config)
@@ -150,7 +153,7 @@ def validate(receipt, config, revision, tree, at=None):
 def lookup(config, revision):
     repo = config["repository"]
     statuses = [s for page in api(f"repos/{repo}/commits/{revision}/statuses?per_page=100", paginate=True) for s in page]
-    status = next((s for s in statuses if s.get("context") == CONTEXT), None)
+    status = next((s for s in statuses if s.get("context") in (CONTEXT, CIRCLE_CONTEXT)), None)
     if not status or status.get("state") != "success" or status.get("creator", {}).get("login") != repo.split("/")[0]:
         return None
     match = re.fullmatch(rf"https://api\.github\.com/repos/{re.escape(repo)}/git/blobs/([0-9a-f]{{40}})", status.get("target_url", ""))
@@ -162,6 +165,8 @@ def lookup(config, revision):
         raise ValueError("Acceptance evidence blob digest differs.")
     commit = api(f"repos/{repo}/git/commits/{revision}")
     receipt = validate(json.loads(raw), config, revision, commit["tree"]["sha"])
+    if status["context"] != (CIRCLE_CONTEXT if receipt["origin"] == "circleci" else CONTEXT):
+        raise ValueError("Acceptance issuer and receipt differ.")
     if config.get("image") and not receipt.get("candidate"):
         raise ValueError("Complete image acceptance must identify the tested candidate.")
     issued, finished = instant(status["created_at"]), instant(receipt["finished"])
@@ -229,8 +234,8 @@ def publish(receipt_path, config, resume=False):
     raw = json.dumps(receipt, sort_keys=True, separators=(",", ":"))
     blob = api(f"repos/{repo}/git/blobs", {"content": raw, "encoding": "utf-8"})
     api(f"repos/{repo}/statuses/{checkout['sha']}", {
-        "state": "success", "context": CONTEXT,
-        "description": "Complete InstaBox acceptance; source, policy and logs recorded",
+        "state": "success", "context": CIRCLE_CONTEXT if receipt["origin"] == "circleci" else CONTEXT,
+        "description": f"Complete {receipt['origin']} acceptance; source, policy and logs recorded",
         "target_url": f"https://api.github.com/repos/{repo}/git/blobs/{blob['sha']}",
     })
     write_json(receipt_path, receipt)
@@ -239,12 +244,21 @@ def publish(receipt_path, config, resume=False):
 
 
 def run(config, directory):
-    if sys.platform != "linux" or not Path("/data/locks/heavy.lock").exists():
-        raise ValueError("Run acceptance on InstaBox under /data/locks/heavy.lock.")
     checkout = source()
+    origin, job_id = "instabox", os.environ.get("INSTABOX_JOB_ID")
+    if os.environ.get("CIRCLECI") == "true":
+        if (os.environ.get("CIRCLE_BRANCH") != config["branch"]
+                or os.environ.get("CIRCLE_SHA1") != checkout["sha"]
+                or os.environ.get("CIRCLE_PROJECT_USERNAME", "") + "/" + os.environ.get("CIRCLE_PROJECT_REPONAME", "") != config["repository"]):
+            raise ValueError("Expected CircleCI for this repository's branch tip.")
+        origin, job_id = "circleci", os.environ["CIRCLE_BUILD_NUM"]
+    elif not Path("/data/locks/heavy.lock").exists():
+        raise ValueError("Run acceptance on CircleCI or on InstaBox under the heavy lock.")
+    if sys.platform != "linux":
+        raise ValueError("Acceptance requires Linux.")
     receipt = {"format": 1, "repository": config["repository"], "source": checkout,
-               "policy": config["hash"], "origin": "instabox", "started": now().isoformat(),
-               "run_id": uuid.uuid4().hex, "job_id": os.environ.get("INSTABOX_JOB_ID"),
+               "policy": config["hash"], "origin": origin, "started": now().isoformat(),
+               "run_id": uuid.uuid4().hex, "job_id": job_id,
                "tools": runtime_versions(config),
                "complete": False, "stages": []}
     validate_runtime(receipt["tools"], config)
@@ -254,7 +268,7 @@ def run(config, directory):
         if command("git", "-C", node, "rev-parse", "HEAD") != receipt["node_revision"] or command("git", "-C", node, "status", "--porcelain"):
             raise ValueError("The node checkout must be clean and match the pinned revision.")
     directory.mkdir(parents=True, exist_ok=False)
-    env = {k: v for k, v in os.environ.items() if k not in ["GH_TOKEN", "GITHUB_TOKEN"]}
+    env = {k: v for k, v in os.environ.items() if k not in ["GH_TOKEN", "GITHUB_TOKEN", "IPINFO_TOKEN"]}
     for key in ["CI_E2E_SECTIONS", "E2E_SUITE", "E2E_DB_SUFFIX", "CLOUD_BROWSER_RUN_ID", "PROTO_TAG"]:
         env.pop(key, None)
     env["CI_ACCEPTANCE_DIR"] = str(directory.resolve())
@@ -296,7 +310,7 @@ def run(config, directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["run", "publish", "lookup", "resolve"])
+    parser.add_argument("action", choices=["run", "publish", "lookup", "resolve", "circle"])
     parser.add_argument("--directory", type=Path, default=Path(".local/acceptance"))
     parser.add_argument("--sha", default=os.environ.get("GITHUB_SHA"))
     parser.add_argument("--require", action="store_true")
@@ -312,12 +326,18 @@ def main():
     revision = args.sha or command("git", "rev-parse", "HEAD")
     if not HEX40.fullmatch(revision):
         raise ValueError("Expected a full source commit SHA.")
+    if args.action == "circle":
+        receipt = lookup(config, revision)
+        if not receipt or receipt["origin"] != "circleci":
+            raise ValueError("Complete CircleCI acceptance required for this revision.")
+        print(json.dumps(receipt))
+        return
     result = {"verified": False, "candidate_run_id": "", "candidate_digest": ""}
     try:
         try:
             receipt = lookup(config, revision)
         except (KeyError, ValueError, subprocess.CalledProcessError) as error:
-            print(f"No reusable InstaBox result: {error}", file=sys.stderr)
+            print(f"No reusable acceptance result: {error}", file=sys.stderr)
             receipt = None
         accepted_run = ci_run(config, revision) if args.action == "resolve" and not receipt else None
         result["verified"] = bool(receipt or accepted_run)

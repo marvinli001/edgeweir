@@ -485,12 +485,48 @@ describe("node extensions", async () => {
       "EXTENSION_KEY_IN_USE",
     );
     await admin.rules.save({ id: siteId, rules: [] });
+    await ctx.db.insert(schema.nodeMinuteStats).values({
+      minute: new Date(Math.floor(Date.now() / 60_000) * 60_000 - 60_000),
+      nodeId,
+      siteId,
+      extCounters: { "ext.hello-header.greeted": 7, "ext.hello-header-v2.greeted": 9 },
+    });
     expect(await admin.extensions.uninstall({ id: "hello-header" })).toEqual({ ok: true });
     const config = await ir();
     expect(config.extensions).toEqual([]);
     expect(config.requiredFeatures).not.toContain(EXTENSIONS_FEATURE);
     expect(config.sites.find((s) => s.id === siteId)?.extensions).toEqual([]);
     expect(await admin.extensionKeys.remove({ kid: key?.kid ?? "" })).toEqual({ ok: true });
+  });
+
+  it("serves history after uninstall to a read AccessKey and validates the path and range", async () => {
+    const reader = await admin.accessKeys.create({ name: "stats-reader", scope: "read" });
+    const account = await admin.serviceAccounts.create({ name: "stats", scopes: ["sites:read"] });
+    const service = await admin.serviceAccounts.createKey({ id: account.id });
+    const get = (key: string, id = "hello-header", query = "?range=24h", site = siteId) =>
+      app.request(`${origin}/api/v1/sites/${site}/extensions/${id}/stats${query}`, {
+        headers: { "x-api-key": key },
+      });
+    expect((await get("")).status).toBe(401);
+    expect((await get(service.secret)).status).toBe(403);
+    for (const id of ["core", "hello_header", "Xyz", "ab", "abc."]) {
+      expect((await get(reader.key, id)).status).toBe(400);
+    }
+    expect((await get(reader.key, "hello-header", "")).status).toBe(400);
+    expect((await get(reader.key, "hello-header", "?range=30d")).status).toBe(400);
+    const missing = await get(reader.key, "hello-header", "?range=7d", crypto.randomUUID());
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ code: "SITE_NOT_FOUND" });
+    const response = await get(reader.key);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      from: expect.stringMatching(/:00\.000Z$/),
+      to: expect.stringMatching(/:00\.000Z$/),
+      totals: { "ext.hello-header.greeted": 7 },
+    });
+    const empty = await get(reader.key, "never-installed", "?range=7d");
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toMatchObject({ totals: {} });
   });
 
   it("audits every change", async () => {

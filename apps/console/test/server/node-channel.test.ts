@@ -30,8 +30,10 @@ import {
 import * as x509 from "@peculiar/x509";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../../src/server/app";
 import { type NodeChannel, startNodeChannel } from "../../src/server/node-channel/server";
 import { MAX_WATCH_STREAMS } from "../../src/server/node-channel/service";
+import { createAccessKey } from "../../src/server/services/access-keys";
 import { logsCsv, queryLogs } from "../../src/server/services/access-logs";
 import { createCacheTask, getCacheTask } from "../../src/server/services/cache-tasks";
 import { createClusterTx } from "../../src/server/services/clusters";
@@ -866,6 +868,7 @@ describe("node channel", async () => {
           requests: 2n,
           cacheHits: 1n,
           statusCodes: { 200: 2n },
+          extCounters: { "ext.hello-header.greeted": 2n, "ext.hello-header.faults": 1n },
           wafRules: [{ value: "942100", count: 2n }],
           loggedRules: [{ value: "00000000-0000-4000-8000-00000000106a", count: 2n }],
         },
@@ -874,6 +877,7 @@ describe("node channel", async () => {
           siteId: own.site.id,
           requests: 3n,
           statusCodes: { 200: 1n, 404: 2n },
+          extCounters: { "ext.hello-header.greeted": 3n, "ext.hello-header.bad": 2n ** 53n },
           wafRules: [
             { value: "942100", count: 1n },
             { value: "920350", count: 1n },
@@ -883,7 +887,12 @@ describe("node channel", async () => {
             { value: "not-a-rule-id", count: 5n },
           ],
         },
-        { minute, siteId: foreign.site.id, requests: 7n },
+        {
+          minute,
+          siteId: foreign.site.id,
+          requests: 7n,
+          extCounters: { "ext.hello-header.greeted": 7n },
+        },
       ],
     });
     expect(stats.accepted).toBe(2);
@@ -931,8 +940,24 @@ describe("node channel", async () => {
         statusCodes: { "200": 3, "404": 2 },
         wafRules: { "942100": 3, "920350": 1 },
         loggedRules: { "00000000-0000-4000-8000-00000000106a": 5 },
+        extCounters: { "ext.hello-header.greeted": 5, "ext.hello-header.faults": 1 },
       }),
     ]);
+    const reader = await createAccessKey(
+      ctx,
+      actor.id,
+      { name: "stats", scope: "read", requestsPerMinute: null },
+      actor,
+    );
+    const app = createApp(ctx);
+    const path = `/api/v1/sites/${own.site.id}/extensions/hello-header/stats`;
+    for (const range of ["24h", "7d"]) {
+      const response = await app.request(`${ctx.env.EDGEWEIR_PUBLIC_URL}${path}?range=${range}`, {
+        headers: { "x-api-key": reader.key },
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ totals: counted[0]?.extCounters });
+    }
   });
 
   it("stores the error codes nodes report and returns them with the text (CP-M9)", async () => {

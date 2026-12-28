@@ -16,6 +16,9 @@ export interface Logger {
 }
 
 function serialize(value: unknown): unknown {
+  // Drizzle embeds bound values in both the message and the first stack lines.
+  if (value instanceof Error && "query" in value && "params" in value)
+    return { name: value.name, message: "Database query failed" };
   if (value instanceof Error)
     return { message: value.message, name: value.name, stack: value.stack };
   if (typeof value === "bigint") return value.toString();

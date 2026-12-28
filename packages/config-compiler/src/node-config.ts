@@ -4,6 +4,7 @@ import {
   type AiCrawlerCatalogue,
   AiCrawlerCatalogueSchema,
   AiCrawlerSchema,
+  CacheKeyQuery,
   CacheZoneNodeSizeSchema,
   CacheZoneSchema,
   type CertificateRef,
@@ -56,6 +57,7 @@ import {
   type OfflineHostModel,
   OriginAuthorityMissingError,
   type PlatformErrorPagesModel,
+  type SiteModel,
 } from "./models";
 import { compileRules } from "./rules";
 import { compileSite, rulesReadBody } from "./site";
@@ -233,11 +235,33 @@ function compileAiCrawlers(
   });
 }
 
+export function cacheGuardConflict(site: Site): boolean {
+  return !!(
+    site.authRules.length ||
+    site.waf ||
+    site.apiSecurityJson ||
+    site.clientCertificate ||
+    site.originPool?.sessionAffinity ||
+    site.originPool?.grpc ||
+    site.rangeSlice ||
+    site.markdown ||
+    site.imageConvert ||
+    site.maintenance ||
+    site.cacheKey?.excludeHost ||
+    (site.cacheKey?.query && site.cacheKey.query !== CacheKeyQuery.ALL)
+  );
+}
+
 /**
  * Delivers node extensions and those the cluster's sites turn on, in hook order, and
  * each site's list in the same order; nothing (and no kill switch) without one.
  */
-function compileExtensions(config: NodeConfig, input: CompileInput): void {
+export function compileExtensions(
+  config: NodeConfig,
+  input: Pick<CompileInput, "extensions" | "extensionsDisabled"> & {
+    sites: Pick<SiteModel, "id" | "extensions" | "cacheGuards">[];
+  },
+): void {
   const bySite = new Map(input.sites.map((site) => [site.id, site.extensions ?? []]));
   const used = new Set(
     config.sites.flatMap((site) => (bySite.get(site.id) ?? []).map((e) => e.id)),
@@ -247,7 +271,9 @@ function compileExtensions(config: NodeConfig, input: CompileInput): void {
       ? extension.enabled && !input.extensionsDisabled
       : used.has(extension.id),
   );
-  if (extensions.length === 0) return;
+  config.requiredFeatures = config.requiredFeatures.filter(
+    (f) => f !== EXTENSIONS_EARLY_HINTS_FEATURE,
+  );
   if (extensions.some((extension) => extension.capabilities?.includes("early_hints"))) {
     config.requiredFeatures.push(EXTENSIONS_EARLY_HINTS_FEATURE);
   }
@@ -282,7 +308,8 @@ function compileExtensions(config: NodeConfig, input: CompileInput): void {
           : [],
     }),
   );
-  config.extensionsDisabled = input.extensionsDisabled ?? false;
+  config.extensionsDisabled = !!input.extensionsDisabled && extensions.length > 0;
+  const guards = new Map(input.sites.map((s) => [s.id, s.cacheGuards]));
   for (const site of config.sites) {
     site.extensions = (bySite.get(site.id) ?? [])
       .filter((entry) => order.has(entry.id))
@@ -300,6 +327,18 @@ function compileExtensions(config: NodeConfig, input: CompileInput): void {
           ),
         }),
       );
+    const records = guards.get(site.id);
+    if (records?.length) {
+      const safe = cacheGuardConflict(site)
+        ? records.map((r) => ({ ...r, ready: false }))
+        : records;
+      site.extensions.push(
+        create(SiteExtensionSchema, {
+          id: "_cache_only",
+          configJson: JSON.stringify({ records: safe }),
+        }),
+      );
+    }
   }
 }
 

@@ -1,6 +1,6 @@
 {
-  "id": "46e090cf-60ed-4ede-b717-4c19c2260ccc",
-  "prevId": "f010095f-14c1-4580-a559-2376047e004c",
+  "id": "87040524-1b7d-43b6-ac98-328b0697a909",
+  "prevId": "d3f0f76f-19cb-41a6-b58a-19fcb512cd70",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3401,6 +3401,106 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.cache_guard": {
+      "name": "cache_guard",
+      "schema": "",
+      "columns": {
+        "site_id": {
+          "name": "site_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "extension_id": {
+          "name": "extension_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "header": {
+          "name": "header",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "member": {
+          "name": "member",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "generation": {
+          "name": "generation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "activation": {
+          "name": "activation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        }
+      },
+      "indexes": {
+        "cache_guard_marker": {
+          "name": "cache_guard_marker",
+          "columns": [
+            {
+              "expression": "site_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "header",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "member",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "cache_guard_site_id_site_id_fk": {
+          "name": "cache_guard_site_id_site_id_fk",
+          "tableFrom": "cache_guard",
+          "tableTo": "site",
+          "columnsFrom": [
+            "site_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "cache_guard_site_id_extension_id_pk": {
+          "name": "cache_guard_site_id_extension_id_pk",
+          "columns": [
+            "site_id",
+            "extension_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.cache_rule": {
       "name": "cache_rule",
       "schema": "",
@@ -5355,6 +5455,13 @@
         },
         "logged_rules": {
           "name": "logged_rules",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "ext_counters": {
+          "name": "ext_counters",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,

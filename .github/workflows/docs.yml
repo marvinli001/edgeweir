@@ -1,18 +1,10 @@
 name: Docs
 
 # Builds the documentation site (doc/, Fumadocs static export) from the
-# repository's Markdown and publishes master to GitHub Pages:
+# repository's Markdown and manually publishes master to GitHub Pages:
 #   https://marvinli001.github.io/edgeweir/
 # Pull requests only build it, which also fails on broken relative links.
 on:
-  push:
-    branches: [master]
-    paths:
-      - "doc/**"
-      - "docs/**"
-      - ".github/assets/**"
-      - "*.md"
-      - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "doc/**"

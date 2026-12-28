@@ -2,6 +2,27 @@
 
 Backup and restore of the database, master key, ClickHouse, and node state; node resynchronization, restore acceptance, and restore drills.
 
+## Extension recovery checks
+
+Keep the full PostgreSQL snapshot including `cache_guard`, site bindings, data items, packages, trusted keys and revisions. Protect backups as sensitive data. Keep decryption keys and revocations separately. Restore on an isolated network and reconcile revocations, rotations and cache constraints introduced since the snapshot. Keep ingress isolated while protection or key validity is uncertain. Disregard historical heartbeats in the snapshot.
+
+Restore current signed packages, ciphertext and keys for authorized targets. Republish and wait for fresh healthy heartbeats. Verify the target revision, content hash and site receipts on each node. Check marked requests, ordinary traffic and rejection of revoked bindings before resuming scheduling.
+
+## Retiring plaintext extension data
+
+Revoke the exposed value at its issuer. On an isolated restore, disable the site binding through the API, then stop the console, nodes and other writers. Use an image containing the cleanup command with only the restored `DATABASE_URL`. Pipe the exact old value from the secret manager to each command separately. Do not add a newline or put the value on disk or in command arguments. Use the site UUID, extension ID, data name and old SHA-256 from the site data inventory.
+
+```sh
+node dist/server/extension-cleanup.js scan
+node dist/server/extension-cleanup.js dry-run "$SITE" "$EXT" "$ITEM" "$OLD_SHA"
+node dist/server/extension-cleanup.js retire "$SITE" "$EXT" "$ITEM" "$OLD_SHA"
+node dist/server/extension-cleanup.js verify
+```
+
+`scan` and `verify` read global and site extension configuration, data, revisions, node extension status, audit, access and node logs, cache tasks and the pg-boss job table when present. They report matching row counts per table. Verification exits 2 on residual hits and 1 on failure. Checks cover the supplied bytes and their JSON escapes only. Check other encodings, unknown values, external logs, node files and offline backups separately. Quarantine affected history and immutable backups and repeat cleanup on restore.
+
+`dry-run` is read-only. Retirement requires an inactive binding, a match and identical expected, stored and computed digests. Deletion and the redacted audit entry commit together. Retry with the same arguments after interruption. Already retired items return `absent`. Republish ciphertext and valid bindings through the API. Keep secrets out of configuration even for masked fields. After verification, restore a logical backup into a fresh database and check node receipts and visitor responses. Keep old database files, WAL and media isolated.
+
 ## What to back up
 
 | Object | Location | Method | Constraint |

@@ -41,6 +41,16 @@ class EvidenceTests(unittest.TestCase):
     def validate(self):
         return verify.validate(self.receipt, self.config, SHA, TREE, self.at)
 
+    def test_circleci_requires_job_and_all_stages(self):
+        self.receipt["origin"] = "circleci"
+        with self.assertRaises(ValueError):
+            self.validate()
+        self.receipt["job_id"] = "123"
+        self.assertIs(self.validate(), self.receipt)
+        self.receipt["stages"].pop()
+        with self.assertRaises(ValueError):
+            self.validate()
+
     def test_accepts_complete_exact_source(self):
         self.assertIs(self.validate(), self.receipt)
 

@@ -50,9 +50,10 @@ import {
   SecurityEventKind,
   TaskState,
 } from "@edgeweir/proto";
-import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { accessAuthSecretBinding } from "../lib/access-auth-secrets";
 import type { AppContext } from "../lib/context";
+import { checkSidecarEvidence, isStatusObject } from "../lib/extension-status";
 import { heartbeatSeconds } from "../lib/node-online";
 import { PURGE_KEY, siteSecretBinding } from "../lib/site-secrets";
 import { NODE_CERT_LIFETIME_DAYS, NODE_ORGANIZATION } from "../pki/ca";
@@ -80,7 +81,12 @@ import { challengeKeySecrets } from "../services/challenge-keys";
 import { nodeProviderSecrets } from "../services/challenge-providers";
 import { mirrorMinuteStats } from "../services/clickhouse";
 import { claimEnrollmentToken, findEnrollmentToken } from "../services/enrollment";
-import { dataForNode, packageForNode, secretsForNode } from "../services/extensions";
+import {
+  dataForNode,
+  getExtensionSettings,
+  packageForNode,
+  secretsForNode,
+} from "../services/extensions";
 import { locateAddressOf, nodeIpRows } from "../services/node-addresses";
 import {
   hasDebugLogTasks,
@@ -184,14 +190,33 @@ function toNodeBanStatus(status: BanStatus, now: Date): schema.NodeBanStatus {
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const EXTENSION_ID_RE = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
 
-/** ExtensionStatus.details_json as stored: a JSON object of at most 4 KiB, else nothing. */
-function extensionDetails(json: string): Record<string, unknown> | undefined {
-  if (!json || Buffer.byteLength(json) > 4096) return undefined;
+/** Only the bounded receipt map can extend a legacy 4 KiB status. */
+function extensionDetails(json: string, applied: boolean): Record<string, unknown> | undefined {
+  if (!json || Buffer.byteLength(json) > 65536) return undefined;
   try {
     const value: unknown = JSON.parse(json);
-    return typeof value === "object" && value !== null && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : undefined;
+    if (!isStatusObject(value)) return undefined;
+    const sidecar = value.sidecar;
+    if (!isStatusObject(sidecar)) return Buffer.byteLength(json) <= 4096 ? value : undefined;
+    const receipts = sidecar.receipts;
+    delete sidecar.receipts;
+    if (Buffer.byteLength(JSON.stringify(value)) > 4096) return undefined;
+    if (
+      applied &&
+      sidecar.state === "running" &&
+      isStatusObject(receipts) &&
+      Object.keys(receipts).length <= 512 &&
+      Object.entries(receipts).every(
+        ([site, sha]) =>
+          UUID_RE.test(site) &&
+          site === site.toLowerCase() &&
+          typeof sha === "string" &&
+          SHA256_RE.test(sha),
+      )
+    )
+      sidecar.receipts = receipts;
+    else checkSidecarEvidence(sidecar, null, 0);
+    return value;
   } catch {
     return undefined;
   }
@@ -636,6 +661,7 @@ export function createNodeService(
                 loggedRules: Object.fromEntries(
                   s.loggedRules.map((v) => [v.value, Number(v.count)]),
                 ),
+                extCounters: counts(s.extCounters),
                 authFailures: Number(s.authFailures),
                 imageBytesSaved: Number(s.imageBytesSaved),
                 markdownResponses: Number(s.markdownResponses),
@@ -963,6 +989,14 @@ export function createNodeService(
         wanted === undefined ? undefined : await getRevision(app.db, node.clusterId, wanted);
       if (!target) throw new ConnectError("revision not found", Code.NotFound);
       const snapshot = decodeNodeConfig(target.ir);
+      // A historical base is valid for a diff, never for reissuing withdrawn bindings.
+      if (target.revision !== own?.revision) {
+        const current = await nodeTarget(app.db, node);
+        const hasBindings = (config: typeof snapshot) =>
+          config.extensions.length || config.sites.some((s) => s.extensions.length);
+        if (!current || hasBindings(snapshot) || hasBindings(decodeNodeConfig(current.ir)))
+          throw new ConnectError("extension policy has changed", Code.FailedPrecondition);
+      }
       if (
         nodeRequirements(snapshot).some(
           (feature) => !nodeSupportsFeature(node.supportedFeatures, feature),
@@ -1022,7 +1056,99 @@ export function createNodeService(
           : req.state === ApplyState.FAILED
             ? "failed"
             : "applying";
+      const applied =
+        node.status === "active" &&
+        state === "applied" &&
+        req.dataPlaneHealthy &&
+        revisionReceiptVerified &&
+        issued?.revision === Number(req.appliedRevision) &&
+        issued.contentHash === req.appliedContentHash;
+      const extensionStatus = req.extensions.slice(0, 64).map((status) => {
+        const details = extensionDetails(
+          status.detailsJson,
+          applied &&
+            req.extensions.length <= 64 &&
+            status.state === "loaded" &&
+            status.version.length <= 64 &&
+            EXTENSION_ID_RE.test(status.id) &&
+            SHA256_RE.test(status.sha256),
+        );
+        return {
+          id: status.id.slice(0, 40),
+          version: status.version.slice(0, 64),
+          sha256: status.sha256.slice(0, 64),
+          state: status.state.slice(0, 16),
+          message: status.message.slice(0, 512),
+          faults: Number(status.faults),
+          trips: Number(status.trips),
+          ...(details ? { details } : {}),
+        };
+      });
+      const reports = extensionStatus.filter(({ details }) => {
+        const sidecar = details?.sidecar;
+        return isStatusObject(sidecar) && sidecar.receipts;
+      });
       await app.db.transaction(async (tx) => {
+        if (reports.length) {
+          const disabled = (await getExtensionSettings(tx)).disabled;
+          const bindings = await tx
+            .select({
+              id: schema.extension.id,
+              version: schema.extension.activeVersion,
+              sha256: schema.extensionVersion.sha256,
+              siteId: schema.site.id,
+              digests: sql<string[]>`array(
+                select ${schema.siteExtensionData.sha256} from ${schema.siteExtensionData}
+                where ${schema.siteExtensionData.siteId} = ${schema.site.id}
+                  and ${schema.siteExtensionData.extensionId} = ${schema.extension.id}
+              )`,
+            })
+            .from(schema.siteExtension)
+            .innerJoin(schema.site, eq(schema.site.id, schema.siteExtension.siteId))
+            .innerJoin(schema.extension, eq(schema.extension.id, schema.siteExtension.extensionId))
+            .innerJoin(
+              schema.extensionVersion,
+              and(
+                eq(schema.extensionVersion.extensionId, schema.extension.id),
+                eq(schema.extensionVersion.version, schema.extension.activeVersion),
+              ),
+            )
+            .where(
+              and(
+                eq(schema.site.clusterId, node.clusterId),
+                eq(schema.site.enabled, true),
+                eq(schema.siteExtension.enabled, true),
+                eq(schema.extension.enabled, true),
+                sql`${schema.extensionVersion.manifest} ? 'sidecar'`,
+                inArray(
+                  schema.extension.id,
+                  reports.map((r) => r.id),
+                ),
+              ),
+            );
+          for (const report of reports) {
+            const sidecar = report.details?.sidecar;
+            if (!isStatusObject(sidecar)) continue;
+            const sites = new Map(
+              bindings
+                .filter(
+                  (b) =>
+                    b.id === report.id &&
+                    b.version === report.version &&
+                    b.sha256 === report.sha256,
+                )
+                .map((b) => [b.siteId, b.digests]),
+            );
+            const valid =
+              !disabled &&
+              extensionStatus.filter((s) => s.id === report.id).length === 1 &&
+              isStatusObject(sidecar.receipts) &&
+              Object.entries(sidecar.receipts).every(
+                ([site, sha]) => typeof sha === "string" && sites.get(site)?.includes(sha),
+              );
+            checkSidecarEvidence(sidecar, valid ? Number(req.appliedRevision) : null, sites.size);
+          }
+        }
         await tx
           .update(schema.node)
           .set({
@@ -1046,20 +1172,7 @@ export function createNodeService(
             // Nodes since v1.6.2, for the previous response's locate_address.
             ...(req.location ? { location: toNodeLocation(req.location, now) } : {}),
             // extensions-v1: the state of each extension of the applied configuration.
-            extensionStatus: req.extensions.slice(0, 64).map((status) => {
-              // Version 1.1: sidecar and listener states; dropped unless a small JSON object.
-              const details = extensionDetails(status.detailsJson);
-              return {
-                id: status.id.slice(0, 40),
-                version: status.version.slice(0, 64),
-                sha256: status.sha256.slice(0, 64),
-                state: status.state.slice(0, 16),
-                message: status.message.slice(0, 512),
-                faults: Number(status.faults),
-                trips: Number(status.trips),
-                ...(details ? { details } : {}),
-              };
-            }),
+            extensionStatus,
           })
           .where(eq(schema.node.id, node.id));
         await accountNodeTraffic(

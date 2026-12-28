@@ -162,6 +162,19 @@ describe("OpenAPI security requirements", async () => {
     ).toEqual(expect.arrayContaining(["id", "from", "to"]));
   });
 
+  it("documents the site extension stats path and required range", () => {
+    const stats = spec.paths["/sites/{siteId}/extensions/{id}/stats"]?.get;
+    expect(stats?.operationId).toBe("extensions.siteStats");
+    expect(stats?.parameters).toContainEqual(
+      expect.objectContaining({
+        name: "range",
+        in: "query",
+        required: true,
+        schema: expect.objectContaining({ enum: ["24h", "7d"] }),
+      }),
+    );
+  });
+
   it("documents the independent node settings and preflight routes", () => {
     const routes = operations
       .filter(({ op }) =>

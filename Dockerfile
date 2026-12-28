@@ -24,6 +24,8 @@ COPY helpers/certd/ ./
 ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false \
       -ldflags "-s -w -X main.Version=${VERSION}" -o /out/edgeweir-certd .
+COPY docker/certd-notices.sh /src/
+RUN sh certd-notices.sh /out/edgeweir-certd /out/licenses
 
 # --- web + server build ---------------------------------------------------------
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
@@ -45,6 +47,11 @@ COPY packages packages
 ARG VERSION=dev
 ENV EDGEWEIR_VERSION=${VERSION}
 RUN pnpm --filter @edgeweir/console run build
+COPY scripts/third-party-notices.mjs scripts/
+COPY docker/licenses docker/licenses
+RUN --mount=type=bind,from=certd,source=/out/licenses,target=/licenses \
+    pnpm licenses list --prod --json > /tmp/npm.json && \
+    node scripts/third-party-notices.mjs /tmp/npm.json /licenses
 
 # --- runtime --------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS runtime
@@ -56,8 +63,9 @@ LABEL org.opencontainers.image.title="edgeweir" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
-RUN apk add --no-cache tini
+RUN apk add --no-cache tini && tini --version 2>&1 | grep -Eq '^tini version 0\.19\.0( |$)'
 WORKDIR /app
+COPY --chmod=0644 --from=build /repo/THIRD-PARTY-NOTICES* ./
 # The server is bundled into a single file: no node_modules at runtime.
 COPY --from=build --chown=root:root /repo/apps/console/dist ./dist
 COPY --from=certd --chown=root:root /out/edgeweir-certd /usr/local/bin/edgeweir-certd

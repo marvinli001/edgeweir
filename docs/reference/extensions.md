@@ -57,7 +57,7 @@ UTF-8 JSON，至多 64 KiB。未知的顶层成员一律拒绝（新格式的扩
 | 成员 | 规则 |
 | --- | --- |
 | `format` | 固定为 `edgeweir-node-extension-v1` |
-| `id` | `^[a-z][a-z0-9-]{1,38}[a-z0-9]$`；不能是 `edgeweir`、`core`、`challenge`、`session`、`health`、`ext` |
+| `id` | `^[a-z][a-z0-9-]{1,38}[a-z0-9]$`，保留 `edgeweir`、`core`、`challenge`、`session`、`health`、`ext`、`settings`、`verify` |
 | `version` | 语义化版本 2.0.0，不带构建元数据（`1.2.3`、`1.2.3-rc.1`） |
 | `publisher` | `^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$`，通常是发布者控制的域名；必须等于签名公钥所属的发布者 |
 | `name` | 语言（`en` 必需，`zh-CN` 可选）到 ≤ 64 字符名称的映射 |
@@ -229,6 +229,23 @@ CSP：响应带 `Content-Security-Policy` 头时，`ew.html.script` 取有效的
 - 规则字段 `ext.<id>.<name>` 可用于请求阶段（`request-transform`、`redirect`、`config`、`waf-custom`、`ratelimit`、`origin`），需要 `extensions-v1`。只有扩展已安装且声明了该字段时规则才能使用；未设置的字段读作 `""`、`0` 或 `false`。
 - 访问日志带 `ext.<id>.<name>` 日志字段，以及有裁决时的 `ext.<id>.verdict`（`deny`、`challenge`、`allow`、`respond`）。
 - 分钟统计带按网站的计数 `ext.<id>.<name>` 与 `ext.<id>.faults`。
+
+#### 网站扩展计数
+
+`GET /api/v1/sites/{siteId}/extensions/{id}/stats?range=24h` 接受只读或读写 AccessKey（`x-api-key`）。`range` 必填，取 `24h` 或 `7d`。返回该网站、该扩展 ID 在所有节点上已上报的计数之和，保留完整键名。
+
+```json
+{
+  "from": "2026-12-19T09:35:00.000Z",
+  "to": "2026-12-20T09:35:00.000Z",
+  "totals": { "ext.hello-header.greeted": 7 }
+}
+```
+
+- UTC 区间 `[from,to)` 截至当前分钟起点。迟到的有效上报会更新结果。重复或更早的批次序号不重复计数，节点只能为所属集群的网站上报。
+- 按分钟数据保留 7 天，随分钟记录清理。停用、升级、卸载或重装后仍按同一 ID 合计。无记录时返回 200 和 `totals: {}`，包括从未安装、无流量或尚无上报的情况。计数仅供诊断，无法据此判断安装状态或实际流量。
+- ID 遵循清单规则，名称匹配 `^[a-z][a-z0-9_]{0,31}$`。忽略无效键、零和超出正安全整数范围的值。和最大为 `9007199254740991`。每节点、每网站、每分钟以及每次查询各保留按完整键名字节序排列的前 64 项。
+- 无凭据或凭据无效返回 401，服务账号返回 403。网站 UUID、扩展 ID 或范围无效返回 400。网站不存在返回 404（`SITE_NOT_FOUND`）。
 
 ## 示例
 
@@ -459,7 +476,7 @@ local ok, reason = ew.early_hints({
 
 ### 网站数据
 
-声明了 `data` 的扩展接受按网站上传的不透明数据项，由管理网站的人通过控制台 API 上传，不经发布者签名（函数包、网站自己的密钥）：
+声明了 `data` 的扩展接受按网站上传的不透明数据项，由管理网站的人通过控制台 API 上传，不经发布者签名（程序包、预先加密的网站数据）：
 
 | 路由 | 说明 |
 | --- | --- |
@@ -467,7 +484,7 @@ local ok, reason = ew.early_hints({
 | `PUT /sites/{siteId}/extensions/{id}/data/{name}` | 请求体 `{ "content": "<base64>" }`（请求最大 34 MiB）；名称 `^[a-z0-9][a-z0-9._-]{0,63}$`；上限取自清单的 `data`；写入审计（`site.extension_data_put`），发布修订 |
 | `DELETE /sites/{siteId}/extensions/{id}/data/{name}` | 写入审计（`site.extension_data_delete`），发布修订 |
 
-数据项存在控制台数据库中。配置按网站与扩展带 `{name, sha256, size}`；节点通过节点通道按摘要获取缺少的数据项（`GetExtensionData`，mTLS，每块 4 MiB），校验摘要后存到边车目录的 `<id>/data/<网站 id>/<name>`，只有节点用户与边车用户的组可读，并删除不再被配置引用的数据项。数据变化热生效，不重载 nginx。
+数据项存在控制台数据库中。配置按网站与扩展带 `{name, sha256, size}`；节点通过节点通道按摘要获取缺少的数据项（`GetExtensionData`，mTLS，每块 4 MiB），校验摘要后存到边车的 `<id>/data/<网站 id>/` 目录内，仅节点用户与边车用户的组可读。物理文件名可能带摘要。边车必须按当前索引的 `data[].path` 读取，不得用 `name` 拼接路径。整批提交后清理旧文件。数据变化热生效，不重载 nginx。
 
 边车从 `$EDGEWEIR_EXT_DATA/index.json` 得知网站、配置与数据。修订的所有数据项就绪后，该文件原子写入，随后发送 `SIGHUP`：
 
@@ -477,11 +494,21 @@ local ok, reason = ew.early_hints({
     "data": [{ "name": "fn-main.wasm", "sha256": "…", "size": 9123456, "path": "/var/lib/edgeweir-node-sidecar/<id>/data/<网站 id>/fn-main.wasm" }] } } }
 ```
 
-只出现开启了该扩展的网站。网站配置对 Lua 与控制台 API 可见（打码的 `x-secret` 值除外）；密钥应放在数据项里。
+只出现开启了该扩展的网站。网站配置对 Lua 与控制台 API 可见（打码的 `x-secret` 值除外）；数据项按原始字节保存。Base64、摘要和 x-secret 遮蔽均不提供静态加密。敏感值须由上传方在写入前加密，绑定站点、扩展、用途和修订。只给获授权的边车配置独立解密材料。不得把密钥放在配置、文件名、日志、回执或备份明文里。停用网站、网站绑定、扩展或总开关会拒绝新的站点数据和对应密钥读取，已离线节点的本地副本仍需单独处理。
 
 ### 节点状态详情
 
-每个扩展的节点状态带 `details`（JSON，≤ 4 KiB）：`sidecar`（状态、进程号、重启次数、最近一次退出、起始时间），以及边车套接字上 `GET /status` 的返回，放在 `sidecar.status` 下（≤ 2 KiB，每 30 秒轮询）。支持 `extensions-node-v1` 的实现还须报告 `listeners`（`{name: {port, state: "listening" | "failed", message}}`）；不能凭详情成员推断当前节点支持监听器。
+每个扩展的节点状态带 `details`（不含逐站回执的 JSON ≤ 4 KiB）：`sidecar`（状态、进程号、重启次数、最近一次退出、起始时间），以及边车套接字上 `GET /status` 的返回，放在 `sidecar.status` 下（≤ 2 KiB，每 30 秒轮询）。支持 `extensions-node-v1` 的实现还须报告 `listeners`（`{name: {port, state: "listening" | "failed", message}}`）；不能凭详情成员推断当前节点支持监听器。
+
+边车可在 `/status` 声明 `receipts: 1`。节点从本机套接字分页读取 `GET /receipts?offset=0&limit=64`，各页须属于同一修订、站点顺序稳定。成功加载的站点出现在 `GET /extensions/{id}` 的 `nodes[].details.sidecar.receipts`，键为小写站点 UUID，值为 64 位小写十六进制 SHA-256。最多 512 站，含回执的整个详情不超过 64 KiB。无效、超限或越界的回执整组丢弃。每个摘要须匹配该站点和扩展当前的数据项。尚未加载数据的站点可以完成进程核验，此时回执中没有该站摘要。
+
+逐站进程隔离须同时满足 `isolated: true`、`isolation_mode: "per-site"` 和 `isolation_verified: true`。控制台核对节点的认证心跳和当前修订回执。边车须处于运行状态，回执映射有效，`status.receipts: 1`，`status.revision` 与修订一致。加载失败的站点计入 `status.failed_sites`，没有对应摘要。失败数与已加载摘要数之和不得超过总站数。同集群启用该扩展的有效站点数须与 `verified_sites`、`status.sites` 相等。共享进程无法证明逐站隔离。降级、心跳过期或回执无效时，控制台撤下隔离确认。内核约束由节点在本机巡检。
+
+`status.binding_lease: 1` 表示当前修订支持短期绑定租约。租约的实际有效期和撤销状态须向独立签发方核实，恢复备份后也须再次核实。状态里禁止携带密钥和访问令牌。
+
+逐站隔离使用 `--sidecar-mode per-site`，需专用非特权用户和 cgroup v2。systemd 服务须设置 `Delegate=yes`、`DelegateSubgroup=agent`。条件不满足时边车拒绝启动。
+
+只有在线、数据面健康、运行当前目标修订且扩展已加载的节点才可计入进度。核对边车运行状态、包摘要与每站期望摘要。缺少回执、旧节点只报告全局状态或期望值不一致时保持待确认。状态是节点上次心跳的报告，不能证明之后未发生故障。
 
 ### 1.1 版的分发变化
 
@@ -492,3 +519,12 @@ local ok, reason = ew.early_hints({
 
 - 格式与 Lua API 的版本只增不减：支持 Lua API 1 的节点保留上面的每个调用；新调用通常随更高的 `lua_api` 出现；`ew.early_hints` 沿用 API 2，以独立节点能力 `extensions-early-hints-v1` 把关。扩展包需要目标节点没有的 API 或能力时控制台拒绝。
 - 控制台拒绝带未知成员的 manifest，为更新格式编写的扩展包会校验失败，而不是被一知半解地运行。
+
+## 网站扩展的本机只读缓存
+
+Lua API 2 清单同时声明能力 `cache_only`、钩子 `cache_check` 和 `"cache_only":{"header":"Example-Load-Tags","member":"read-local-v1"}`。头名限 Sec- 或 Example- 开头、-Tags 结尾的用途标记。字符串成员区分大小写，限 1–64 个字母、数字或 `._~-`。只可另申请 `response_headers` 和 header_filter、endpoint、log 钩子。节点须实测支持 `extensions-cache-only-v1`。对应站点的 SiteExtension 保留项 `_cache_only` 在 config_json.records 内携带 id、header、member、generation、ready，随站点参与内容散列与增量，独立于安装包。每站最多八项，不可重用其他扩展的标记。
+
+1. 先安装受信任的签名包，开启扩展并 PUT 网站配置。首次只下发保护。GET 网站扩展列表查看 protection 的 applied、total、revision 和 reason。
+2. 全部活动节点确认最新修订且包已加载后，以相同配置再次 PUT。控制台向本站每个精确域名的每个公网解析地址发送带标记的 HTTPS GET，路径为 `/.edgeweir/cache-check/<nonce>`，不跟随跳转。每个域名必须覆盖全部节点并返回绑定节点和请求的证明。仅支持标准 HTTPS 入口，泛域名和探测不到的入口保持未就绪。等待新修订全部确认。入口变更前先停发，变更后重新验证，外部 DNS、自有代理与直连流量由运维负责。
+3. `cache_check(ew)` 只读 req.path、uri、scheme、host、header 与 global_config、site_config。只有返回 true 才可尝试本机读取。其他钩子可用 ew.cache_ready()、ew.public_response()，log 可读 ew.cache_result() 的 hit、miss、blocked。无法等价处理的认证、动态脚本、切片、转换、跨主机缓存或外部检查直接放弃。无新鲜公开对象时本地 503，正常导航不变。
+4. 停用、卸载与回滚后保留精确拒绝保护。备份必须包含 cache_guard、节点配置与信任材料。不要在旧页面仍可发请求时删除记录或将流量切给旧节点。恢复时先确认保护修订，再启用扩展。站点销毁时删除关联保护。

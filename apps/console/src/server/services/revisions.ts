@@ -179,7 +179,11 @@ export async function insertRevision(
   await assertNodeFeatures(
     tx,
     [clusterId],
-    userId ? addedFeatures.filter((feature) => feature.startsWith("geoip-")) : addedFeatures,
+    userId
+      ? addedFeatures.filter(
+          (feature) => feature.startsWith("geoip-") || feature === "extensions-cache-only-v1",
+        )
+      : addedFeatures,
     "cluster nodes do not support this change",
   );
   const [row] = await tx

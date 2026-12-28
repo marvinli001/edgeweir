@@ -1,5 +1,6 @@
 import { decodeNodeConfig, nodeRequirements } from "@edgeweir/config-compiler";
 import {
+  EXTENSIONS_CACHE_ONLY_FEATURE,
   type Node,
   type NodeAddressesInput,
   nodeSupportsFeature,
@@ -306,6 +307,17 @@ export async function setNodeStatus(
         "NODE_TRAFFIC_LIMIT_REACHED",
         "reset usage or raise the node traffic limit before enabling",
       );
+    if (status === "active" && !row.supportedFeatures.includes(EXTENSIONS_CACHE_ONLY_FEATURE)) {
+      const head = await latestRevision(tx, row.clusterId);
+      if (
+        head &&
+        nodeRequirements(decodeNodeConfig(head.ir)).includes(EXTENSIONS_CACHE_ONLY_FEATURE)
+      )
+        fail("NODE_CAPABILITY_REQUIRED", "node lacks local cache constraints", {
+          features: EXTENSIONS_CACHE_ONLY_FEATURE,
+          nodes: row.name,
+        });
+    }
     await tx.update(schema.node).set({ status }).where(eq(schema.node.id, id));
     const skippedTasks = status === "disabled" ? await skipNodeTasks(tx, id) : 0;
     if (status === "disabled") await discardNodeUpgrades(tx, id);

@@ -95,6 +95,8 @@ export {
 } from "./models";
 export {
   applyNodeConfigDiff,
+  cacheGuardConflict,
+  compileExtensions,
   compileNodeConfig,
   compileOfflineHosts,
   compilePlatformErrorPages,
