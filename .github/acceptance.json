@@ -7,7 +7,6 @@
     "certd": "bash scripts/ci-accept.sh certd",
     "containers": "bash scripts/ci-accept.sh containers"
   },
-  "circle_shards": 9,
   "cleanup": "bash scripts/ci-accept.sh cleanup",
   "image": "ghcr.io/marvinli001/edgeweir",
   "local_image": "edgeweir:e2e",
