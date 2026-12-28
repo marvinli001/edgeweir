@@ -32,6 +32,7 @@ import {
 } from "../services/scheduling";
 import { pruneSecurityEvents } from "../services/security";
 import { rotateSessionTicketKeys } from "../services/session-ticket-keys";
+import { maintainDiagnostics } from "../services/site-diagnostics";
 import { maintainTraffic } from "../services/stats-rollup";
 import { selectTiers } from "../services/tiered-cache";
 import { expireUpgrades } from "../services/upgrades";
@@ -52,6 +53,7 @@ export const QUEUES = {
   linkAcmeAccounts: "maintenance.link-acme-accounts",
   pruneRevisions: "maintenance.prune-revisions",
   expireEnrollmentTokens: "maintenance.expire-enrollment-tokens",
+  diagnostics: "maintenance.diagnostics",
   expireCacheTasks: "maintenance.expire-cache-tasks",
   pruneIdempotencyKeys: "maintenance.prune-idempotency-keys",
   pruneBans: "maintenance.prune-bans",
@@ -189,6 +191,10 @@ export async function startWorker(ctx: AppContext): Promise<PgBoss> {
     );
     if (deleted) log.info("deleted stale enrollment tokens", { count: deleted });
   });
+
+  await boss.work(QUEUES.diagnostics, async () => maintainDiagnostics(ctx));
+  await boss.schedule(QUEUES.diagnostics, "* * * * *");
+  await boss.send(QUEUES.diagnostics, {}, { singletonKey: "diagnostics" });
 
   await boss.work(QUEUES.expireCacheTasks, async () => {
     const expired = await expireCacheTasks(ctx.db);

@@ -1,6 +1,6 @@
 # Error codes
 
-The API error format, generic codes, all 245 API error codes and the configuration revision reason codes.
+The API error format, generic codes, all 250 API error codes and the configuration revision reason codes.
 
 ## Error response
 
@@ -263,6 +263,11 @@ Defined in `packages/contract/src/errors.ts`; thrown by `fail(code, message, dat
 
 | Code | Status | `data` | Message | Condition |
 | --- | --- | --- | --- | --- |
+| `DIAGNOSTIC_TIMEOUT` | 503 | — | Snapshot timed out. Retry later | The initial snapshot exceeded three seconds |
+| `DIAGNOSTIC_BUSY` | 409 | — | A diagnostic is running for this host | Wait for the current site and host run |
+| `DIAGNOSTIC_CHANGED` | 409 | — | Targets changed or confirmation expired. Run diagnostics again | Refresh and confirm the targets |
+| `DIAGNOSTIC_RATE_LIMITED` | 429 | — | Limit of five diagnostics per minute | Retry later |
+| `DIAGNOSTIC_NOT_FOUND` | 404 | — | Host not routed to this site or result expired | Check site, host ownership and expiry |
 | `SITE_NOT_FOUND` | 404 | — | Site not found | The site does not exist |
 | `CACHE_RULE_PRIORITY_DUPLICATE` | 400 | `priority` | Two cache rules have priority {priority} | Two cache rules share a priority |
 | `SITE_DISABLED` | 409 | — | The site is disabled | Purging or prefetching a disabled site |

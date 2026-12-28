@@ -1,3 +1,4 @@
+import { fail } from "../../lib/errors";
 import { getAccessControl, updateAccessControl } from "../../services/access-control";
 import { configureLogs, logSettings, logsCsv, queryLogs } from "../../services/access-logs";
 import {
@@ -59,6 +60,7 @@ import { siteOriginHealth } from "../../services/origin-health";
 import { originQuality } from "../../services/origin-quality";
 import { batchDeleteSites, batchSetEnabled } from "../../services/site-batch";
 import { cloneSite, copySiteSettings, previewSiteCopy } from "../../services/site-copy";
+import { cancelDiagnostic, readDiagnostic, startDiagnostic } from "../../services/site-diagnostics";
 import { siteLaunch } from "../../services/site-launch";
 import {
   batchSiteTags,
@@ -370,6 +372,16 @@ export const sitesRouter = {
     ),
     setCnamePrefix: authed.sites.setCnamePrefix.handler(({ input, context }) =>
       setCnamePrefix(context.app, { site: input.id }, input.prefix, context.actor),
+    ),
+    diagnose: authed.sites.diagnose.handler(({ input, context }) =>
+      startDiagnostic(context.app, input, context.actor),
+    ),
+    diagnostic: authed.sites.diagnostic.handler(({ input, context }) => {
+      if (context.demo) fail("DEMO_READ_ONLY", "diagnostics are private");
+      return readDiagnostic(context.app, input);
+    }),
+    cancelDiagnostic: authed.sites.cancelDiagnostic.handler(({ input, context }) =>
+      cancelDiagnostic(context.app, input, context.actor),
     ),
     launch: authed.sites.launch.handler(({ input, context }) => siteLaunch(context.app, input.id)),
     originHealth: authed.sites.originHealth.handler(({ input, context }) =>

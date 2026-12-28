@@ -1,6 +1,6 @@
 # API: Sites
 
-The 51 procedures of sites, tags, copies, cache tasks, HTTPS, error pages, access authentication and control, image conversion, usage protection and mitigation.
+The 54 procedures of sites, tags, copies, cache tasks, HTTPS, error pages, access authentication and control, image conversion, usage protection and mitigation.
 
 Access levels, authentication, idempotency keys and the error format: [API overview](../api.en.md).
 
@@ -19,6 +19,9 @@ Access levels, authentication, idempotency keys and the error format: [API overv
 | [`sites.update`](#sitesupdate) | `PATCH /sites/{id}` | write |
 | [`sites.delete`](#sitesdelete) | `DELETE /sites/{id}` | write |
 | [`sites.launch`](#siteslaunch) | `GET /sites/{id}/launch` | read; service account `sites:read` |
+| [`sites.diagnose`](#sitesdiagnose) | `POST /sites/{id}/diagnostics` | write |
+| [`sites.diagnostic`](#sitesdiagnostic) | `GET /sites/{id}/diagnostics/{run}` | read |
+| [`sites.cancelDiagnostic`](#sitescanceldiagnostic) | `POST /sites/{id}/diagnostics/{run}/cancel` | write |
 | [`sites.originHealth`](#sitesoriginhealth) | `GET /sites/{id}/origin-health` | read |
 | [`sites.originQuality`](#sitesoriginquality) | `GET /sites/{id}/origins/quality` | read |
 | [`sites.features`](#sitesfeatures) | `GET /sites/{id}/features` | read |
@@ -160,6 +163,26 @@ Response: [Launch check](#launch-check-object).
 | Error | Status | Condition |
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | The site does not exist |
+
+### `sites.diagnose`
+
+`POST /sites/{id}/diagnostics` → `{ "run": "<uuid>" }`. Requires a write AccessKey or operator session. The three operations exclude service accounts, demo users and MCP. A run writes audit and diagnostic data only. Use a fresh Idempotency-Key per intentional API write and reuse it on network retry.
+
+```json
+{"host":"shop.example.test","requestId":"example-42","range":15,"families":["ipv4","ipv6"]}
+```
+
+- Required `host` is a concrete routed host (1–253 characters, normalized to ASCII). Optional `requestId` (1–128) returns up to 30 candidates with method and time. Select one with `requestRef` (internal log ID, 1–256) instead. Without either, use the newest sample. Integer `range` in minutes defaults to 15 (1–1440). `families` selects one or both address families, both by default.
+- `mode` defaults to `passive`. For `active`, send `confirmRun` with the UUID of a finished passive preview less than 60 seconds old after confirming its targets, port and path. Only the server selects destinations. Unrecognized inputs are rejected.
+- 400 `DOMAIN_INVALID` or invalid input, 404 `SITE_NOT_FOUND` / `DIAGNOSTIC_NOT_FOUND` (including a host routed elsewhere), 409 `SITE_DISABLED` / `DIAGNOSTIC_BUSY` / `DIAGNOSTIC_CHANGED` (refresh the preview), 503 `DIAGNOSTIC_TIMEOUT`, 429 `DIAGNOSTIC_RATE_LIMITED` (five runs per rolling minute across the console).
+
+### `sites.diagnostic`
+
+`GET /sites/{id}/diagnostics/{run}` returns `run, host, mode, createdAt, expiresAt, state, plan, checks`. Poll only while `running`. Terminal states are `succeeded, partial, failed, cancelled, unknown`. Each check has `name, state, reason, source, observedAt, expected, observed, revision, nextAction` and optionally `requestRef`. A check can be `passed, failed, warning, unknown, skipped`. Failures sort first. The plan carries eligible node count `total`, sampled `targets` (node, region, address, http), HTTPS `port` and optional HEAD `path`. Raw results are operator-only. Expired or detached links return 404.
+
+### `sites.cancelDiagnostic`
+
+`POST /sites/{id}/diagnostics/{run}/cancel` → `{ "run": "<uuid>" }`. Stops pending probes. Requests already sent cannot be withdrawn. See [site diagnostics](../../guide/site-management.en.md#site-diagnostics).
 
 ### `sites.originHealth`
 

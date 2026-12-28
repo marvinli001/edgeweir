@@ -490,6 +490,7 @@ Alerts (`alerts.sweep`, every minute) detect offline nodes, skewed node clocks (
 | `maintenance.link-acme-accounts` | At start | Links certificates to the ACME account that issued them; records certificates of the environment-variable era as the custom ACME directory |
 | `maintenance.prune-revisions` | Minute 17 of every hour | Deletes revisions and DNS revisions beyond the retention count |
 | `maintenance.prune-idempotency-keys` | Minute 29 of every hour | Deletes expired idempotency keys (older than 24 hours) |
+| `maintenance.diagnostics` | Every minute and at startup | Expire diagnostic results and mark interrupted runs unknown without replay |
 | `maintenance.expire-cache-tasks` | Minute 43 of every hour | Fails purge and prefetch deliveries past their deadline; deletes tasks older than 90 days (purges a node has yet to make up stay) |
 | `maintenance.prune-oauth` | Minute 47 of every hour | Deletes expired MCP access tokens, refresh tokens expired or revoked more than a day ago, and OAuth clients nobody authorized within 30 days |
 | `maintenance.expire-enrollment-tokens` | Every 30 minutes | Deletes enrollment tokens expired or used more than 7 days ago |
@@ -735,6 +736,7 @@ The view `traffic_hour_stats` combines hourly rollups with minute data not rolle
 | `0091_oauth_mcp` | The OAuth authorization server of MCP: `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_consent`, `oauth_access_token`, `oauth_refresh_token`, `oauth_client_assertion` |
 | `0096_careful_gabe_jones` | Store per-minute extension counters in `node_minute_stats.ext_counters` |
 | `0097_marvelous_puck` | Add `cache_guard` with unique header and marker pairs per site |
+| `0098_next_sabra` | Store bounded site checks and the approved target snapshot in `site_diagnostic`. Deleting the site or domain binding removes the run. |
 
 ## Build output
 

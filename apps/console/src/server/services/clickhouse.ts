@@ -226,6 +226,7 @@ export async function queryClickHouseLogs(env: Env, input: LogFilter): Promise<L
     FROM access_log FINAL WHERE site_id = {site:UUID}
       AND time >= fromUnixTimestamp64Milli({from:Int64}) AND time < fromUnixTimestamp64Milli({to:Int64})
       AND ({status:UInt16} = 0 OR status = {status:UInt16}) AND ({ip:String} = '' OR client_ip = {ip:String})
+      AND ({requestRef:String} = '' OR id = {requestRef:String})
       AND ({requestId:String} = '' OR request_id = {requestId:String})
       AND startsWith(path, {path:String})
       AND ({host:String} = '' OR lower(host) = {host:String})
@@ -248,6 +249,7 @@ export async function queryClickHouseLogs(env: Env, input: LogFilter): Promise<L
       status: String(input.status ?? 0),
       ip: input.ip,
       path: input.path,
+      requestRef: input.requestRef ?? "",
       requestId: input.requestId,
       host: input.host,
       method: input.method,

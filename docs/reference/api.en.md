@@ -22,11 +22,11 @@ Unmatched requests under `/api/*`, `/rpc/*`, `/downloads/*`, `/install.sh`, `/he
 
 ## Resources
 
-`/api/v1` and `/rpc` come from the same oRPC contract in `packages/contract`: 275 procedures.
+`/api/v1` and `/rpc` come from the same oRPC contract in `packages/contract`: 278 procedures.
 
 | Page | Resources | Procedures |
 | --- | --- | --- |
-| [Sites](api/sites.en.md) | Sites, enabling and disabling sites, tags and batch operations, copying and cloning, cache tasks, error pages and maintenance, access authentication, access control, image format conversion, usage protection, automatic mitigation | 51 |
+| [Sites](api/sites.en.md) | Sites, enabling and disabling sites, tags and batch operations, copying and cloning, cache tasks, error pages and maintenance, access authentication, access control, image format conversion, usage protection, automatic mitigation | 54 |
 | [Access control](api/security.en.md) | Site rules, platform rules, bulk redirects, IP lists, IP check, bans, greylist, challenges and CC mitigation, OWASP CRS | 32 |
 | [Certificates](api/certificates.en.md) | Certificates, ACME accounts, DNS credentials, origin client CA, Origin CA, origin certificates | 28 |
 | [Clusters and nodes](api/clusters.en.md) | Clusters, revisions and canary, cluster network settings, enrollment tokens, node groups, nodes, node logs, regions, node upgrades, port pools and L4 apps | 60 |

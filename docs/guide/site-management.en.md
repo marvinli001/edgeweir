@@ -136,6 +136,14 @@ The overview and analytics views keep the time range in `?range=`.
 | "Tags" | The site's tags and the edit button, see [tags](#tags) |
 | "Updated" | When the site was last changed |
 
+### Site diagnostics
+
+Choose **Diagnose** in Overview or expand an access log row. Supply a concrete host for a wildcard, suffix or pattern. The passive run reads DNS, routing, rollout targets, certificate bindings, origin reports and request samples. It sends no request to an edge or origin. Select by method and time when request IDs repeat. An upstream 403 and an edge refusal have separate evidence. An unexplained 403 stays unknown. A cache MISS alone does not indicate a fault. Current policies do not establish which rules ran in the past.
+
+After checking the preview, confirm an active probe to test up to three configured edge addresses in distinct regions. A TLS handshake uses the actual SNI. Only a trusted matching certificate allows a HEAD request on an enabled HTTP health path. No credentials, query, body or redirect. This can generate traffic and logs. Private addresses require both outbound and origin approval. A step has three seconds, a run twenty. One run per site and host at a time.
+
+The JSON summary omits addresses, log references and raw evidence. Results expire within 24 hours, sooner at log expiry or when the domain binding is removed. Interrupted runs become unknown after the deadline and are never replayed automatically. [API](../reference/api/sites.en.md#sitesdiagnose)
+
 ### Launch check
 
 The "Launch check" card checks every 30 seconds; "Check again" at its top right checks at once. Each row links to the page that fixes it.

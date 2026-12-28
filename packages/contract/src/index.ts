@@ -34,6 +34,10 @@ import {
 import { connectionLimitProcedures } from "./connection-limits";
 import { demoProcedures } from "./demo";
 import { developmentModeContract } from "./development-mode";
+import { diagnosticProcedures } from "./diagnostics";
+
+export * from "./diagnostics";
+
 import { dnsContract } from "./dns";
 import { edgeProcedures } from "./edge";
 import { errorPagesContract, maintenanceContract, platformErrorPages } from "./error-pages";
@@ -556,6 +560,7 @@ export const contract = {
       .route({ method: "PUT", path: "/sites/{id}/enabled", tags: ["sites"] })
       .input(s.siteSetEnabledInput)
       .output(s.siteMutationResult),
+    ...diagnosticProcedures,
     /**
      * Whether the site is ready to serve: where its domains point compared
      * with the cluster's edge addresses (looked up now, which can take
@@ -823,6 +828,9 @@ const mcpForbiddenGroups: ReadonlySet<string> = new Set([
 const mcpForbiddenProcedures: ReadonlySet<string> = new Set([
   ...oneTimeSecretProcedures,
   ...installerCredentialProcedures,
+  "sites.diagnose",
+  "sites.diagnostic",
+  "sites.cancelDiagnostic",
   "settings.loginAllowList",
   "settings.setLoginAllowList",
   "settings.demo",

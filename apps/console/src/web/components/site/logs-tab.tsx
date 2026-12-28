@@ -67,6 +67,7 @@ import { rowActivationHandlers, rowLink } from "@/lib/row-link";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { exclusionPath } from "@/lib/waf-exclusions";
+import { SiteDiagnostics } from "./site-diagnostics";
 
 export function LogsTab({ siteId, jump }: { siteId: string; jump?: LogJump }) {
   const settings = useQuery(orpc.logs.settings.queryOptions({ input: { siteId } }));
@@ -983,6 +984,7 @@ function LogTable({ entries, siteId }: { entries: LogEntry[]; siteId: string }) 
                         </div>
                       ))}
                     </dl>
+                    <SiteDiagnostics id={siteId} initialHost={row.host} sample={row} />
                   </td>
                 ) : null}
               </tr>

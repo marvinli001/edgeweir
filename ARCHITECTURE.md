@@ -491,6 +491,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `maintenance.link-acme-accounts` | 启动时 | 为证书补上签发所用的 ACME 账户；环境变量时代签发的证书记为自定义 ACME 目录 |
 | `maintenance.prune-revisions` | 每小时第 17 分 | 删除超出保留数量的 revision 与 DNS 版本 |
 | `maintenance.prune-idempotency-keys` | 每小时第 29 分 | 删除过期（超过 24 小时）的幂等键 |
+| `maintenance.diagnostics` | 每分钟及启动时 | 删除到期结果，中断且超时的任务标为未知，不重放 |
 | `maintenance.expire-cache-tasks` | 每小时第 43 分 | 把超期未完成的刷新预热交付记为失败；删除 90 天前的任务（节点仍需补发的刷新保留） |
 | `maintenance.prune-oauth` | 每小时第 47 分 | 删除过期的 MCP 访问令牌、过期或撤销超过 1 天的刷新令牌，以及 30 天内无人授权的 OAuth 客户端 |
 | `maintenance.expire-enrollment-tokens` | 每 30 分钟 | 删除过期或使用超过 7 天的注册 token |
@@ -743,6 +744,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `0095_natural_squirrel_girl` | `site_api_endpoint`；`site.api_security` 保存网站策略，`access_log.api_security` 保存有界检查结果 |
 | `0096_careful_gabe_jones` | `node_minute_stats.ext_counters` 保存节点按分钟上报的扩展计数 |
 | `0097_marvelous_puck` | 新增 `cache_guard`，约束同一网站的请求头和标记组合唯一 |
+| `0098_next_sabra` | `site_diagnostic` 保存诊断证据、有效期与目标快照。删除网站或域名绑定时级联删除。 |
 
 ## 构建产物
 

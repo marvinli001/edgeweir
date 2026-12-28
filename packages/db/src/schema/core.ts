@@ -694,6 +694,31 @@ export const siteDomain = pgTable(
   ],
 );
 
+export const siteDiagnostic = pgTable(
+  "site_diagnostic",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => site.id, { onDelete: "cascade" }),
+    domainId: uuid("domain_id")
+      .notNull()
+      .references(() => siteDomain.id, { onDelete: "cascade" }),
+    host: text("host").notNull(),
+    mode: text("mode").notNull(),
+    state: text("state").notNull().default("running"),
+    checks: jsonb("checks").$type<unknown[]>().notNull().default([]),
+    plan: jsonb("plan").notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index("site_diagnostic_created_idx").on(t.createdAt),
+    index("site_diagnostic_expires_idx").on(t.expiresAt),
+    index("site_diagnostic_site_idx").on(t.siteId, t.host),
+  ],
+);
+
 export const originPool = pgTable(
   "origin_pool",
   {

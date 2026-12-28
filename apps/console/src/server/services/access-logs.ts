@@ -422,6 +422,7 @@ export async function configureLogs(app: AppContext, actor: Actor, input: LogSet
 
 /** A validated query: time bounds in milliseconds, filters normalized ("" / 0 when unset). */
 export interface LogFilter {
+  requestRef?: string;
   siteId: string;
   from: number;
   to: number;
@@ -483,6 +484,7 @@ function postgresWhere(f: LogFilter): SQL | undefined {
     f.status ? eq(t.status, f.status) : undefined,
     f.ip ? eq(t.clientIp, f.ip) : undefined,
     f.path ? sql`starts_with(${t.path}, ${f.path})` : undefined,
+    f.requestRef ? eq(t.id, f.requestRef) : undefined,
     f.requestId ? eq(t.requestId, f.requestId) : undefined,
     f.host ? sql`lower(${t.host}) = ${f.host}` : undefined,
     f.method ? eq(t.method, f.method) : undefined,
@@ -504,13 +506,13 @@ function postgresWhere(f: LogFilter): SQL | undefined {
   );
 }
 
-export async function queryLogs(app: AppContext, input: LogQuery) {
+export async function queryLogs(app: AppContext, input: LogQuery, requestRef?: string) {
   await findSite(app.db, input.siteId);
   const days = await retentionDays(app.db, app.env.EDGEWEIR_ANALYTICS);
   const from = Math.max(Date.parse(input.from), logCutoff(Date.now(), days)),
     to = Math.min(Date.parse(input.to), Date.now() + 300000);
   if (from >= to) return { entries: [], truncated: false };
-  const filter = toFilter(input, from, to);
+  const filter = { ...toFilter(input, from, to), requestRef };
   const entries: LogEntry[] =
     app.env.EDGEWEIR_ANALYTICS === "clickhouse"
       ? await queryClickHouseLogs(app.env, filter)

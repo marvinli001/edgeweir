@@ -1,6 +1,6 @@
 # API：网站
 
-网站、启停、标签与批量操作、复制与克隆、缓存任务、HTTPS、错误页与维护模式、访问鉴权、访问控制、图片转换、用量保护与自动缓解的过程，共 51 个。
+网站、启停、标签与批量操作、复制与克隆、缓存任务、HTTPS、错误页与维护模式、访问鉴权、访问控制、图片转换、用量保护与自动缓解的过程，共 54 个。
 
 权限级别、认证、幂等键与错误格式见 [API 概览](../api.md)。
 
@@ -19,6 +19,9 @@
 | [`sites.update`](#sitesupdate) | `PATCH /sites/{id}` | 写 |
 | [`sites.delete`](#sitesdelete) | `DELETE /sites/{id}` | 写 |
 | [`sites.launch`](#siteslaunch) | `GET /sites/{id}/launch` | 读；服务账号 `sites:read` |
+| [`sites.diagnose`](#sitesdiagnose) | `POST /sites/{id}/diagnostics` | 写 |
+| [`sites.diagnostic`](#sitesdiagnostic) | `GET /sites/{id}/diagnostics/{run}` | 读 |
+| [`sites.cancelDiagnostic`](#sitescanceldiagnostic) | `POST /sites/{id}/diagnostics/{run}/cancel` | 写 |
 | [`sites.originHealth`](#sitesoriginhealth) | `GET /sites/{id}/origin-health` | 读 |
 | [`sites.originQuality`](#sitesoriginquality) | `GET /sites/{id}/origins/quality` | 读 |
 | [`sites.features`](#sitesfeatures) | `GET /sites/{id}/features` | 读 |
@@ -160,6 +163,26 @@
 | 错误 | 状态 | 条件 |
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | 网站不存在 |
+
+### `sites.diagnose`
+
+`POST /sites/{id}/diagnostics` → `{ "run": "<uuid>" }`。需要可写 AccessKey 或运营者会话。三个过程均不向服务账号、演示账号或 MCP 开放。只写入诊断记录和审计。API 每次发起操作使用新的 Idempotency-Key，网络重试复用原键。
+
+```json
+{"host":"shop.example.test","requestId":"example-42","range":15,"families":["ipv4","ipv6"]}
+```
+
+- 必填 `host` 为实际命中本站的具体主机名（1–253 字符，转为 ASCII）。可选 `requestId`（1–128 字符）按时间和方法列出最多 30 条候选。选择单条时改用 `requestRef`（日志内部 ID，1–256 字符）。均未传时取最新样本。`range` 为 1–1440 的整数分钟，默认 15。`families` 选择一种或两种地址族，默认两种。
+- `mode` 默认 `passive`。使用 `active` 前先确认探测目标、端口和路径，`confirmRun` 必须是 60 秒内创建且已完成的被动诊断 UUID。目标由服务端选择。拒绝未声明字段。
+- 400 `DOMAIN_INVALID` 或输入错误，404 `SITE_NOT_FOUND` / `DIAGNOSTIC_NOT_FOUND`（含主机被其他站点接管），409 `SITE_DISABLED` / `DIAGNOSTIC_BUSY` / `DIAGNOSTIC_CHANGED`（重新预览），503 `DIAGNOSTIC_TIMEOUT`, 429 `DIAGNOSTIC_RATE_LIMITED`（控制台滚动一分钟共 5 次）。
+
+### `sites.diagnostic`
+
+`GET /sites/{id}/diagnostics/{run}` 返回 `run, host, mode, createdAt, expiresAt, state, plan, checks`。仅在 `running` 时轮询。终态为 `succeeded, partial, failed, cancelled, unknown`。检查项含 `name, state, reason, source, observedAt, expected, observed, revision, nextAction` 和可选 `requestRef`，状态为 `passed, failed, warning, unknown, skipped`，异常优先。`plan` 含候选节点总数 `total`、抽样 `targets`（节点、区域、地址、是否允许 HTTP）、HTTPS 端口 `port` 和可选 HEAD 路径 `path`。原始结果仅供运营者查看。过期或归属失效返回 404。
+
+### `sites.cancelDiagnostic`
+
+`POST /sites/{id}/diagnostics/{run}/cancel` → `{ "run": "<uuid>" }`。停止后续探测，已发送的请求无法撤回。见[全链路诊断](../../guide/site-management.md#全链路诊断)。
 
 ### `sites.originHealth`
 

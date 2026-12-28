@@ -168,6 +168,8 @@ export const auditActions = [
   "site.bulk_redirects_update",
   "site.clone",
   "site.cname_update",
+  "site.diagnose",
+  "site.cancel_diagnostic",
   "site.create",
   "site.delete",
   "site.development_mode_expire",

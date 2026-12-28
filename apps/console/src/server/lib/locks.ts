@@ -203,3 +203,5 @@ export async function tryLockAlertSweep(client: Session): Promise<boolean> {
 
 export const unlockAlertSweep = (client: Session) =>
   client.query("select pg_advisory_unlock(550075, 6)");
+
+export const lockDiagnostics = (tx: Executor) => xactLock(tx, "edgeweir.diagnostics");

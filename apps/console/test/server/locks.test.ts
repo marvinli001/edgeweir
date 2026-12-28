@@ -28,6 +28,7 @@ describe("advisory locks", () => {
   // Every console instance takes the same keys: these never change.
   it.each([
     ["publish", (tx: Executor) => locks.lockClusterPublish(tx, "c1"), "edgeweir.publish.c1"],
+    ["diagnostics", locks.lockDiagnostics, "edgeweir.diagnostics"],
     ["listener ports", locks.lockListenerPorts, "edgeweir.listener-ports"],
     [
       "scheduling",

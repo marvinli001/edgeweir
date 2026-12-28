@@ -29,6 +29,7 @@ import { useDraft } from "@/hooks/use-draft";
 import { m } from "@/lib/i18n";
 import { client, orpc } from "@/lib/orpc";
 import { toast } from "@/lib/toast";
+import { SiteDiagnostics } from "./site-diagnostics";
 
 export function SiteOverview({
   site,
@@ -65,6 +66,11 @@ export function SiteOverview({
               <PanelTitle>{m.scope_quick_actions()}</PanelTitle>
             </PanelHeader>
             <PanelContent className="flex flex-col gap-3">
+              <SiteDiagnostics
+                key={site.id}
+                id={site.id}
+                initialHost={site.domains.find((d) => !/^([*.~])/.test(d)) ?? ""}
+              />
               <DevelopmentModeControl siteId={site.id} quick />
               <UnderAttackQuick siteId={site.id} />
               <MaintenanceQuick site={site} />

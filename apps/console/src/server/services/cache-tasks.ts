@@ -179,7 +179,7 @@ async function assertTaskFeatures(tx: Executor, clusterIds: string[], features: 
  * cluster must not send its nodes to that site's origins, not even while
  * the host's own site is disabled (a purge there only purges too much).
  */
-async function resolveHosts(db: Executor, hosts: string[], { single = false } = {}) {
+export async function resolveHosts(db: Executor, hosts: string[], { single = false } = {}) {
   const ancestors = [
     ...new Set(
       hosts.flatMap((host) => {
@@ -194,6 +194,7 @@ async function resolveHosts(db: Executor, hosts: string[], { single = false } = 
     .select({
       name: schema.siteDomain.name,
       kind: schema.siteDomain.kind,
+      domainId: schema.siteDomain.id,
       domainCreatedAt: schema.siteDomain.createdAt,
       siteId: schema.site.id,
       siteName: schema.site.name,
