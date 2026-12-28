@@ -284,7 +284,10 @@ jobs:
             node
             geoip-fixture
           load: true
+          # Restored layers do not populate the Go module cache mount used by go-notices.
           set: |
+            node.no-cache-filter=build
+            geoip-fixture.no-cache-filter=build
             node.args.OPENRESTY_JOBS=4
             node.cache-from=type=gha,scope=e2e-node
             node.cache-to=type=gha,scope=e2e-node,mode=max
