@@ -25,6 +25,7 @@ plan = load("ci_plan", "scripts/ci-plan.py")
 SHA, TREE = "a" * 40, "b" * 40
 
 
+@patch.dict("os.environ", {"CIRCLECI": "false"})
 class EvidenceTests(unittest.TestCase):
     def setUp(self):
         self.at = verify.now()
@@ -40,6 +41,19 @@ class EvidenceTests(unittest.TestCase):
 
     def validate(self):
         return verify.validate(self.receipt, self.config, SHA, TREE, self.at)
+
+    @patch.dict("os.environ", CIRCLECI="true", CIRCLE_PROJECT_USERNAME="owner",
+                CIRCLE_PROJECT_REPONAME="repo", CIRCLE_BRANCH="main", CIRCLE_SHA1=SHA, CIRCLE_BUILD_NUM="92")
+    def test_circleci_binds_receipt_to_job_and_revision(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(verify, "source", return_value={"sha": SHA, "tree": TREE}), \
+             patch.object(verify, "runtime_versions", return_value={}):
+            directory = Path(tmp) / "result"
+            with patch.dict("os.environ", CIRCLE_SHA1="d" * 40), self.assertRaises(ValueError):
+                verify.run(self.config, directory)
+            verify.run(self.config, directory)
+            receipt = json.loads((directory / "receipt.json").read_text())
+            self.assertEqual((receipt["origin"], receipt["job_id"]), ("circleci", "92"))
 
     def test_circleci_requires_job_and_all_stages(self):
         self.receipt["origin"] = "circleci"

@@ -22,6 +22,7 @@ jobs:
             test "$(gh api user --jq .login)" = marvinli001
             gh api "repos/marvinli001/edgeweir/statuses/$CIRCLE_SHA1" -f state=pending \
               -f context=edgeweir/circleci-acceptance-v1 -f target_url="$CIRCLE_BUILD_URL"
+            unset BASH_ENV
             python3 -m unittest discover -s tests/ci -p 'test_*.py'
             python3 -u scripts/ci-verify.py run
             printf '%s' "$GH_TOKEN" | docker login ghcr.io -u marvinli001 --password-stdin
