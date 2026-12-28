@@ -356,8 +356,9 @@
 # guaranteed to pass a second time on the same stack. --plan prints the
 # sections a run would take on the stack and stops. --shard N keeps the
 # sections of shard N (SHARDS; --shards prints them): CI runs every shard on
-# its own runner and stack, each after core and the sections it needs. The
-# time of every section and part (checks, ui, cleanup, ...) is printed at the end and kept
+# its own runner and stack. In a full matrix each section's browser checks
+# run on its own shard. Other shards replay the setup and API checks they need.
+# The time of every section and part (checks, ui, cleanup, ...) is printed at the end and kept
 # in .e2e/timings.tsv; output lines of the scripts and Playwright carry the
 # seconds since their part started.
 # Needs curl, jq, docker, node, and for the install step goreleaser, syft and
@@ -463,20 +464,18 @@ LANES=(
 # Shards for parallel runners (--shard N, CI's e2e matrix): each runs on a
 # fresh stack of its own after core and the sections it needs (SECTIONS), in
 # chain order, with the LANES whose sections it holds. Every section is in
-# exactly one shard. Balanced by the section times of a CI run (2026-11-11):
-# core, m5 and m6-upgrades take about 8 minutes before most sections, so a
-# shard with them holds about 5 to 6 more minutes (p0 and g1 alone, the
-# lower bound; the fifth shard's lane runs usage-guard beside g9..g14); the
-# first two need neither.
+# exactly one shard. The ten-minute tier residence needs a stack of its own
+# so the probe, login and lifecycle checks can run in parallel with it.
 SHARDS=(
   "core m1 analytics m2 install ssh-install wss channel node-logs diagnostics extensions m3 m4 dev-mode"
-  "probe-sources ai-crawl tiers allowlist mcp api-security lifecycle"
+  "probe-sources ai-crawl allowlist mcp api-security lifecycle"
   "p0 g1"
   "dns g6 g7 g10"
   "h2 g8 g9 g15 g11 g12 g14 usage-guard"
   "g3 g4 g17"
   "g2 g5 g13 g16"
   "m5 m6-logs m6-upgrades pp g18 g19 g20"
+  "tiers"
 )
 section_names() { local s; for s in "${SECTIONS[@]}"; do printf '%s\n' "${s%%:*}"; done; }
 section_deps() { local s; for s in "${SECTIONS[@]}"; do [[ "${s%%:*}" != "$1" ]] || { printf '%s\n' "${s#*:}"; return; }; done; }
@@ -607,6 +606,12 @@ report_timings() {
 }
 # run_section NAME: section_NAME as one timed section, recorded in $RUN_DONE once it passed.
 run_section() {
+  # A dependency still creates state on this stack (including a real signed
+  # upgrade). Its Playwright specs belong to the shard targeting the section.
+  local SKIP_UI="$SKIP_UI"
+  if [[ -n "$SHARD" && -z "$ONLY$FROM" && "$IN_SHARD" != *" $1 "* ]]; then
+    SKIP_UI=true
+  fi
   CURRENT_SECTION="$1"
   SECTION_STARTED=$SECONDS
   "section_${1//-/_}"
