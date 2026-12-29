@@ -1672,6 +1672,11 @@ message OriginPool {
   // false and no S3 origin in the pool. Connections are reused only by
   // requests with the same trust. Added in v1.3.0 (feature origin-ca-v1).
   OriginTlsTrust tls_trust = 14;
+  // stream-policies-v1. Empty retains normal proxy behaviour. At most 32.
+  // Match the routed host, method and effective path after rewrites, before
+  // cache lookup or body reads. Exact wins, then longest segment prefix.
+  // Internal endpoints, ACME, upgrades and native gRPC take precedence.
+  repeated StreamPolicy stream_policies = 15;
 }
 
 // OriginTlsTrust selects the trust anchors of a pool's HTTPS origins.
@@ -2073,4 +2078,25 @@ message ExtensionDataItem {
   // Lowercase hex SHA-256 and size of the content.
   string sha256 = 2;
   uint64 size = 3;
+}
+
+// StreamPolicy controls both proxy hops. An unbuffered response cannot
+// use slice, whole-body transformations or delayed compression. Never
+// retry a non-replayable request or splice errors into a started stream.
+message StreamPolicy {
+  // Exact lowercase ASCII host bound to this site.
+  string host = 1;
+  // Exactly one canonical absolute path. A prefix matches itself and
+  // descendants separated by /, with / matching every ordinary path.
+  string path = 2;
+  string path_prefix = 3;
+  repeated string methods = 4;
+  // False is incompatible with any required request body read.
+  bool request_buffering = 5;
+  bool response_buffering = 6;
+  // Mandatory if either buffer is off. Skip all cache reads and writes,
+  // locking, stale, background refresh and tiers.
+  bool bypass_cache = 7;
+  // Idle interval between upstream reads or writes, 15..3600 seconds.
+  uint32 idle_timeout_seconds = 8;
 }

@@ -75,6 +75,7 @@ import {
   siteTagsInput,
 } from "./site-tags";
 import { sshInstallsContract } from "./ssh-install";
+import { streamPolicies, streamPreview, streamRequest } from "./stream-policies";
 import { tieredCacheContract } from "./tiered-cache";
 import { cnamePrefixInput, cnamePrefixState, unknownHostProcedures } from "./unknown-hosts";
 import { usageContract, usageSettings } from "./usage";
@@ -113,6 +114,7 @@ export * from "./s3-presets";
 export * from "./schemas";
 export * from "./site-copy";
 export * from "./site-tags";
+export * from "./stream-policies";
 export * from "./tiered-cache";
 export * from "./unknown-hosts";
 export * from "./waf";
@@ -510,6 +512,10 @@ export const contract = {
     ...nodeLogsContract,
   },
   sites: {
+    previewStreamPolicies: oc
+      .route({ method: "POST", path: "/sites/{id}/stream-policies/preview", tags: ["sites"] })
+      .input(z.strictObject({ id: s.uuid, streamPolicies, request: streamRequest.optional() }))
+      .output(streamPreview),
     list: oc
       .route({ method: "GET", path: "/sites", tags: ["sites"] })
       .input(s.siteListInput)

@@ -38,6 +38,7 @@ import { m } from "@/lib/i18n";
 import { invalidHostHeader } from "@/lib/lists";
 import { orpc } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
+import { StreamPoliciesCard } from "./stream-policies-card";
 
 /** Origins tab: the origin pool and its behaviour, each saved on its own, and how the origins answer. */
 export function OriginsTab({
@@ -56,6 +57,7 @@ export function OriginsTab({
       {/* Keyed by their own data, so saving one card keeps unsaved edits in the other. */}
       <OriginsCard key={JSON.stringify(site.origins)} site={site} />
       <PoolSettingsCard key={JSON.stringify(site.originSettings)} site={site} />
+      <StreamPoliciesCard key={JSON.stringify(site.streamPolicies)} site={site} />
       <BodyLimitCard key={site.contentSettings.requestBodyLimit} site={site} />
     </div>
   );

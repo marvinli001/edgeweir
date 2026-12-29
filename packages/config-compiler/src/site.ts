@@ -6,6 +6,7 @@ import {
   DEFAULT_HTTP_PORT,
   DEFAULT_HTTPS_PORT,
   DEFAULT_REQUEST_BODY_LIMIT,
+  streamPolicies,
   WAF_CATALOG_VERSION,
   wafCategoryPolicy,
 } from "@edgeweir/contract";
@@ -344,6 +345,9 @@ export function compileSite(
     ),
     originPool: create(OriginPoolSchema, {
       id: model.originPool.id,
+      streamPolicies: model.originPool.streamPolicies?.length
+        ? streamPolicies.parse(model.originPool.streamPolicies)
+        : [],
       policy: policyMap[model.originPool.policy],
       origins: model.originPool.origins.map((o) =>
         create(OriginSchema, {

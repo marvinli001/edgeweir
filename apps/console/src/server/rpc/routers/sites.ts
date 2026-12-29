@@ -73,6 +73,7 @@ import {
   findSite,
   getSite,
   listSites,
+  previewStreamPolicies,
   setSiteEnabled,
   setSiteStarred,
   starredSites,
@@ -377,6 +378,9 @@ export const sitesRouter = {
     ),
     originQuality: authed.sites.originQuality.handler(({ input, context }) =>
       originQuality(context.app.db, input),
+    ),
+    previewStreamPolicies: authed.sites.previewStreamPolicies.handler(({ input, context }) =>
+      previewStreamPolicies(context.app.db, input, context.actor),
     ),
     features: authed.sites.features.handler(({ input, context }) =>
       siteFeatures(context.app.db, input.id),

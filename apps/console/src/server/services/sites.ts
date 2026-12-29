@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { compileRules, previewStreamConflicts } from "@edgeweir/config-compiler";
 import type {
   Revision,
   Site,
@@ -6,7 +7,14 @@ import type {
   siteCreateInput,
   siteUpdateInput,
 } from "@edgeweir/contract";
-import { tagKey, tlsSettings } from "@edgeweir/contract";
+import {
+  matchStreamPolicy,
+  type StreamPolicy,
+  streamPolicies,
+  type streamRequest,
+  tagKey,
+  tlsSettings,
+} from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
 import {
   and,
@@ -36,7 +44,8 @@ import { readCacheKey } from "../lib/cache-key";
 import type { MasterKey } from "../lib/envelope";
 import { fail } from "../lib/errors";
 import { assertHostHeader } from "../lib/host-header";
-import { lockDomains, lockStats } from "../lib/locks";
+import { lockClusterPublish, lockDomains, lockStats } from "../lib/locks";
+import { assertStreamSupport } from "../lib/node-features";
 import { readActiveHealthCheck, readSessionAffinity } from "../lib/pool-settings";
 import { readContentSettings } from "../lib/site-content";
 import {
@@ -49,12 +58,13 @@ import {
   unicodeSearchTerm,
 } from "../lib/site-domains";
 import { PURGE_KEY, siteSecret, storeSiteSecret } from "../lib/site-secrets";
-import { assertUpdatedAt } from "../lib/updated-at";
+import { assertUpdatedAt, nextUpdatedAt } from "../lib/updated-at";
 import type { Actor } from "./audit";
 import { coverSiteDomains } from "./certificates";
 import { defaultClusterId } from "./clusters";
 import { newCnamePrefix } from "./cname-prefixes";
-import { listBindings } from "./config-input";
+import { listBindings, loadSiteModels, platformRuleModels, previousConfig } from "./config-input";
+import { loadExtensionInput } from "./extensions";
 import { assertOriginsAllowed } from "./origin-allow-list";
 import { ensureOriginClientCertificate, ORIGIN_CA_KIND, originAuthorityExists } from "./origin-pki";
 import { type Executor, latestRevision, type Tx, toRevisionDto } from "./revisions";
@@ -65,6 +75,7 @@ import { assertSitePorts, portsOf } from "./site-ports";
 import { sitesWithTags, siteTagRefs, writeSiteTags } from "./site-tags";
 import { flushSiteUsage } from "./usage";
 import { noteOperatorRestore } from "./usage-guard";
+import { siteFeatures } from "./waf";
 
 type SiteCreate = z.output<typeof siteCreateInput>;
 type SiteUpdate = z.output<typeof siteUpdateInput>;
@@ -169,6 +180,9 @@ async function toSiteDtos(db: Executor, rows: SiteRow[]): Promise<Site[]> {
         canary: null,
       },
       cacheGeneration: r.cacheGeneration,
+      ...(pool?.streamPolicies.length
+        ? { streamPolicies: streamPolicies.parse(pool.streamPolicies) }
+        : {}),
       ports: portsOf(r),
       domains: domains.filter((d) => d.siteId === r.id).map(formatDomain),
       cnamePrefix: r.cnamePrefix,
@@ -835,7 +849,11 @@ export async function createSite(
       .values(domains.map((d, i) => ({ siteId: siteRow.id, createdAt: ordered(i), ...d })));
     const [pool] = await tx
       .insert(schema.originPool)
-      .values({ siteId: siteRow.id, ...poolSettingsValues(input.originSettings) })
+      .values({
+        siteId: siteRow.id,
+        ...poolSettingsValues(input.originSettings),
+        streamPolicies: input.streamPolicies,
+      })
       .returning();
     if (!pool) throw new Error("origin pool insert failed");
     await assertOriginProtection(
@@ -855,6 +873,7 @@ export async function createSite(
       strict: true,
       metadata: {
         ...(input.requestId ? { requestId: input.requestId } : {}),
+        ...(input.streamPolicies?.length ? { streamPolicies: input.streamPolicies.length } : {}),
         name,
         domains: domains.map(formatDomain),
         ...(input.cacheSettings.purgeMethod.enabled ? { purgeMethod: true } : {}),
@@ -990,10 +1009,25 @@ export async function updateSite(
         changed.push("ports");
       }
     }
+    if (input.streamPolicies || input.streamPreviewHash !== undefined) {
+      const pool = await sitePool(tx, row.id);
+      await lockClusterPublish(tx, row.clusterId);
+      if (
+        !input.streamPolicies ||
+        input.streamPreviewHash !== (await streamHash(tx, row, ctx.actor, input.streamPolicies))
+      )
+        fail("STREAM_PREVIEW_STALE", "Preview the current stream policies again");
+      if (input.streamPolicies.length) await assertStreamSupport(tx, row.clusterId);
+      await tx
+        .update(schema.originPool)
+        .set({ streamPolicies: input.streamPolicies })
+        .where(eq(schema.originPool.id, pool.id));
+      changed.push("streamPolicies");
+    }
     // Touch updated_at even when only child rows changed.
     const [updated] = await tx
       .update(schema.site)
-      .set({ updatedAt: new Date() })
+      .set({ updatedAt: nextUpdatedAt(row.updatedAt) })
       .where(eq(schema.site.id, row.id))
       .returning();
     if (!updated) throw new Error("site update failed");
@@ -1009,6 +1043,7 @@ export async function updateSite(
           ? { origins: input.origins.map((o) => `${o.scheme}://${o.address}:${o.port}`) }
           : {}),
         ...(input.cacheRules ? { cacheRules: input.cacheRules.length } : {}),
+        ...(input.streamPolicies ? { streamPolicies: input.streamPolicies.length } : {}),
         ...(input.originSettings ? { originSettings: input.originSettings } : {}),
         ...(input.cacheSettings
           ? { cacheSettings: auditedCacheSettings(input.cacheSettings) }
@@ -1142,4 +1177,40 @@ export async function setSiteStarred(
       .delete(schema.siteStar)
       .where(and(eq(schema.siteStar.userId, input.userId), eq(schema.siteStar.siteId, row.id)));
   }
+}
+
+async function streamHash(tx: Tx, site: SiteRow, actor: Actor, policies: StreamPolicy[]) {
+  const revision = await latestRevision(tx, site.clusterId, "head");
+  return createHash("sha256")
+    .update(
+      JSON.stringify([site.id, site.updatedAt, revision?.revision, actor.type, actor.id, policies]),
+    )
+    .digest("hex");
+}
+
+export async function previewStreamPolicies(
+  db: Database,
+  input: { id: string; streamPolicies: StreamPolicy[]; request?: z.infer<typeof streamRequest> },
+  actor: Actor,
+) {
+  return db.transaction(async (tx) => {
+    const row = await findSite(tx, input.id, true);
+    await lockClusterPublish(tx, row.clusterId);
+    const [site] = await loadSiteModels(tx, row.clusterId, { previewSiteId: row.id });
+    if (!site) fail("SITE_NOT_FOUND", "site not found");
+    site.originPool.streamPolicies = input.streamPolicies;
+    const platform = await platformRuleModels(
+      tx,
+      await tx.select().from(schema.ipList),
+      previousConfig(tx, row.clusterId),
+      [],
+    );
+    const extensions = await loadExtensionInput(tx, [site], row.clusterId);
+    return {
+      previewHash: await streamHash(tx, row, actor, input.streamPolicies),
+      available: (await siteFeatures(tx, row.id)).streamPolicies.available,
+      conflicts: previewStreamConflicts(site, compileRules(platform), extensions),
+      matchedPolicy: input.request ? matchStreamPolicy(input.streamPolicies, input.request) : null,
+    };
+  });
 }

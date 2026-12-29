@@ -1,6 +1,6 @@
 {
-  "id": "a074c40f-14d5-4816-acdd-19fe2b1599d2",
-  "prevId": "87040524-1b7d-43b6-ac98-328b0697a909",
+  "id": "6cd797e3-3b27-40bc-8588-ed7c566c12bb",
+  "prevId": "a074c40f-14d5-4816-acdd-19fe2b1599d2",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6190,6 +6190,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "stream_policies": {
+          "name": "stream_policies",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "active_health_check": {
           "name": "active_health_check",

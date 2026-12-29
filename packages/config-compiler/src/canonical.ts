@@ -77,6 +77,8 @@ export function canonicalize<T extends NodeConfig>(config: T): T {
   }
   for (const rule of out.platformRules) canonicalizeAction(rule.action);
   for (const site of out.sites) {
+    for (const policy of site.originPool?.streamPolicies ?? [])
+      policy.methods = sortedSet(policy.methods);
     site.aiCrawl?.actions.sort(byString((a) => a.crawler));
     if (site.tls) {
       site.tls.gzipTypes = sortedSet(site.tls.gzipTypes);

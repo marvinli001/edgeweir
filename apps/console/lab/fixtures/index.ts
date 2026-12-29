@@ -319,6 +319,7 @@ const core: Fixtures = {
         activeHealthCheck: on,
         sessionAffinity: on,
         originHttp2: on,
+        streamPolicies: older,
         originProxyProtocol: older,
         activeHealthGrpc: older,
         originMtls: on,

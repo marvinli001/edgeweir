@@ -48,6 +48,7 @@ import {
   type SiteFeatures,
   type SiteWaf,
   type SiteWafUpdateInput,
+  STREAM_POLICIES_FEATURE,
   WAF_CATALOG_VERSION,
   WAF_CATEGORIES,
   WAF_DEFAULTS,
@@ -259,7 +260,7 @@ const AVAILABLE: FeatureAvailability = { available: true, reason: null };
  * tell whether the cluster's nodes run host and tag purges, and mobile and
  * sitemap prefetches; nobody can create those tasks otherwise.
  */
-export async function siteFeatures(db: Database, siteId: string): Promise<SiteFeatures> {
+export async function siteFeatures(db: Executor, siteId: string): Promise<SiteFeatures> {
   const site = await findSite(db, siteId);
   const nodes = await db
     .select({ features: schema.node.supportedFeatures })
@@ -277,6 +278,9 @@ export async function siteFeatures(db: Database, siteId: string): Promise<SiteFe
     activeHealthCheck: byNodes(ACTIVE_HEALTH_FEATURE),
     sessionAffinity: byNodes(SESSION_AFFINITY_FEATURE, "challenge-v1"),
     originHttp2: byNodes(ORIGIN_HTTP2_FEATURE),
+    streamPolicies: nodes.length
+      ? byNodes(STREAM_POLICIES_FEATURE)
+      : { available: false, reason: "nodes" },
     originProxyProtocol: byNodes(ORIGIN_PROXY_PROTOCOL_FEATURE),
     activeHealthGrpc: byNodes(ACTIVE_HEALTH_GRPC_FEATURE),
     originMtls: byNodes(ORIGIN_MTLS_FEATURE),

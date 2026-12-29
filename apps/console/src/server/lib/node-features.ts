@@ -1,5 +1,6 @@
 import {
   nodeSupportsFeature,
+  STREAM_POLICIES_FEATURE,
   WAF_CATEGORY_FEATURE,
   WAF_OBSERVE_FEATURE,
   type WafCategoryMode,
@@ -59,4 +60,23 @@ export async function assertNodeFeatures(
     features: missing.join(", "),
     nodes: lacking.length > 5 ? `${shown} +${lacking.length - 5}` : shown,
   });
+}
+
+export async function assertStreamSupport(tx: Executor, clusterId: string) {
+  const [active] = await tx
+    .select({ id: schema.node.id })
+    .from(schema.node)
+    .where(and(eq(schema.node.clusterId, clusterId), eq(schema.node.status, "active")))
+    .limit(1);
+  if (!active)
+    fail("NODE_CAPABILITY_REQUIRED", "No active streaming nodes", {
+      features: STREAM_POLICIES_FEATURE,
+      nodes: "",
+    });
+  await assertNodeFeatures(
+    tx,
+    [clusterId],
+    [STREAM_POLICIES_FEATURE],
+    "Active nodes lack streaming support",
+  );
 }

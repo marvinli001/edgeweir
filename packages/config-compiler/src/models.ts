@@ -2,6 +2,7 @@ import type {
   ApiSecuritySettings,
   AuthKind as AuthRuleKind,
   CategoryPolicy,
+  StreamPolicy,
 } from "@edgeweir/contract";
 import type { CertificateRef, EdgeRule, HttpChallenge, TlsOptions } from "@edgeweir/proto";
 import type { Expression } from "@edgeweir/rule-engine";
@@ -456,6 +457,7 @@ export interface SiteModel {
   }[];
   originPool: {
     id: string;
+    streamPolicies?: StreamPolicy[];
     policy: "weighted_random" | "round_robin" | "consistent_hash";
     origins: OriginModel[];
     /** Omitted: node defaults (verify TLS, 3 failures / 30 s, default timeouts, keep-alive). */

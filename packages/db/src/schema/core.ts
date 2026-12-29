@@ -725,6 +725,7 @@ export const originPool = pgTable(
     protocol: text("protocol").notNull().default("http1"),
     /** Proxy gRPC requests over HTTP/2 end to end (protocol http2 only). */
     grpc: boolean("grpc").notNull().default(false),
+    streamPolicies: jsonb("stream_policies").$type<unknown[]>().notNull().default([]),
     /** Active health check (contract `activeHealthCheck`), kept while off; `{}` means the defaults. */
     activeHealthCheck: jsonb("active_health_check")
       .$type<Record<string, unknown>>()

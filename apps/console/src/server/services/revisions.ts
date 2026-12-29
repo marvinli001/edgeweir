@@ -6,6 +6,7 @@ import {
   encodeNodeConfig,
   MAX_SITES_PER_CLUSTER,
   nodeRequirements,
+  StreamPolicyConflict,
   usesChallengeKeys,
 } from "@edgeweir/config-compiler";
 import {
@@ -13,6 +14,7 @@ import {
   type Revision,
   type RevisionReasonCode,
   reasonText,
+  STREAM_POLICIES_FEATURE,
   WAF_CATALOG_VERSION,
   WAF_CATEGORY_FEATURE,
   WAF_OBSERVE_FEATURE,
@@ -23,7 +25,7 @@ import { and, desc, eq, getTableColumns, inArray, lt, ne, notInArray, or, sql } 
 import { fail } from "../lib/errors";
 import { CONFIG_CHANNEL } from "../lib/events";
 import { lockClusterPublish } from "../lib/locks";
-import { assertNodeFeatures, wafCategoryModes } from "../lib/node-features";
+import { assertNodeFeatures, assertStreamSupport, wafCategoryModes } from "../lib/node-features";
 import { isOnline } from "../lib/node-online";
 import { deleteInBatches } from "../lib/retention";
 import { type Actor, recordAudit, systemActor } from "./audit";
@@ -175,6 +177,17 @@ export async function insertRevision(
   }
   const previous = latest && decodeNodeConfig(latest.ir);
   const previousFeatures = new Set(previous ? nodeRequirements(previous) : []);
+  if (config.requiredFeatures.includes(STREAM_POLICIES_FEATURE)) {
+    const old = new Map(previous?.sites.map((s) => [s.id, s.originPool?.streamPolicies]));
+    if (
+      config.sites.some(
+        (s) =>
+          s.originPool?.streamPolicies.length &&
+          JSON.stringify(old.get(s.id)) !== JSON.stringify(s.originPool.streamPolicies),
+      )
+    )
+      await assertStreamSupport(tx, clusterId);
+  }
   // A second site or a rollback can change policy without adding a cluster feature.
   if (config.requiredFeatures.includes(WAF_CATEGORY_FEATURE)) {
     const old = new Map(previous?.sites.map((site) => [site.id, site.waf?.categoryPolicy]));
@@ -277,8 +290,15 @@ export async function publishRevision(
   const sessionTicketKeys = input.sites.some((site) => site.enabled && site.certificateId)
     ? await ensureSessionTicketKeys(tx, opts.clusterId)
     : [];
-  const build = (revision: bigint) =>
-    compileNodeConfig({ ...input, challengeKeys, sessionTicketKeys }, revision);
+  const build = (revision: bigint) => {
+    try {
+      return compileNodeConfig({ ...input, challengeKeys, sessionTicketKeys }, revision);
+    } catch (error) {
+      if (error instanceof StreamPolicyConflict)
+        fail("STREAM_POLICY_CONFLICT", error.message, error.conflict);
+      throw error;
+    }
+  };
   const userId = publisher(opts.actor);
   const rollout = await loadRollout(tx, opts.clusterId);
   if (!rollout?.enabled) return insertRevision(tx, opts.clusterId, build, opts.reason, userId);

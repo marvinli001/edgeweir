@@ -17,6 +17,7 @@ import {
 import { siteDomains } from "./domains";
 import { addExpressionIssue } from "./expressions";
 import { MAX_SITE_TAGS, queryList, siteTagNames, siteTagRef } from "./site-tags";
+import { streamPolicies } from "./stream-policies";
 
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const HOSTNAME_RE = new RegExp(`^(?:${LABEL}\\.)*${LABEL}$`);
@@ -547,6 +548,7 @@ export const siteCreateInput = z.object({
    * (DOMAIN_INVALID when UTS #46 refuses them).
    */
   domains: siteDomains,
+  streamPolicies: streamPolicies.optional(),
   origins: siteOrigins,
   cacheRules: z.array(cacheRuleInput).max(64).default([]),
   /** grpc needs protocol http2 (ORIGIN_GRPC_REQUIRES_HTTP2). */
@@ -683,6 +685,7 @@ export const site = z.object({
   origins: z.array(origin),
   cacheRules: z.array(cacheRule),
   originSettings: originSettings.required(),
+  streamPolicies: streamPolicies.optional(),
   cacheSettings: z.object({
     cacheKey: cacheKeyPolicy.required(),
     rangeSlice: z.boolean(),
@@ -1583,6 +1586,9 @@ export const siteUpdateInput = z.object({
   id: uuid,
   name: z.string().trim().min(1).max(100).optional(),
   domains: siteDomains.optional(),
+  /** Replaces only the pool's stream policies. [] disables. Requires streamPreviewHash. */
+  streamPolicies: streamPolicies.optional(),
+  streamPreviewHash: z.string().length(64).optional(),
   origins: siteOrigins.optional(),
   cacheRules: z.array(cacheRuleInput).max(64).optional(),
   /**

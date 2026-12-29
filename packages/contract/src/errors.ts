@@ -268,6 +268,8 @@ export const errorDefs = {
   S3_SECRET_REQUIRED: { status: 400, params: ["accessKeyId"] },
   ORIGIN_ADDRESS_FORBIDDEN: { status: 400, params: ["address", "range"] },
   /** originSettings.grpc on a pool whose protocol towards the origins is not http2. */
+  STREAM_POLICY_CONFLICT: { status: 409, params: ["policy", "field", "source"] },
+  STREAM_PREVIEW_STALE: { status: 409, params: [] },
   ORIGIN_GRPC_REQUIRES_HTTP2: { status: 400, params: [] },
   /** originSettings.tlsTrust originCa with tlsVerify off. */
   ORIGIN_TLS_TRUST_REQUIRES_VERIFY: { status: 400, params: [] },

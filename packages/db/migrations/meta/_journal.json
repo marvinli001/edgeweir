@@ -694,6 +694,13 @@
       "when": 1798505578069,
       "tag": "0098_talented_spencer_smythe",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1798530305843,
+      "tag": "0099_numerous_polaris",
+      "breakpoints": true
     }
   ]
 }

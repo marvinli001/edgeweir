@@ -15,6 +15,7 @@ import {
   geoExpressionRequirements,
   L4_FEATURE,
   L4_V2_FEATURE,
+  STREAM_POLICIES_FEATURE,
   UNKNOWN_HOST_FEATURE,
   WAF_CATEGORY_FEATURE,
   WAF_OBSERVE_FEATURE,
@@ -371,6 +372,9 @@ export function moduleFeatures(config: NodeConfig): string[] {
  */
 export function poolAndPageFeatures(config: NodeConfig): string[] {
   return [
+    ...(config.sites.some((site) => site.originPool?.streamPolicies.length)
+      ? [STREAM_POLICIES_FEATURE]
+      : []),
     ...(config.sites.some((site) => site.originPool?.activeHealthCheck)
       ? [ACTIVE_HEALTH_FEATURE]
       : []),

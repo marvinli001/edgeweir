@@ -103,6 +103,7 @@ export {
   decodeNodeConfig,
   diffNodeConfig,
   encodeNodeConfig,
+  previewStreamConflicts,
   siteBytes,
 } from "./node-config";
 export { compileRules, expressionOf, ruleModelOf } from "./rules";
@@ -112,6 +113,7 @@ export {
   parseDomain,
   splitWafExclusions,
 } from "./site";
+export { StreamPolicyConflict, streamConflicts } from "./stream-policies";
 export {
   chooseTiers,
   type TierCandidate,

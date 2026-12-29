@@ -1,6 +1,6 @@
 # API：网站
 
-网站、启停、标签与批量操作、复制与克隆、缓存任务、HTTPS、错误页与维护模式、访问鉴权、访问控制、图片转换、用量保护与自动缓解的过程，共 51 个。
+网站、启停、标签与批量操作、复制与克隆、缓存任务、HTTPS、错误页与维护模式、访问鉴权、访问控制、图片转换、用量保护与自动缓解的过程，共 52 个。
 
 权限级别、认证、幂等键与错误格式见 [API 概览](../api.md)。
 
@@ -8,7 +8,7 @@
 
 - 写操作在同一事务内发布网站所在集群的配置版本并写审计：新建 `site_created` / `site.create`，修改 `site_updated` / `site.update`（元数据 `changed` 列出修改的部分），删除 `site_deleted` / `site.delete`。编译后的配置与最新版本相同时不生成新版本，响应中的 `revision` 为最新版本。
 - 写操作要求网站已保存的规则都能编译（否则 400 `RULE_INVALID`）。集群中已启用的网站超过 512 个时 409 `CLUSTER_SITE_LIMIT`。
-- 服务账号调用且新配置需要集群中某个活动节点缺少的节点能力时 409 `NODE_CAPABILITY_REQUIRED`（`data.features`、`data.nodes`），修改不保存；运营者的调用照常保存。
+- 服务账号调用且新配置需要集群中某个活动节点缺少的节点能力时 409 `NODE_CAPABILITY_REQUIRED`（`data.features`、`data.nodes`），修改不保存；流式策略也对运营者执行能力检查。
 - 行为见[网站管理](../../guide/site-management.md)、[源站与缓存](../../guide/origins-and-cache.md)与[域名](../../guide/domains.md)。
 
 | 过程 | 方法与路径 | 权限 |
@@ -16,6 +16,7 @@
 | [`sites.list`](#siteslist) | `GET /sites` | 读；服务账号 `sites:read` |
 | [`sites.get`](#sitesget) | `GET /sites/{id}` | 读；服务账号 `sites:read` |
 | [`sites.create`](#sitescreate) | `POST /sites` | 写 |
+| [`sites.previewStreamPolicies`](#sitespreviewstreampolicies) | `POST /sites/{id}/stream-policies/preview` | 写 |
 | [`sites.update`](#sitesupdate) | `PATCH /sites/{id}` | 写 |
 | [`sites.delete`](#sitesdelete) | `DELETE /sites/{id}` | 写 |
 | [`sites.launch`](#siteslaunch) | `GET /sites/{id}/launch` | 读；服务账号 `sites:read` |
@@ -88,6 +89,29 @@
 | `RULE_INVALID` | 400 | 缓存规则的条件不能编译 |
 | `CLUSTER_SITE_LIMIT` | 409 | 集群已启用的网站超过 512 个；`data.limit` |
 
+### `sites.previewStreamPolicies`
+
+`POST /sites/{id}/stream-policies/preview` · 写
+
+传入最多 32 条策略，可附带一条 `request`，路径使用重写后的有效路径。预览不回源、不保存。
+
+```json
+{
+  "streamPolicies": [{
+    "host": "chat.example.test", "pathPrefix": "/events", "methods": ["GET"],
+    "requestBuffering": true, "responseBuffering": false,
+    "bypassCache": true, "idleTimeoutSeconds": 120
+  }],
+  "request": { "host": "chat.example.test", "path": "/events/live", "method": "GET" }
+}
+```
+
+每条策略必填示例中的字段，`path`（精确）与 `pathPrefix`（按段前缀）二选一。Host 为已精确绑定的 ASCII 域名，不带端口。路径为最长 1024 字符的规范 ASCII 绝对路径，禁止查询串、片段、百分号编码和点段，前缀仅根路径可用斜杠结尾。方法从 GET、HEAD、POST、PUT、PATCH、DELETE、OPTIONS 中选 1–7 种，不可重复。空闲超时 15–3600 秒。任一缓冲关闭时须传 `bypassCache: true`。同优先级方法重叠、内部路径、策略多余字段或组合非法返回 400。
+
+返回 `available`、`matchedPolicy`（下标从 0 开始，例中为 0，无样本或未命中为 null）、`conflicts[]`（`policy` 下标、`field` 字段、`source` 设置路径或规则 ID）和 `previewHash`。使用同一身份 PATCH 原数组，并把 `previewHash` 作为 `streamPreviewHash` 传入。建站可直接提供数组。更新省略时保留，包括只替换其他源站池设置的情况。关闭时先预览 `[]` 再提交。
+
+缺少预览或调用方、站点版本、修订、数组变化返回 409 `STREAM_PREVIEW_STALE`，需重新读取和预览。保存会重新检查变更后的配置和节点能力。任一方向的冲突均返回 409 `STREAM_POLICY_CONFLICT`，`data` 指出第一项冲突。新增或修改策略要求至少一个活动节点且全部支持，否则返回 409 `NODE_CAPABILITY_REQUIRED`。清空不受此限。
+
 ### `sites.update`
 
 `PATCH /sites/{id}` · 写
@@ -101,6 +125,8 @@
 | `domains` | body | `array<string>` | 否 | 同[网站输入](#网站输入)；省略时不变 | 整体替换域名。HTTPS 跳转不跳转的域名中不再属于网站的被去掉 |
 | `origins` | body | array<[源站输入](#源站输入)> | 否 | 同[网站输入](#网站输入)；省略时不变 | 整体替换源站。scheme、地址、端口都相同的源站保留原 ID |
 | `cacheRules` | body | array<[缓存规则输入](#缓存规则输入)> | 否 | ≤64；省略时不变 | 整体替换缓存规则；内容不变的规则保留原 ID |
+| `streamPolicies` | body | array | 否 | 0–32 | 整体替换源站池的[流式策略](#sitespreviewstreampolicies)，空数组关闭 |
+| `streamPreviewHash` | body | string | 与 `streamPolicies` 同传 | 64 字符 | 同一调用方的预览哈希 |
 | `originSettings` | body | [源站池设置](#源站池设置) | 否 | 省略时不变 | 整体替换：省略的字段取默认值，但 `activeHealthCheck`、`sessionAffinity`、`protocol`、`grpc`、`tries`、`statusRetry`、`tlsTrust`、`clientCertificate` 省略时保持原值 |
 | `cacheSettings` | body | [缓存设置](#缓存设置) | 否 | 省略时不变 | 整体替换：省略的字段取默认值，但 `keepCacheTag`、`xCache`、`purgeMethod` 省略时保持原值 |
 | `contentSettings` | body | [内容设置](#内容设置) | 否 | 省略时不变 | 整体替换：省略的字段取默认值，但 `rulesBodyLimit` 省略时保持原值 |
@@ -1194,6 +1220,7 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `tags` | `array<object>` | 标签 `{ id, name }` |
 | `origins` | array<[源站](#源站对象)> | 源站，按保存顺序 |
 | `cacheRules` | array<[缓存规则](#缓存规则对象)> | 缓存规则 |
+| `streamPolicies` | array | 无策略时省略 |
 | `originSettings` | [源站池设置](#源站池设置) | 全部字段 |
 | `cacheSettings` | [缓存设置](#缓存设置) | 全部字段；`purgeMethod` 为 `{ enabled, keySet }`，不返回密钥 |
 | `contentSettings` | [内容设置](#内容设置) | 全部字段 |
@@ -1279,6 +1306,7 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `domains` | `array<string>` | 是 | 1–50 个，每个最长 1024；`~正则` 至多 10 个；重复项去掉 | `a.com`、`*.a.com`（左侧一级）、`.a.com`（任意层级子域名，不含 `a.com`）或 `~正则`（对小写 Host 整串匹配）；Unicode 主机名按 UTS #46 转为 Punycode 保存。写法见[域名写法](../../guide/domains.md#域名写法) |
 | `origins` | array<[源站输入](#源站输入)> | 是 | 1–32 个，至少一个在默认组（`group` 为空） | 源站，按顺序保存 |
 | `cacheRules` | array<[缓存规则输入](#缓存规则输入)> | 否 | ≤64 条，默认 `[]` | 缓存规则 |
+| `streamPolicies` | array | 否 | 0–32，默认空 | [流式策略](#sitespreviewstreampolicies) |
 | `originSettings` | [源站池设置](#源站池设置) | 否 | 省略的字段取默认值 | 源站池设置 |
 | `cacheSettings` | [缓存设置](#缓存设置) | 否 | 省略的字段取默认值 | 缓存设置 |
 | `ports` | object | 否 | 默认 `{ "http": [80], "https": [443] }` | 监听端口 |
@@ -1469,6 +1497,7 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `crs` | `modsecurity-v1` | OWASP CRS |
 | `activeHealthCheck` | `active-health-v1` | 主动健康检查 |
 | `sessionAffinity` | `session-affinity-v1` 与 `challenge-v1` | 会话保持 |
+| `streamPolicies` | `stream-policies-v1` | 两跳流式传输 |
 | `originHttp2` | `origin-http2-v1` | 回源 HTTP/2 与 gRPC |
 | `originProxyProtocol` | `origin-proxy-protocol-v1` | 回源 PROXY protocol |
 | `activeHealthGrpc` | `active-health-grpc-v1` | gRPC 主动健康检查 |

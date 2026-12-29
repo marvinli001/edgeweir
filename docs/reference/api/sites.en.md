@@ -1,6 +1,6 @@
 # API: Sites
 
-The 51 procedures of sites, tags, copies, cache tasks, HTTPS, error pages, access authentication and control, image conversion, usage protection and mitigation.
+The 52 procedures of sites, tags, copies, cache tasks, HTTPS, error pages, access authentication and control, image conversion, usage protection and mitigation.
 
 Access levels, authentication, idempotency keys and the error format: [API overview](../api.en.md).
 
@@ -8,7 +8,7 @@ Access levels, authentication, idempotency keys and the error format: [API overv
 
 - Writes publish a configuration revision of the site's cluster and write the audit entry in the same transaction: create `site_created` / `site.create`, update `site_updated` / `site.update` (metadata `changed` lists the parts changed), delete `site_deleted` / `site.delete`. When the compiled configuration equals the latest revision no revision is created and the response's `revision` is the latest one.
 - Writes require every stored rule of the site to compile (otherwise 400 `RULE_INVALID`). More than 512 enabled sites in a cluster: 409 `CLUSTER_SITE_LIMIT`.
-- A service account whose change needs a node capability an active node of the cluster lacks gets 409 `NODE_CAPABILITY_REQUIRED` (`data.features`, `data.nodes`) and nothing is saved; the operator's calls are saved.
+- A service account whose change needs a node capability an active node of the cluster lacks gets 409 `NODE_CAPABILITY_REQUIRED` (`data.features`, `data.nodes`) and nothing is saved; stream policies also require support for operator writes.
 - Behaviour: [Site management](../../guide/site-management.en.md), [Origins and cache](../../guide/origins-and-cache.en.md) and [Domains](../../guide/domains.en.md).
 
 | Procedure | Method and path | Access |
@@ -16,6 +16,7 @@ Access levels, authentication, idempotency keys and the error format: [API overv
 | [`sites.list`](#siteslist) | `GET /sites` | read; service account `sites:read` |
 | [`sites.get`](#sitesget) | `GET /sites/{id}` | read; service account `sites:read` |
 | [`sites.create`](#sitescreate) | `POST /sites` | write |
+| [`sites.previewStreamPolicies`](#sitespreviewstreampolicies) | `POST /sites/{id}/stream-policies/preview` | write |
 | [`sites.update`](#sitesupdate) | `PATCH /sites/{id}` | write |
 | [`sites.delete`](#sitesdelete) | `DELETE /sites/{id}` | write |
 | [`sites.launch`](#siteslaunch) | `GET /sites/{id}/launch` | read; service account `sites:read` |
@@ -88,6 +89,29 @@ Response: [Site mutation result](#site-mutation-result) (without `certificateRei
 | `RULE_INVALID` | 400 | A cache rule's condition does not compile |
 | `CLUSTER_SITE_LIMIT` | 409 | More than 512 enabled sites in the cluster; `data.limit` |
 
+### `sites.previewStreamPolicies`
+
+`POST /sites/{id}/stream-policies/preview` · write
+
+Send up to 32 policies and optionally a sample `request` with the effective path after rewrites. This operation makes no origin request and saves nothing.
+
+```json
+{
+  "streamPolicies": [{
+    "host": "chat.example.test", "pathPrefix": "/events", "methods": ["GET"],
+    "requestBuffering": true, "responseBuffering": false,
+    "bypassCache": true, "idleTimeoutSeconds": 120
+  }],
+  "request": { "host": "chat.example.test", "path": "/events/live", "method": "GET" }
+}
+```
+
+Each entry requires the fields shown. Use exactly one of `path` (exact) and `pathPrefix` (segment prefix). Use an exact bound ASCII host without a port, a canonical absolute ASCII path of up to 1024 characters without query, fragment, percent escapes or dot segments, and 1–7 distinct methods from GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS. Only the root prefix ends in a slash. Idle time is 15–3600 seconds. Either buffer off requires `bypassCache: true`. Overlapping methods at equal precedence, internal paths, extra policy fields and invalid combinations fail with 400.
+
+The result includes `available`, `matchedPolicy` (zero-based, 0 here, null for no match or no sample), `conflicts[]` (`policy`, `field`, `source` with the setting or rule ID) and `previewHash`. Use the same identity to PATCH the same array and `streamPreviewHash` from that result. Creation accepts the array directly. Omitting it on update preserves it, including when replacing other pool settings. Use `[]` with its own preview to clear it.
+
+A missing or stale preview, changed caller, site version, revision or list returns 409 `STREAM_PREVIEW_STALE`. Read and preview again. Saving rechecks the resulting site configuration and the active nodes. Conflicts in either direction return 409 `STREAM_POLICY_CONFLICT` with the first conflict in `data`. Adding or changing policies requires at least one active node and support on all active nodes, otherwise 409 `NODE_CAPABILITY_REQUIRED`. Clearing remains possible.
+
 ### `sites.update`
 
 `PATCH /sites/{id}` · write
@@ -101,6 +125,8 @@ Changes only the fields present in the request; field details in [site input](#s
 | `domains` | body | `array<string>` | no | As in [site input](#site-input); unchanged when omitted | Replaces the domains. Domains the HTTPS redirect leaves alone that the site no longer has are dropped |
 | `origins` | body | array<[Origin input](#origin-input)> | no | As in [site input](#site-input); unchanged when omitted | Replaces the origins. An origin with the same scheme, address and port keeps its ID |
 | `cacheRules` | body | array<[Cache rule input](#cache-rule-input)> | no | At most 64; unchanged when omitted | Replaces the cache rules; an unchanged rule keeps its ID |
+| `streamPolicies` | body | array | no | 0–32 | Replace the pool's [stream policies](#sitespreviewstreampolicies), empty clears |
+| `streamPreviewHash` | body | string | with `streamPolicies` | 64 characters | The same caller's preview hash |
 | `originSettings` | body | [Origin pool settings](#origin-pool-settings) | no | Unchanged when omitted | Replaced as a whole: omitted fields take their defaults, except `activeHealthCheck`, `sessionAffinity`, `protocol`, `grpc`, `tries`, `statusRetry`, `tlsTrust` and `clientCertificate`, which stay as they are |
 | `cacheSettings` | body | [Cache settings](#cache-settings) | no | Unchanged when omitted | Replaced as a whole: omitted fields take their defaults, except `keepCacheTag`, `xCache` and `purgeMethod`, which stay as they are |
 | `contentSettings` | body | [Content settings](#content-settings) | no | Unchanged when omitted | Replaced as a whole: omitted fields take their defaults, except `rulesBodyLimit`, which stays as it is |
@@ -1194,6 +1220,7 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `tags` | `array<object>` | Tags `{ id, name }` |
 | `origins` | array<[Origin](#origin-object)> | Origins in saved order |
 | `cacheRules` | array<[Cache rule](#cache-rule-object)> | Cache rules |
+| `streamPolicies` | array | Omitted when empty |
 | `originSettings` | [Origin pool settings](#origin-pool-settings) | Every field |
 | `cacheSettings` | [Cache settings](#cache-settings) | Every field; `purgeMethod` is `{ enabled, keySet }`, the key is never returned |
 | `contentSettings` | [Content settings](#content-settings) | Every field |
@@ -1279,6 +1306,7 @@ The body of `sites.create`.
 | `domains` | `array<string>` | yes | 1–50, each at most 1024; at most 10 `~pattern`; repeats dropped | `a.com`, `*.a.com` (one label), `.a.com` (any depth, not `a.com`) or `~pattern` (the whole lowercase host); Unicode hosts are stored as Punycode (UTS #46). Forms: [Domain forms](../../guide/domains.en.md#domain-forms) |
 | `origins` | array<[Origin input](#origin-input)> | yes | 1–32, at least one in the default group (`group` empty) | Origins, saved in order |
 | `cacheRules` | array<[Cache rule input](#cache-rule-input)> | no | At most 64, default `[]` | Cache rules |
+| `streamPolicies` | array | no | 0–32, empty by default | [Stream policies](#sitespreviewstreampolicies) |
 | `originSettings` | [Origin pool settings](#origin-pool-settings) | no | Omitted fields take their defaults | Origin pool settings |
 | `cacheSettings` | [Cache settings](#cache-settings) | no | Omitted fields take their defaults | Cache settings |
 | `ports` | object | no | Default `{ "http": [80], "https": [443] }` | Listener ports |
@@ -1469,6 +1497,7 @@ Each field is `{ available, reason }`: `available` is a boolean; when an active 
 | `crs` | `modsecurity-v1` | OWASP CRS |
 | `activeHealthCheck` | `active-health-v1` | Active health checks |
 | `sessionAffinity` | `session-affinity-v1` and `challenge-v1` | Session affinity |
+| `streamPolicies` | `stream-policies-v1` | Streaming on both proxy hops |
 | `originHttp2` | `origin-http2-v1` | HTTP/2 and gRPC towards origins |
 | `originProxyProtocol` | `origin-proxy-protocol-v1` | PROXY protocol towards origins |
 | `activeHealthGrpc` | `active-health-grpc-v1` | gRPC active health checks |
