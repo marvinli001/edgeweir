@@ -67,6 +67,7 @@ export const siteWaf = pgTable("site_waf", {
    * not inspect the targets, for a path or the whole site (path "").
    */
   exclusions: jsonb("exclusions").$type<StoredWafExclusion[]>().notNull().default([]),
+  categoryPolicy: jsonb("category_policy"),
   /** Request body bytes inspected, 0 to 134217728. */
   requestBodyLimit: integer("request_body_limit").notNull().default(131_072),
   updatedAt: timestamp("updated_at", { withTimezone: true })

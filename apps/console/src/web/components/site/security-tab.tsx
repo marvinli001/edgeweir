@@ -67,6 +67,7 @@ import { SafetyNote } from "@/components/safety-note";
 import { ExclusionDialog } from "@/components/site/exclusion-dialog";
 import { NumberField, SwitchField } from "@/components/site/fields";
 import { SaveBar } from "@/components/site/save-site";
+import { WafCategories } from "@/components/site/waf-categories";
 import { combineQueries, QueryView } from "@/components/states";
 import { useDialogState } from "@/hooks/use-dialog-state";
 import { useDraft } from "@/hooks/use-draft";
@@ -856,6 +857,7 @@ function WafForm({
   const form = useSettingsForm({
     value: waf,
     toDraft: (value) => ({
+      categoryPolicy: value.categoryPolicy,
       mode: value.mode,
       paranoiaLevel: String(value.paranoiaLevel),
       anomalyThreshold: String(value.anomalyThreshold),
@@ -864,6 +866,10 @@ function WafForm({
     }),
     toInput: (draft) => ({
       id: siteId,
+      expectedUpdatedAt: waf.updatedAt,
+      ...(draft.categoryPolicy !== waf.categoryPolicy
+        ? { categoryPolicy: draft.categoryPolicy }
+        : {}),
       mode: draft.mode,
       paranoiaLevel: Number(draft.paranoiaLevel),
       anomalyThreshold: Number(draft.anomalyThreshold),
@@ -1040,6 +1046,11 @@ function WafForm({
             </ul>
           ) : null}
         </Field>
+        <WafCategories
+          saved={waf}
+          draft={{ ...draft, paranoiaLevel: Number(draft.paranoiaLevel) }}
+          onChange={(categoryPolicy) => form.set({ categoryPolicy })}
+        />
         <ExclusionEntries
           exclusions={draft.exclusions}
           wafV2={wafV2}

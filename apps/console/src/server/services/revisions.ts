@@ -13,6 +13,9 @@ import {
   type Revision,
   type RevisionReasonCode,
   reasonText,
+  WAF_CATALOG_VERSION,
+  WAF_CATEGORY_FEATURE,
+  WAF_OBSERVE_FEATURE,
 } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
 import { type NodeConfig, NodeConfigSchema } from "@edgeweir/proto";
@@ -20,7 +23,7 @@ import { and, desc, eq, getTableColumns, inArray, lt, ne, notInArray, or, sql } 
 import { fail } from "../lib/errors";
 import { CONFIG_CHANNEL } from "../lib/events";
 import { lockClusterPublish } from "../lib/locks";
-import { assertNodeFeatures } from "../lib/node-features";
+import { assertNodeFeatures, wafCategoryModes } from "../lib/node-features";
 import { isOnline } from "../lib/node-online";
 import { deleteInBatches } from "../lib/retention";
 import { type Actor, recordAudit, systemActor } from "./audit";
@@ -170,7 +173,24 @@ export async function insertRevision(
   if (latest && latest.revision >= highest && latest.contentHash === config.contentHash) {
     return { row: latest, created: false };
   }
-  const previousFeatures = new Set(latest ? nodeRequirements(decodeNodeConfig(latest.ir)) : []);
+  const previous = latest && decodeNodeConfig(latest.ir);
+  const previousFeatures = new Set(previous ? nodeRequirements(previous) : []);
+  // A second site or a rollback can change policy without adding a cluster feature.
+  if (config.requiredFeatures.includes(WAF_CATEGORY_FEATURE)) {
+    const old = new Map(previous?.sites.map((site) => [site.id, site.waf?.categoryPolicy]));
+    const changed = config.sites.flatMap(({ id, waf }) => {
+      const policy = waf?.categoryPolicy;
+      if (!policy || JSON.stringify(old.get(id)) === JSON.stringify(policy)) return [];
+      if (policy.catalogVersion !== WAF_CATALOG_VERSION)
+        fail("WAF_CATALOG_MISMATCH", "Reload the WAF catalog");
+      return policy.overrides;
+    });
+    if (changed.length) {
+      const modes: string[] = await wafCategoryModes(tx, clusterId);
+      if (changed.some(({ mode }) => !modes.includes(mode)))
+        fail("WAF_CATEGORY_UNAVAILABLE", "Active nodes do not support this WAF category mode");
+    }
+  }
   const addedFeatures = nodeRequirements(config).filter(
     (feature) => !previousFeatures.has(feature),
   );
@@ -181,7 +201,11 @@ export async function insertRevision(
     [clusterId],
     userId
       ? addedFeatures.filter(
-          (feature) => feature.startsWith("geoip-") || feature === "extensions-cache-only-v1",
+          (feature) =>
+            feature.startsWith("geoip-") ||
+            feature === "extensions-cache-only-v1" ||
+            feature === WAF_CATEGORY_FEATURE ||
+            feature === WAF_OBSERVE_FEATURE,
         )
       : addedFeatures,
     "cluster nodes do not support this change",

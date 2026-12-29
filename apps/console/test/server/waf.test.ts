@@ -5,6 +5,9 @@ import {
   API_SECURITY_FEATURE,
   DEFAULT_COMPRESSION_TYPES,
   tlsSettings,
+  WAF_CATALOG_VERSION,
+  WAF_CATEGORY_FEATURE,
+  WAF_OBSERVE_FEATURE,
   WAF_PRESETS,
 } from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
@@ -202,6 +205,7 @@ describe("Brotli, Zstandard and OWASP CRS on the console side", async () => {
     const reader = await admin.accessKeys.create({ name: "waf-read", scope: "read" });
     for (const path of [
       `/sites/${siteId}/waf`,
+      `/sites/${siteId}/waf/catalog`,
       `/sites/${siteId}/waf/rules?range=1h`,
       `/sites/${siteId}/features`,
     ])
@@ -454,6 +458,12 @@ describe("Brotli, Zstandard and OWASP CRS on the console side", async () => {
       .where(eq(schema.nodeMinuteStats.siteId, siteId));
     expect(Object.keys(row?.wafRules ?? {})).toHaveLength(50);
     expect(row?.wafRules).toMatchObject({ "942100": 6, "920350": 5, "913100": 4 });
+    const catalog = await admin.waf.catalog({ id: siteId });
+    expect(catalog.categories.find((c) => c.category === "sqli")).toMatchObject({
+      hits24h: 6,
+      lastHit: minute.toISOString(),
+    });
+    expect(catalog.categories.find((c) => c.category === "xss")?.hits24h).toBeNull();
     expect(row?.wafRules).not.toHaveProperty("../x");
     expect(row?.wafRules).not.toHaveProperty("0");
 
@@ -554,5 +564,96 @@ describe("Brotli, Zstandard and OWASP CRS on the console side", async () => {
       limit: 10,
     });
     expect(res.csv).toContain("wafRuleIds");
+  });
+  it("03a-d preserves full settings, rejects incompatible nodes and restores legacy wire policy", async () => {
+    const id = otherSiteId;
+    const exclusions = [{ path: "/login", exact: true, ruleIds: [941100], targets: ["ARGS:name"] }];
+    await setNodeFeatures(ALL_FEATURES);
+    const before = await admin.waf.update({
+      id,
+      mode: "detect",
+      paranoiaLevel: 3,
+      anomalyThreshold: 9,
+      requestBodyLimit: 9876,
+      exclusions,
+    });
+    const baseline = (await siteOf(id))?.waf;
+    const catalog = await admin.waf.catalog({ id });
+    expect(catalog.availableModes).toEqual([]);
+    expect(catalog.catalogVersion).toBe(WAF_CATALOG_VERSION);
+    const categoryPolicy = {
+      catalogVersion: WAF_CATALOG_VERSION,
+      overrides: { xss: "standard", sqli: "observe" },
+    } as const;
+    const patch = { id, categoryPolicy, expectedUpdatedAt: before.updatedAt };
+    const refused = async (code: string) =>
+      expect(await rpcError(admin.waf.update(patch))).toMatchObject({ code, status: 409 });
+    await refused("WAF_CATEGORY_UNAVAILABLE");
+    await setNodeFeatures([...ALL_FEATURES, WAF_CATEGORY_FEATURE]);
+    expect((await admin.waf.catalog({ id })).availableModes).toEqual(["standard", "strict"]);
+    await refused("WAF_CATEGORY_UNAVAILABLE");
+    const supported = [...ALL_FEATURES, WAF_CATEGORY_FEATURE, WAF_OBSERVE_FEATURE];
+    await setNodeFeatures(supported.filter((x) => x !== "modsecurity-v1"));
+    await refused("WAF_CATEGORY_UNAVAILABLE");
+    await setNodeFeatures(supported);
+    const [legacy] = await ctx.db
+      .insert(schema.node)
+      .values({ clusterId, name: "legacy", supportedFeatures: ALL_FEATURES })
+      .returning();
+    if (!legacy) throw new Error("missing legacy node");
+    await refused("WAF_CATEGORY_UNAVAILABLE");
+    await ctx.db
+      .update(schema.node)
+      .set({ status: "disabled" })
+      .where(eq(schema.node.id, legacy.id));
+    expect(
+      await rpcError(
+        admin.waf.update({
+          ...patch,
+          categoryPolicy: { ...categoryPolicy, catalogVersion: "old" },
+        }),
+      ),
+    ).toMatchObject({ code: "WAF_CATALOG_MISMATCH" });
+    expect(await admin.waf.get({ id })).toEqual(before);
+    const writer = await admin.accessKeys.create({ name: "waf-categories", scope: "write" });
+    const result = await api(writer.key, "PATCH", `/sites/${id}/waf`, {
+      categoryPolicy,
+      expectedUpdatedAt: before.updatedAt,
+    });
+    expect(result.status).toBe(200);
+    const saved = await result.json();
+    expect(saved).toMatchObject({ ...before, updatedAt: expect.any(String), categoryPolicy });
+    expect((await siteOf(id))?.waf).toMatchObject({
+      ...baseline,
+      categoryPolicy: { catalogVersion: WAF_CATALOG_VERSION },
+    });
+    const withPolicy = Number((await config()).revision);
+    await refused("WAF_SETTINGS_CHANGED");
+    expect((await admin.waf.update({ id, mode: "block" })).categoryPolicy).toEqual(categoryPolicy);
+    const diff = (await admin.waf.catalog({ id })).categoryDiff;
+    expect(diff?.added).toEqual([]);
+    expect(diff?.removed).toHaveLength(7);
+    expect(diff?.downgraded).toHaveLength(58);
+    expect(diff?.downgraded).toContain(942100);
+    expect((await admin.waf.get({ id: siteId })).categoryPolicy).toBeUndefined();
+    await setNodeFeatures(ALL_FEATURES);
+    const off = await admin.waf.update({ id, mode: "off" });
+    expect((await siteOf(id))?.waf).toBeUndefined();
+    expect(await rpcError(admin.waf.update({ id, mode: "block" }))).toMatchObject({
+      code: "WAF_CATEGORY_UNAVAILABLE",
+    });
+    const reset = await admin.waf.update({
+      id,
+      mode: "detect",
+      expectedUpdatedAt: off.updatedAt,
+      categoryPolicy: { ...categoryPolicy, overrides: {} },
+    });
+    expect(reset.categoryPolicy).toBeUndefined();
+    expect((await siteOf(id))?.waf).toEqual(baseline);
+    expect((await config()).requiredFeatures).not.toContain(WAF_CATEGORY_FEATURE);
+    expect(
+      await rpcError(admin.clusters.rollback({ id: clusterId, revision: withPolicy })),
+    ).toMatchObject({ code: "WAF_CATEGORY_UNAVAILABLE" });
+    expect((await siteOf(id))?.waf).toEqual(baseline);
   });
 });

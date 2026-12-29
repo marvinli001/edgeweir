@@ -197,7 +197,7 @@ IP 封禁（`ip_ban`）不产生 revision，也不经配置金丝雀，经节点
 节点以为 Edgeweir 构建的 OpenResty（`edgeweir-openresty`，可选模块 `edgeweir-openresty-modsecurity`）执行压缩与 CRS，按实际构建上报 `brotli-v1`、`zstd-v1`、`modsecurity-v1`。控制台负责设置、能力门槛与命中统计：
 
 1. 网站的 Brotli、Zstandard 设置与 Gzip 一起保存在 `site.tls_settings`，编译进 `TlsOptions`；只有开启的算法带级别、最小长度与类型（类型排序去重），未开启时内容哈希不变。有启用网站开启时 `required_features` 加 `brotli-v1` / `zstd-v1`。
-2. 网站的 CRS 设置保存在 `site_waf`；模式不为关闭时编译为 `Site.waf`（排除的规则 id 升序去重），`required_features` 加 `modsecurity-v1`。
+2. 网站的 CRS 设置保存在 `site_waf`；模式不为关闭时编译为 `Site.waf`（排除的规则 id 升序去重），`required_features` 加 `modsecurity-v1`。 分类覆盖按分类键排序写入 `SiteWaf.category_policy`（7），空覆盖省略。目录由 `scripts/waf-catalog.mjs` 校验锁定的 CRS 归档后生成。活动节点须同时支持模块和该版目录，观察另需独立计分能力。
 3. 与其他能力相同，引入集群活动节点缺少的能力时，服务账号与后台任务的发布返回 `NODE_CAPABILITY_REQUIRED`，运营者本人可以发布。`sites.features` 按网站给出三项功能能否开启（原因 `nodes`），界面据此禁用开关。回滚按保留的网站重新计算这三项能力。
 4. `ReportStats` 的 `waf_rules`（规则 id → 请求数）按节点、网站、分钟最多保留 50 条（节点只上报命中最多的 20 条），与其他分钟统计一起汇总到小时和天，并写入 ClickHouse `minute_stats` 副本；`waf.topRules` 按时间范围汇总。访问日志保存命中的规则 id（最多 16 个，升序）与 `waf_blocked`（PostgreSQL、ClickHouse、CSV）。「记录」动作的规则同样：`MinuteStats.logged_rules`（proto v0.18.0，节点能力 `rule-log-v1`；规则 id → 请求数，只收 UUID）按节点、网站、分钟最多保留 50 条（节点同样只上报 20 条），存为 `logged_rules`，经同样的汇总与 ClickHouse 副本；`rules.topLogged` 按时间范围汇总并关联规则的当前名称（网站自己的规则与全局规则），同时给出网站所在集群里缺少 `rule-log-v1` 的活动节点数。
 
@@ -743,6 +743,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `0095_natural_squirrel_girl` | `site_api_endpoint`；`site.api_security` 保存网站策略，`access_log.api_security` 保存有界检查结果 |
 | `0096_careful_gabe_jones` | `node_minute_stats.ext_counters` 保存节点按分钟上报的扩展计数 |
 | `0097_marvelous_puck` | 新增 `cache_guard`，约束同一网站的请求头和标记组合唯一 |
+| `0098_talented_spencer_smythe` | 可空的 `site_waf.category_policy` 保存目录版本及分类覆盖 |
 
 ## 构建产物
 

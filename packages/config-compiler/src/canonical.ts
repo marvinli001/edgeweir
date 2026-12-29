@@ -84,6 +84,7 @@ export function canonicalize<T extends NodeConfig>(config: T): T {
       site.tls.zstdTypes = sortedSet(site.tls.zstdTypes);
     }
     if (site.waf) {
+      site.waf.categoryPolicy?.overrides.sort(byString((o) => o.category));
       site.waf.excludedRuleIds = sortedSet(site.waf.excludedRuleIds);
       // Exclusions keep the site's order; their lists are sets.
       for (const exclusion of site.waf.exclusions) {

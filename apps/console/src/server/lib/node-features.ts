@@ -1,8 +1,26 @@
-import { nodeSupportsFeature } from "@edgeweir/contract";
+import {
+  nodeSupportsFeature,
+  WAF_CATEGORY_FEATURE,
+  WAF_OBSERVE_FEATURE,
+  type WafCategoryMode,
+} from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Executor } from "../services/revisions";
 import { fail } from "./errors";
+
+export async function wafCategoryModes(
+  tx: Executor,
+  clusterId: string,
+): Promise<WafCategoryMode[]> {
+  const nodes = await tx
+    .select({ features: schema.node.supportedFeatures })
+    .from(schema.node)
+    .where(and(eq(schema.node.clusterId, clusterId), eq(schema.node.status, "active")));
+  const all = (feature: string) => nodes.every((n) => nodeSupportsFeature(n.features, feature));
+  if (!nodes.length || !all("modsecurity-v1") || !all(WAF_CATEGORY_FEATURE)) return [];
+  return all(WAF_OBSERVE_FEATURE) ? ["standard", "strict", "observe"] : ["standard", "strict"];
+}
 
 export function assertGeoFeatures(tx: Executor, clusterIds: string[], features: string[]) {
   return assertNodeFeatures(

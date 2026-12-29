@@ -1,4 +1,8 @@
-import type { ApiSecuritySettings, AuthKind as AuthRuleKind } from "@edgeweir/contract";
+import type {
+  ApiSecuritySettings,
+  AuthKind as AuthRuleKind,
+  CategoryPolicy,
+} from "@edgeweir/contract";
 import type { CertificateRef, EdgeRule, HttpChallenge, TlsOptions } from "@edgeweir/proto";
 import type { Expression } from "@edgeweir/rule-engine";
 import type { TieredCacheModel } from "./tiers";
@@ -384,6 +388,7 @@ export interface WafExclusionModel {
 
 /** OWASP CRS of a site that runs it (config.proto SiteWaf). */
 export interface SiteWafModel {
+  categoryPolicy?: CategoryPolicy;
   mode: "detect" | "block";
   paranoiaLevel: number;
   anomalyThreshold: number;

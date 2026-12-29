@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  CRS_LEVELS,
   crsDetectionRule,
   logEntry,
   siteWafUpdateInput,
   tlsSettings,
+  WAF_CATALOG_VERSION,
   WAF_DEFAULTS,
   WAF_MAX_EXCLUSION_ENTRIES,
   WAF_MAX_EXCLUSION_TARGETS,
   WAF_MAX_EXCLUSIONS,
+  wafCategoryDiff,
   wafTopRulesInput,
 } from "../src/index";
 
@@ -206,9 +209,71 @@ describe("OWASP CRS settings", () => {
 
 describe("CRS rules that can be excluded", () => {
   it("are the detection rules, not setup, blocking evaluation or correlation", () => {
-    for (const id of [913100, 920350, 941100, 942100, 951100, 954100])
+    for (const id of [913100, 920350, 941100, 942100, 951110, 954100])
       expect(crsDetectionRule(id), String(id)).toBe(true);
-    for (const id of [901001, 901100, 949110, 949152, 959100, 980170])
+    for (const id of [
+      900990, 901001, 901100, 905100, 942011, 951100, 949110, 949152, 959100, 980170,
+    ])
       expect(crsDetectionRule(id), String(id)).toBe(false);
+  });
+});
+
+describe("CRS category policy", () => {
+  it("rejects unknown categories, modes and policy fields", () => {
+    for (const overrides of [
+      { setup: "strict" },
+      { sqli: "off" },
+      { xss: "inherit" },
+      { sqli: "standard", other: "observe" },
+    ])
+      expect(
+        siteWafUpdateInput.safeParse({
+          id,
+          categoryPolicy: { catalogVersion: WAF_CATALOG_VERSION, overrides },
+        }).success,
+      ).toBe(false);
+    expect(
+      siteWafUpdateInput.safeParse({
+        id,
+        categoryPolicy: { catalogVersion: WAF_CATALOG_VERSION, overrides: {}, extra: 1 },
+      }).success,
+    ).toBe(false);
+  });
+  it("03a-b previews PL3 removals, PL2 additions and observation without dropping scoped rules", () => {
+    const before = {
+      ...WAF_DEFAULTS,
+      mode: "block" as const,
+      paranoiaLevel: 3,
+      exclusions: [
+        { path: "/login", exact: true, ruleIds: [941100], targets: ["ARGS:name"] },
+        { path: "", exact: false, ruleIds: [942101], targets: [] },
+      ],
+    };
+    const diff = wafCategoryDiff(before, {
+      ...before,
+      categoryPolicy: {
+        catalogVersion: WAF_CATALOG_VERSION,
+        overrides: { sqli: "standard", xss: "observe" },
+      },
+    });
+    expect(diff.added).toEqual([]);
+    expect(diff.removed).toEqual(
+      [...CRS_LEVELS.sqli[1], ...CRS_LEVELS.sqli[2]].filter((id) => id !== 942101),
+    );
+    expect(diff.downgraded).toEqual(CRS_LEVELS.xss.flat());
+    const site = { ...before, paranoiaLevel: 1 };
+    expect(
+      wafCategoryDiff(site, {
+        ...site,
+        categoryPolicy: { catalogVersion: WAF_CATALOG_VERSION, overrides: { xss: "strict" } },
+      }).added,
+    ).toEqual(CRS_LEVELS.xss[1]);
+  });
+  it("assigns each scored detection to one level and category only", () => {
+    const ids = Object.values(CRS_LEVELS).flat(2);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.every(crsDetectionRule)).toBe(true);
+    expect(CRS_LEVELS.sqli[0]).toContain(942100);
+    expect(CRS_LEVELS.xss[1]).toContain(941101);
   });
 });

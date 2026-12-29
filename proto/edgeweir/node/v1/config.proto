@@ -1133,6 +1133,22 @@ message SiteWaf {
   // site-wide ones without targets are in excluded_rule_ids). Added in
   // v0.29.0 (feature waf-v2).
   repeated WafExclusion exclusions = 6;
+  // Absent for inheritance. Requires the exact catalog capability.
+  WafCategoryPolicy category_policy = 7;
+}
+
+// WafCategoryPolicy selects inbound detections from a pinned CRS catalog.
+message WafCategoryPolicy {
+  string catalog_version = 1;
+  // Unique categories in ascending ASCII order.
+  repeated WafCategoryOverride overrides = 2;
+}
+
+// WafCategoryOverride affects one category without changing site defaults.
+message WafCategoryOverride {
+  string category = 1;
+  // standard (PL1), strict (PL1+2), observe (site PL, log without scoring).
+  string mode = 2;
 }
 
 // WafExclusion removes CRS rules for the requests of a path, or only some of

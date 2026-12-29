@@ -651,6 +651,7 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 
 | Procedure | Method and path | Access |
 | --- | --- | --- |
+| [`waf.catalog`](#wafcatalog) | `GET /sites/{id}/waf/catalog` | read |
 | [`waf.get`](#wafget) | `GET /sites/{id}/waf` | read |
 | [`waf.update`](#wafupdate) | `PATCH /sites/{id}/waf` | write |
 | [`waf.topRules`](#waftoprules) | `GET /sites/{id}/waf/rules` | read |
@@ -669,6 +670,30 @@ Response: [Site CRS](#site-crs-object). Never saved: the defaults `mode` `off`, 
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | The site does not exist |
 
+### `waf.catalog`
+
+`GET /sites/{id}/waf/catalog` · read
+
+Returns `catalogVersion` (`crs-4.29.0-v1`), `crsVersion` (`4.29.0`), `modSecurityVersion` (`3.0.19`), `availableModes` and `categories`. Versions identify catalog requirements. Modes are the intersection across active nodes. No active nodes or any node missing `modsecurity-v1` or `waf-categories-crs-4.29.0-v1` gives an empty list. Observe also requires `waf-observe-crs-4.29.0-v1`.
+
+The catalog includes the site's WAF `updatedAt`. `categoryDiff` compares saved coverage with full inheritance at the same site settings. It returns `added`, `removed` and `downgraded` ID arrays or `null` for an incompatible saved catalog.
+
+Each entry has `category`, `levels` (arrays of incremental IDs from PL1 through PL4), `hits24h` and `lastHit` (approximate rule hits and latest bucket in 24 hours, both `null` without data). Keys are `protocol`, `scanner`, `lfi`, `rfi`, `rce`, `generic`, `xss`, `sqli` and `session`.
+
+Both `waf.get` and `waf.update` return `categoryPolicy` when overrides exist. PATCH preserves omitted fields. To change categories send the last `updatedAt` as `expectedUpdatedAt` (initially `null`) and replace the entire `overrides` map. Missing categories inherit. An empty map resets all. Use only advertised modes from `standard`, `strict` and `observe`. Review [Categories](../../guide/waf.en.md#categories) before applying a change like this one.
+
+```json
+{
+  "expectedUpdatedAt": null,
+  "categoryPolicy": {
+    "catalogVersion": "crs-4.29.0-v1",
+    "overrides": { "sqli": "strict", "xss": "standard" }
+  }
+}
+```
+
+Missing or stale settings versions return `WAF_SETTINGS_CHANGED`, catalog drift returns `WAF_CATALOG_MISMATCH`, unsupported modes on current nodes return `WAF_CATEGORY_UNAVAILABLE` (all 409). Reload settings and catalog before retrying. Unknown categories or modes return 400.
+
 ### `waf.update`
 
 `PATCH /sites/{id}/waf` · write
@@ -686,7 +711,7 @@ Response: [Site CRS](#site-crs-object).
 
 | Error | Status | Condition |
 | --- | --- | --- |
-| `WAF_RULE_NOT_EXCLUDABLE` | 400 | `ruleIds` contains setup or evaluation rules (901xxx, 949xxx, 959xxx, 980xxx); `data.ids` holds the first 5, comma-separated |
+| `WAF_RULE_NOT_EXCLUDABLE` | 400 | `ruleIds` contains a structural rule such as a level guard, or setup or evaluation rules (900xxx, 901xxx, 949xxx, 959xxx, 980xxx); `data.ids` holds the first 5, comma-separated |
 | `SITE_NOT_FOUND` | 404 | The site does not exist |
 
 ### `waf.topRules`
@@ -699,7 +724,7 @@ Response: [Site CRS](#site-crs-object).
 | `range` | query | enum | no | `1h` / `6h` / `24h` / `7d` / `30d`, default `24h` | Time range |
 | `limit` | query | integer | no | 1–50, default `10` | Rules returned |
 
-Response: `{ approximate: true, items: [{ ruleId, requests }] }`, most matched first, approximate; detection rules only, without 901xxx, 949xxx, 959xxx and 980xxx.
+Response: `{ approximate: true, items: [{ ruleId, requests }] }`, most matched first, approximate; detection rules only, without 900xxx, 901xxx, 949xxx, 959xxx and 980xxx.
 
 | Error | Status | Condition |
 | --- | --- | --- |
@@ -1001,5 +1026,5 @@ The rules do not run for the requests it matches; with `targets`, they only stop
 | --- | --- | --- |
 | `path` | string | `""` (default, the whole site) or a path starting with `/`, at most 1024 bytes, without `?`, `#`, whitespace or control characters; matched against the normalized path (`waf-v2`) |
 | `exact` | boolean | Default `false` (prefix); `true` for an exact match |
-| `ruleIds` | `array<integer>` | 1–200 unique CRS rule IDs (900000–999999), none of 901xxx, 949xxx, 959xxx, 980xxx |
+| `ruleIds` | `array<integer>` | 1–200 unique CRS rule IDs (900000–999999), excluding structural rules and 900xxx, 901xxx, 949xxx, 959xxx, 980xxx |
 | `targets` | `array<string>` | At most 16 unique targets, default `[]`: `ARGS:<name>`, `REQUEST_COOKIES:<name>` (name of 1–64 `A-Za-z0-9_.-[]`) or `REQUEST_HEADERS:<name>` (name of 1–64 `A-Za-z0-9-`) (`waf-v2`) |

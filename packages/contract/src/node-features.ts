@@ -129,3 +129,7 @@ export const NODE_DECOMMISSION_FEATURE = "decommission-v1";
  * while an active node of its cluster lacks it.
  */
 export const AI_CRAWLERS_FEATURE = "ai-crawlers-v1";
+
+/** Advertised only with the matching installed inbound rules and transaction support. */
+export const WAF_CATEGORY_FEATURE = "waf-categories-crs-4.29.0-v1";
+export const WAF_OBSERVE_FEATURE = "waf-observe-crs-4.29.0-v1";

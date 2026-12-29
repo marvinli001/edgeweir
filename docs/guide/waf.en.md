@@ -30,6 +30,18 @@ Prerequisites: every active node of the site's cluster supports `modsecurity-v1`
    In **Detect only** mode the origin's usual status comes back; within a minute, **Most-matched CRS rules** on the **Attacks** view lists the rules the request matched (such as 941100).
 6. Once matches and false positives are reviewed, set **Mode** to **Block** and save. The same request returns `403`.
 
+## Categories
+
+Open **Security → OWASP CRS managed rules → Categories** and search by name or rule ID. Catalog `crs-4.29.0-v1` targets OWASP CRS 4.29.0 (Apache-2.0) and ModSecurity 3.0.19. Each scoring inbound detection belongs to one category. Setup, level guards, parser errors, score aggregation and blocking evaluation remain outside category controls.
+
+- Inherit follows the site level, including PL3 and PL4. Standard selects PL1. Strict selects PL1 plus PL2. Both can remove coverage on higher-level sites.
+- Observe follows the site level and logs matches without contributing to blocking or cancelling other scores. All active nodes must explicitly support it. Reset to inherit remains available when nodes lack support.
+- Off disables inspection. Detect only prevents category blocking. The threshold, body limit, site exclusions, exact paths and target exclusions remain independent.
+
+Review added, removed and downgraded counts before saving. Downgraded rules still run but stop contributing to blocking. Whole-site exclusions reduce coverage. Scoped exclusions count separately per category. Approximate 24-hour rule hits sum bounded counters and may count one request more than once. Last hit uses the reporting bucket. Missing data cannot establish zero hits.
+
+To revert, select **Reset all to inherit** and save. Check the applied revision on each node and retest normal traffic, exclusions and blocking. Before downgrading, clear overrides on disabled sites too and check pending and rollback revisions.
+
 ## Fields
 
 | Field | Values | Default | Effect |
@@ -56,7 +68,7 @@ Each exclusion keeps a set of rules from running on a path, or only from inspect
 | --- | --- | --- |
 | Path | Empty for **Whole site**; or starting with `/`, at most 1024 bytes, without `?`, `#`, whitespace or control characters | Matched against the client's normalized path (before rewrites, a signed URL's signature removed) |
 | Match | Prefix / Exact | Prefixes compare bytes; `/api/` does not match `/apix` |
-| Rule IDs | 1–200, 900000–999999, unique; no 901xxx, 949xxx, 959xxx or 980xxx | These rules do not run on the path |
+| Rule IDs | 1–200, 900000–999999, unique, excluding structural rules and 900xxx, 901xxx, 949xxx, 959xxx or 980xxx | These rules do not run on the path |
 | Targets (optional) | Up to 16, unique: `ARGS:name`, `REQUEST_COOKIES:name` (1–64 letters, digits or `_` `.` `-` `[` `]`), `REQUEST_HEADERS:name` (1–64 letters, digits or `-`) | With targets the rules still run, but do not inspect those arguments, cookies or request headers |
 
 Up to 100 entries, in the order saved.
@@ -122,7 +134,7 @@ Matches are recorded in both detect and block mode.
 
 A rule that raises false positives can be excluded for the whole site where it shows: click **⋯** in its row of **Most-matched CRS rules** or of the logs → **Exclude CRS rule N**, then **Add** in **Exclude CRS rule N on this site?**; the rule ID joins the whole-site exclusion and is saved at once, and the CRS card updates. **Exclude by path** excludes it on one path only, see [Overrides and exclusions by path](#overrides-and-exclusions-by-path).
 
-Initialization, blocking evaluation and correlation rules (901xxx, 949xxx, 959xxx, 980xxx) only add up scores and decide, so 949110, for one, matches every blocked request. They are left out of **Most-matched CRS rules** and cannot be excluded (the console and the API refuse them, 400 `WAF_RULE_NOT_EXCLUDABLE`), since excluding them breaks CRS or turns blocking off. Against a false positive, exclude the rule that detected it in the log row; to stop blocking, set the mode to **Detect only**.
+Initialization, blocking evaluation and correlation rules (900xxx, 901xxx, 949xxx, 959xxx, 980xxx) only add up scores and decide, so 949110, for one, matches every blocked request. They are left out of **Most-matched CRS rules** and cannot be excluded (the console and the API refuse them, 400 `WAF_RULE_NOT_EXCLUDABLE`), since excluding them breaks CRS or turns blocking off. Against a false positive, exclude the rule that detected it in the log row; to stop blocking, set the mode to **Detect only**.
 
 The **In effect** line at the top of the **Security** view shows **CRS: (mode) · (preset)**; click it to jump to the CRS card, whose title shows the mode while it is detect only or block. Access logs: [Access logs](access-logs.en.md).
 
@@ -145,6 +157,7 @@ While an active node of the cluster lacks `modsecurity-v1`, **Mode** of a site w
 
 | Procedure | Endpoint |
 | --- | --- |
+| `waf.catalog` | `GET /sites/{id}/waf/catalog` |
 | `waf.get` | `GET /sites/{id}/waf` |
 | `waf.update` | `PATCH /sites/{id}/waf` (changes only the fields given; `exclusions` replaces every entry) |
 | `waf.topRules` | `GET /sites/{id}/waf/rules?range=24h&limit=10` (`range` is `1h`, `6h`, `24h`, `7d` or `30d`; `limit` 1–50; approximate) |
@@ -172,5 +185,5 @@ Fields and examples: [API and endpoints](../reference/api/security.en.md#owasp-c
 | Uploads or API requests get 400 with `X-Edgeweir-Error: waf-blocked` | The body cannot be parsed per its `Content-Type`, or it has 1000 or more arguments | Fix the client's body or `Content-Type`; turn CRS off for that path with **Skip** or an override |
 | The test payload is not blocked | Mode is **Detect only**; the anomaly score stays below the threshold; the rules are excluded; the node has not applied the configuration yet | Check the settings and the node's applied revision |
 | "Rule IDs are integers from 900000 to 999999, without duplicates, at most 200" | An ID outside the CRS range, a duplicate, or too many IDs | Correct the input |
-| "N set up or evaluate the CRS and cannot be excluded; …" | The rule ID is in 901xxx, 949xxx, 959xxx or 980xxx | Exclude the rule that detected the request, or use **Detect only** |
+| "N set up or evaluate the CRS and cannot be excluded; …" | The rule ID is in 900xxx, 901xxx, 949xxx, 959xxx or 980xxx | Exclude the rule that detected the request, or use **Detect only** |
 | Still blocked after excluding by path | Paths are matched normalized (prefixes by bytes); the raw path is ambiguous or holds `//`; more than one rule matched; the node has not reloaded yet | Look up every matched rule in the logs; check prefix or exact; wait for the node to apply the configuration |

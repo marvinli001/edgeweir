@@ -197,7 +197,7 @@ Behavior: [Challenges and CC mitigation](docs/guide/challenges.en.md).
 Nodes compress and run CRS with OpenResty built for Edgeweir (`edgeweir-openresty`, optional module package `edgeweir-openresty-modsecurity`) and report `brotli-v1`, `zstd-v1` and `modsecurity-v1` according to their build. The console holds the settings, the capability gate and the match statistics:
 
 1. A site's Brotli and Zstandard settings live with Gzip in `site.tls_settings` and are compiled into `TlsOptions`; only algorithms that are on carry their level, minimum length and types (types sorted and unique), so the content hash stays the same while they are off. Enabled sites with them on add `brotli-v1` / `zstd-v1` to `required_features`.
-2. A site's CRS settings live in `site_waf`; unless the mode is off they compile into `Site.waf` (excluded rule ids ascending and unique) and add `modsecurity-v1`.
+2. A site's CRS settings live in `site_waf`; unless the mode is off they compile into `Site.waf` (excluded rule ids ascending and unique) and add `modsecurity-v1`. Nonempty overrides compile into `SiteWaf.category_policy` (7) sorted by category. `scripts/waf-catalog.mjs` verifies the pinned CRS archive and generates the catalog. Active nodes must support the module and catalog. Observation requires a separate scoring capability.
 3. As with other capabilities, a service account or background publish that introduces a capability an active node of the cluster lacks gets `NODE_CAPABILITY_REQUIRED`; the operator may publish it. `sites.features` tells per site whether each feature can be turned on (reason `nodes` when not), and the UI disables the switches accordingly. Rollback recomputes the three capabilities from the sites it ships.
 4. `waf_rules` of `ReportStats` (rule id → requests) keeps at most 50 rules per node, site and minute (nodes report only the 20 most-matched), rolls up into hours and days with the other per-minute statistics and is copied to ClickHouse `minute_stats`; `waf.topRules` sums a range. Access logs keep the matched rule ids (at most 16, ascending) and `waf_blocked` (PostgreSQL, ClickHouse, CSV). Rules with the log action likewise: `MinuteStats.logged_rules` (proto v0.18.0, node capability `rule-log-v1`; rule id → requests, UUIDs only) keeps at most 50 rules per node, site and minute (nodes report 20 as well) as `logged_rules`, with the same rollups and ClickHouse copy; `rules.topLogged` sums a range, joins the rules' current names (the site's own rules and global rules) and counts the active nodes of the site's cluster that lack `rule-log-v1`.
 
@@ -735,6 +735,7 @@ The view `traffic_hour_stats` combines hourly rollups with minute data not rolle
 | `0091_oauth_mcp` | The OAuth authorization server of MCP: `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_consent`, `oauth_access_token`, `oauth_refresh_token`, `oauth_client_assertion` |
 | `0096_careful_gabe_jones` | Store per-minute extension counters in `node_minute_stats.ext_counters` |
 | `0097_marvelous_puck` | Add `cache_guard` with unique header and marker pairs per site |
+| `0098_talented_spencer_smythe` | Nullable `site_waf.category_policy` stores the catalog version and category overrides |
 
 ## Build output
 

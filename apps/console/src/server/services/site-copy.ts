@@ -203,6 +203,7 @@ interface AuthRuleValue {
 }
 
 const WAF_COLUMNS = {
+  categoryPolicy: null as unknown,
   mode: WAF_DEFAULTS.mode as string,
   paranoiaLevel: WAF_DEFAULTS.paranoiaLevel as number,
   anomalyThreshold: WAF_DEFAULTS.anomalyThreshold as number,
@@ -498,7 +499,7 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
       return columnsOf(WAF_COLUMNS, row);
     },
     async write(tx, target, value) {
-      await storeSiteWaf(tx, target.id, value as Parameters<typeof storeSiteWaf>[2]);
+      await storeSiteWaf(tx, target, value as Parameters<typeof storeSiteWaf>[2]);
     },
   }),
   protection: part<ProtectionValue>({

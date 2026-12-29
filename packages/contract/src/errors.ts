@@ -90,6 +90,9 @@ export const errorDefs = {
   /** Restoring a deleted rule would exceed the rules a site (64) or the platform (32) may have. */
   RULE_LIMIT_REACHED: { status: 400, params: ["limit"] },
   /** CRS rules (first 5) that set up or evaluate the others (CRS_EVALUATION_FILES). */
+  WAF_CATALOG_MISMATCH: { status: 409, params: [] },
+  WAF_SETTINGS_CHANGED: { status: 409, params: [] },
+  WAF_CATEGORY_UNAVAILABLE: { status: 409, params: [] },
   WAF_RULE_NOT_EXCLUDABLE: { status: 400, params: ["ids"] },
   /** A "host/path" bulk redirect source whose host is none of the site's domains. */
   BULK_REDIRECT_HOST_UNKNOWN: { status: 400, params: ["hosts"] },

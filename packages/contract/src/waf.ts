@@ -2,6 +2,7 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import type { PresetLevel } from "./protection";
 import { analyticsRange, isoDateTime, uuid } from "./schemas";
+import { CRS_LEVELS, CRS_PROTECTED_IDS } from "./waf-catalog";
 
 /**
  * OWASP Core Rule Set (CRS) managed rules of a site, run by the ModSecurity
@@ -27,15 +28,16 @@ const wafRuleId = z.number().int().min(WAF_RULE_ID_RANGE.min).max(WAF_RULE_ID_RA
 
 /**
  * CRS rule files whose rules set up or evaluate the detection rules instead
- * of detecting anything: 901 initialization, 949 and 959 blocking evaluation
+ * of detecting anything: 900 setup, 901 initialization, 949 and 959 blocking evaluation
  * (949110 is the rule that blocks once the anomaly score is reached), 980
  * correlation. Removing one breaks the CRS or turns blocking off for the
  * site, so they cannot be excluded, and match counts leave them out.
  */
-export const CRS_EVALUATION_FILES = [901, 949, 959, 980] as const;
+export const CRS_EVALUATION_FILES = [900, 901, 949, 959, 980] as const;
 
 /** Whether a CRS rule detects something: only those can be excluded for a site. */
 export const crsDetectionRule = (id: number) =>
+  !CRS_PROTECTED_IDS.includes(id) &&
   !(CRS_EVALUATION_FILES as readonly number[]).includes(Math.floor(id / 1000));
 
 /** Rule ids of an exclusion: unique, stored in ascending order. */
@@ -110,7 +112,45 @@ export const WAF_PRESETS: Record<PresetLevel, WafPreset> = {
   strict: { paranoiaLevel: 2, anomalyThreshold: 5, requestBodyLimit: 1_048_576 },
 };
 
+export const WAF_CATALOG_VERSION = "crs-4.29.0-v1";
+export type WafCategory = keyof typeof CRS_LEVELS;
+export const WAF_CATEGORIES = Object.keys(CRS_LEVELS) as WafCategory[];
+const category = z.enum(WAF_CATEGORIES);
+const categoryMode = z.enum(["standard", "strict", "observe"]);
+export type WafCategoryMode = z.infer<typeof categoryMode>;
+export const wafCategoryPolicy = z.strictObject({
+  catalogVersion: z.string().min(1).max(64),
+  overrides: z.partialRecord(category, categoryMode),
+});
+export type CategoryPolicy = z.infer<typeof wafCategoryPolicy>;
+
+const wafCatalog = z.object({
+  catalogVersion: z.string(),
+  crsVersion: z.string(),
+  modSecurityVersion: z.string(),
+  availableModes: z.array(categoryMode),
+  updatedAt: isoDateTime.nullable(),
+  categoryDiff: z
+    .object({
+      added: z.array(wafRuleId),
+      removed: z.array(wafRuleId),
+      downgraded: z.array(wafRuleId),
+    })
+    .nullable(),
+  categories: z.array(
+    z.object({
+      category,
+      levels: z.array(z.array(wafRuleId)),
+      hits24h: z.number().nullable(),
+      lastHit: isoDateTime.nullable(),
+    }),
+  ),
+});
+export type WafCatalog = z.infer<typeof wafCatalog>;
+export { CRS_LEVELS };
+
 const siteWaf = z.object({
+  categoryPolicy: wafCategoryPolicy.optional(),
   siteId: uuid,
   /** off, detect (log matches only) or block (answer 403 above the threshold). */
   mode: wafMode,
@@ -130,7 +170,9 @@ const siteWaf = z.object({
 });
 
 /** Changes only the fields given. */
-export const siteWafUpdateInput = z.object({
+export const siteWafUpdateInput = z.strictObject({
+  categoryPolicy: wafCategoryPolicy.optional(),
+  expectedUpdatedAt: isoDateTime.nullable().optional(),
   id: uuid,
   mode: wafMode.optional(),
   paranoiaLevel: z
@@ -280,6 +322,10 @@ export const wafContract = {
     .route({ method: "PATCH", path: "/sites/{id}/waf", tags: ["protection"] })
     .input(siteWafUpdateInput)
     .output(siteWaf),
+  catalog: oc
+    .route({ method: "GET", path: "/sites/{id}/waf/catalog", tags: ["protection"] })
+    .input(idParam)
+    .output(wafCatalog),
   topRules: oc
     .route({ method: "GET", path: "/sites/{id}/waf/rules", tags: ["protection"] })
     .input(wafTopRulesInput)
@@ -293,3 +339,31 @@ export type SiteWafUpdateInput = z.infer<typeof siteWafUpdateInput>;
 export type WafTopRules = z.infer<typeof wafTopRules>;
 export type FeatureAvailability = z.infer<typeof featureAvailability>;
 export type SiteFeatures = z.infer<typeof siteFeatures>;
+
+type Coverage = Pick<SiteWaf, "mode" | "paranoiaLevel" | "categoryPolicy" | "exclusions">;
+
+/** Site-wide coverage only. A scoped exclusion cannot remove a rule across the site. */
+export function wafCategoryDiff(before: Coverage, after: Coverage) {
+  function coverage(site: Coverage) {
+    const rules = new Map<number, boolean>();
+    if (site.mode === "off") return rules;
+    const excluded = new Set(
+      site.exclusions.flatMap((e) => (!e.path && !e.targets.length ? e.ruleIds : [])),
+    );
+    for (const name of WAF_CATEGORIES) {
+      const mode = site.categoryPolicy?.overrides[name];
+      const pl = mode === "standard" ? 1 : mode === "strict" ? 2 : site.paranoiaLevel;
+      for (const id of CRS_LEVELS[name].slice(0, pl).flat()) {
+        if (!excluded.has(id)) rules.set(id, site.mode === "block" && mode !== "observe");
+      }
+    }
+    return rules;
+  }
+  const from = coverage(before),
+    to = coverage(after);
+  return {
+    added: [...to.keys()].filter((id) => !from.has(id)),
+    removed: [...from.keys()].filter((id) => !to.has(id)),
+    downgraded: [...from.keys()].filter((id) => from.get(id) && to.get(id) === false),
+  };
+}

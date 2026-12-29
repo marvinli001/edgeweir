@@ -651,6 +651,7 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 
 | 过程 | 方法与路径 | 权限 |
 | --- | --- | --- |
+| [`waf.catalog`](#wafcatalog) | `GET /sites/{id}/waf/catalog` | 读 |
 | [`waf.get`](#wafget) | `GET /sites/{id}/waf` | 读 |
 | [`waf.update`](#wafupdate) | `PATCH /sites/{id}/waf` | 写 |
 | [`waf.topRules`](#waftoprules) | `GET /sites/{id}/waf/rules` | 读 |
@@ -669,6 +670,30 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | 网站不存在 |
 
+### `waf.catalog`
+
+`GET /sites/{id}/waf/catalog` · 读
+
+读取对应网站的目录。响应含 `catalogVersion`（`crs-4.29.0-v1`）、`crsVersion`（`4.29.0`）、`modSecurityVersion`（`3.0.19`）、`availableModes` 和 `categories`。版本描述目录要求。可用档位取全部活动节点的交集。无活动节点或任一节点缺少 `modsecurity-v1` 或 `waf-categories-crs-4.29.0-v1` 时为空。观察另需 `waf-observe-crs-4.29.0-v1`。
+
+目录还返回网站 WAF 的 `updatedAt`。以相同网站设置下的全部继承为基准，`categoryDiff` 返回已保存覆盖的新增、移除、降级规则 ID 数组（`added`、`removed`、`downgraded`）。已保存的目录版本不匹配时返回 `null`。
+
+每项含 `category`、`levels`（从 PL1 到 PL4 各级新增规则 ID 数组）、`hits24h` 和 `lastHit`（近 24 小时近似规则命中数和最近统计桶时间，无数据为 `null`）。分类键为 `protocol`、`scanner`、`lfi`、`rfi`、`rce`、`generic`、`xss`、`sqli`、`session`。
+
+`waf.get` 与 `waf.update` 在有覆盖时返回 `categoryPolicy`。PATCH 省略字段保留原值。提交分类时必须回传读取时的 `updatedAt` 作为 `expectedUpdatedAt`（首次为 `null`），并完整替换 `overrides`。未列出的分类继承，空对象全部恢复。值限可用的 `standard`、`strict`、`observe`。对照[按分类](../../guide/waf.md#按分类)后提交，例如
+
+```json
+{
+  "expectedUpdatedAt": null,
+  "categoryPolicy": {
+    "catalogVersion": "crs-4.29.0-v1",
+    "overrides": { "sqli": "strict", "xss": "standard" }
+  }
+}
+```
+
+配置过期或缺少版本返回 `WAF_SETTINGS_CHANGED`，目录不匹配返回 `WAF_CATALOG_MISMATCH`，节点不支持返回 `WAF_CATEGORY_UNAVAILABLE`（均为 409）。重新读取配置与目录后再提交。未知分类和档位返回 400。
+
 ### `waf.update`
 
 `PATCH /sites/{id}/waf` · 写
@@ -686,7 +711,7 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 
 | 错误 | 状态 | 条件 |
 | --- | --- | --- |
-| `WAF_RULE_NOT_EXCLUDABLE` | 400 | `ruleIds` 含初始化与判定规则（901xxx、949xxx、959xxx、980xxx）；`data.ids` 为前 5 个，逗号分隔 |
+| `WAF_RULE_NOT_EXCLUDABLE` | 400 | `ruleIds` 含等级跳转等结构规则或初始化与判定规则（900xxx、901xxx、949xxx、959xxx、980xxx）；`data.ids` 为前 5 个，逗号分隔 |
 | `SITE_NOT_FOUND` | 404 | 网站不存在 |
 
 ### `waf.topRules`
@@ -699,7 +724,7 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 | `range` | query | enum | 否 | `1h` / `6h` / `24h` / `7d` / `30d`，默认 `24h` | 时间范围 |
 | `limit` | query | integer | 否 | 1–50，默认 `10` | 返回的规则数 |
 
-响应：`{ approximate: true, items: [{ ruleId, requests }] }`，按命中次数降序，近似值；只含检测规则，不含 901xxx、949xxx、959xxx、980xxx。
+响应：`{ approximate: true, items: [{ ruleId, requests }] }`，按命中次数降序，近似值；只含检测规则，不含 900xxx、901xxx、949xxx、959xxx、980xxx。
 
 | 错误 | 状态 | 条件 |
 | --- | --- | --- |
@@ -1001,5 +1026,5 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 | --- | --- | --- |
 | `path` | string | `""`（默认，整站）或以 `/` 开头的路径，最多 1024 字节，不含 `?`、`#`、空白与控制字符；按规范化后的路径匹配（`waf-v2`） |
 | `exact` | boolean | 默认 `false`（前缀匹配）；`true` 为精确匹配 |
-| `ruleIds` | `array<integer>` | 1–200 个不重复的 CRS 规则 ID（900000–999999），不能是 901xxx、949xxx、959xxx、980xxx |
+| `ruleIds` | `array<integer>` | 1–200 个不重复的 CRS 规则 ID（900000–999999），不能是结构规则或 900xxx、901xxx、949xxx、959xxx、980xxx |
 | `targets` | `array<string>` | 最多 16 个不重复的目标，默认 `[]`：`ARGS:<名称>`、`REQUEST_COOKIES:<名称>`（名称为 1–64 个 `A-Za-z0-9_.-[]`）或 `REQUEST_HEADERS:<名称>`（名称为 1–64 个 `A-Za-z0-9-`）（`waf-v2`） |

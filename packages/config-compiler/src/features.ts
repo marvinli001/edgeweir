@@ -16,6 +16,8 @@ import {
   L4_FEATURE,
   L4_V2_FEATURE,
   UNKNOWN_HOST_FEATURE,
+  WAF_CATEGORY_FEATURE,
+  WAF_OBSERVE_FEATURE,
 } from "@edgeweir/contract";
 import {
   ActiveHealthCheckType,
@@ -352,6 +354,10 @@ export function moduleFeatures(config: NodeConfig): string[] {
     ...(config.sites.some((site) => site.tls?.brotli) ? [BROTLI_FEATURE] : []),
     ...(config.sites.some((site) => site.tls?.zstd) ? [ZSTD_FEATURE] : []),
     ...(config.sites.some((site) => site.waf) ? [MODSECURITY_FEATURE] : []),
+    ...(config.sites.some((s) => s.waf?.categoryPolicy) ? [WAF_CATEGORY_FEATURE] : []),
+    ...(config.sites.some((s) => s.waf?.categoryPolicy?.overrides.some((o) => o.mode === "observe"))
+      ? [WAF_OBSERVE_FEATURE]
+      : []),
   ];
 }
 

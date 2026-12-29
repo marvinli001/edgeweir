@@ -1,6 +1,6 @@
 {
-  "id": "87040524-1b7d-43b6-ac98-328b0697a909",
-  "prevId": "d3f0f76f-19cb-41a6-b58a-19fcb512cd70",
+  "id": "a074c40f-14d5-4816-acdd-19fe2b1599d2",
+  "prevId": "87040524-1b7d-43b6-ac98-328b0697a909",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13574,6 +13574,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
+        },
+        "category_policy": {
+          "name": "category_policy",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "request_body_limit": {
           "name": "request_body_limit",

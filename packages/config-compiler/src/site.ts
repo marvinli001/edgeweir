@@ -6,6 +6,8 @@ import {
   DEFAULT_HTTP_PORT,
   DEFAULT_HTTPS_PORT,
   DEFAULT_REQUEST_BODY_LIMIT,
+  WAF_CATALOG_VERSION,
+  wafCategoryPolicy,
 } from "@edgeweir/contract";
 import {
   AccessControlSchema,
@@ -294,6 +296,14 @@ export function compileSite(
   platformReadsBody = false,
 ): Site {
   const rules = compileRules(model.rules);
+  const policy = model.waf?.categoryPolicy;
+  if (policy && policy.catalogVersion !== WAF_CATALOG_VERSION)
+    throw new Error("Unknown WAF catalog");
+  const overrides = policy
+    ? Object.entries(wafCategoryPolicy.parse(policy).overrides)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([category, mode]) => ({ category, mode }))
+    : [];
   const waf = model.waf ? splitWafExclusions(model.waf.exclusions) : undefined;
   const settings = model.originPool.settings;
   const health = model.originPool.activeHealthCheck;
@@ -488,6 +498,9 @@ export function compileSite(
       model.waf && waf
         ? create(SiteWafSchema, {
             mode: model.waf.mode,
+            categoryPolicy: overrides.length
+              ? { catalogVersion: WAF_CATALOG_VERSION, overrides }
+              : undefined,
             paranoiaLevel: model.waf.paranoiaLevel,
             anomalyThreshold: model.waf.anomalyThreshold,
             excludedRuleIds: waf.excludedRuleIds,
