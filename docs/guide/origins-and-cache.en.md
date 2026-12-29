@@ -341,7 +341,7 @@ In **Origins → Streaming**, add a policy, choose an exact bound host, methods 
 | Bidirectional | POST | Off | Off | 300 s |
 | Custom | GET | On | On | 300 s |
 
-Presets are editable and start with cache bypass. Disabling either buffer requires bypass. The idle timeout applies between upstream reads or writes on both hops. Heartbeats can keep a stream alive. Connection establishment and slow-client limits stay separate. No total duration is set here.
+Presets are editable and start with cache bypass. Disabling either buffer requires bypass. The 15–3600 second idle timeout applies between successive reads or writes at the origin. The node's internal hop retains its independent transport timeout. Heartbeats can keep a stream alive. Connection establishment and slow-client limits stay separate. No total duration is set here.
 
 Keep request buffering for body inspection by CRS, body or form rules, matching API schema and GraphQL checks or extensions reading the body. JWT alone does not require it. Unbuffered responses cannot use body rewriting extensions. Separate cacheable GET/HEAD traffic from bypass policies. A cache expression or rewrite whose scope cannot be proven separate is treated as a conflict.
 

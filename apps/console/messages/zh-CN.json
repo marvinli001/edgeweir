@@ -530,6 +530,8 @@
   "stream_prefix": "最长按段前缀",
   "stream_unavailable": "当前节点不支持流式策略",
   "stream_test": "测试有效路径",
+  "stream_decision": "请求缓冲{request} · 响应缓冲{response} · {cache} · 空闲 {seconds} 秒",
+  "stream_cache_rules": "遵循缓存规则",
   "stream_hit": "命中策略 {index}",
   "stream_miss": "未命中策略",
   "stream_invalid": "请检查路径、方法、超时或重复范围",

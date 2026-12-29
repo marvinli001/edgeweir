@@ -579,6 +579,8 @@
   "stream_prefix": "Longest segment prefix",
   "stream_unavailable": "Streaming unavailable on current nodes",
   "stream_test": "Test effective path",
+  "stream_decision": "Request buffering {request} · Response buffering {response} · {cache} · {seconds}s idle",
+  "stream_cache_rules": "Use cache rules",
   "stream_hit": "Matched policy {index}",
   "stream_miss": "No matching policy",
   "stream_invalid": "Check paths, methods, timeouts and duplicate scopes",

@@ -72,7 +72,19 @@ describe("stream policy delivery", async () => {
     } = await create(host);
     const writer = await admin.accessKeys.create({ name: "streams", scope: "write" });
     const streamPolicies = [ai];
-    const result = await app.request(`${origin}/api/v1/sites/${id}/stream-policies/preview`, {
+    const endpoint = `${origin}/api/v1/sites/${id}/stream-policies/preview`;
+    for (const invalid of [
+      { streamPolicies, expectedUpdatedAt: new Date().toISOString() },
+      { streamPolicies: [{ ...ai, match: "prefix" }] },
+    ]) {
+      const response = await app.request(endpoint, {
+        method: "POST",
+        headers: { "x-api-key": writer.key, "content-type": "application/json" },
+        body: JSON.stringify(invalid),
+      });
+      expect(response.status).toBe(400);
+    }
+    const result = await app.request(endpoint, {
       method: "POST",
       headers: { "x-api-key": writer.key, "content-type": "application/json" },
       body: JSON.stringify({ streamPolicies, request: { host, path: "/chat/x", method: "POST" } }),
