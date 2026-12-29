@@ -3,6 +3,7 @@ import { createBan, deleteBan, listBans } from "../../services/bans";
 import { createGreylistEntry, deleteGreylistEntry, listGreylist } from "../../services/greylist";
 import { getSiteProtection, updateSiteProtection } from "../../services/protection";
 import { topLoggedRules } from "../../services/rule-logs";
+import { simulateRules } from "../../services/rule-simulation";
 import { listDeletedRules, listRuleVersions } from "../../services/rule-versions";
 import {
   createIpList,
@@ -21,6 +22,9 @@ import { authed } from "../base";
 /** Rules, IP lists, bans, the greylist, CC protection, WAF and security events. */
 export const accessControlRouter = {
   rules: {
+    simulate: authed.rules.simulate.handler(({ input, context }) =>
+      simulateRules(context.app, input, context.demo),
+    ),
     get: authed.rules.get.handler(({ input, context }) => getRules(context.app, input.id)),
     save: authed.rules.save.handler(({ input, context }) =>
       saveRules(context.app, input.id, input.rules, context),

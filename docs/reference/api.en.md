@@ -75,6 +75,7 @@ Procedures and fields: [System and account](api/system.en.md#accesskey). better-
 | Level | Procedures | Callers |
 | --- | --- | --- |
 | Read | Every `GET` procedure and `rules.validate` | Sessions, every AccessKey, the demo account |
+| Read | `rules.simulate` | Operator session or AccessKey, including read-only |
 | Write | Every other procedure | Sessions and "Read and write" AccessKeys; a "Read only" AccessKey gets 403 `ACCESS_KEY_READ_ONLY`, the demo account 403 `DEMO_READ_ONLY` |
 
 An AccessKey's scope is "Read only" or "Read and write" (a key without one counts as read and write). The resource pages mark each procedure **read** or **write**.

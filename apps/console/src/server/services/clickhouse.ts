@@ -210,7 +210,8 @@ export async function insertClickHouseLogs(env: Env, rows: LogEntry[]) {
   await clickhouse(env, "INSERT INTO access_log FORMAT JSONEachRow", {}, data);
 }
 export async function queryClickHouseLogs(env: Env, input: LogFilter): Promise<LogEntry[]> {
-  await ensureClickHouse(env);
+  // A single replay sample is a read, even on a cold process.
+  if (!input.entryId) await ensureClickHouse(env);
   const output = await clickhouse(
     env,
     `SELECT id, formatDateTime(time, '%Y-%m-%dT%H:%i:%S.%fZ', 'UTC') AS timeIso,
@@ -226,6 +227,7 @@ export async function queryClickHouseLogs(env: Env, input: LogFilter): Promise<L
     FROM access_log FINAL WHERE site_id = {site:UUID}
       AND time >= fromUnixTimestamp64Milli({from:Int64}) AND time < fromUnixTimestamp64Milli({to:Int64})
       AND ({status:UInt16} = 0 OR status = {status:UInt16}) AND ({ip:String} = '' OR client_ip = {ip:String})
+      AND ({entryId:String} = '' OR id = {entryId:String})
       AND ({requestId:String} = '' OR request_id = {requestId:String})
       AND startsWith(path, {path:String})
       AND ({host:String} = '' OR lower(host) = {host:String})
@@ -248,6 +250,7 @@ export async function queryClickHouseLogs(env: Env, input: LogFilter): Promise<L
       status: String(input.status ?? 0),
       ip: input.ip,
       path: input.path,
+      entryId: input.entryId ?? "",
       requestId: input.requestId,
       host: input.host,
       method: input.method,

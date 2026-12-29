@@ -21,6 +21,7 @@
 | [`rules.restore`](#rulesrestore) | `POST /sites/{id}/rules/{ruleId}/restore` | 写 |
 | [`rules.topLogged`](#rulestoplogged) | `GET /sites/{id}/rules/logged` | 读 |
 | [`rules.validate`](#rulesvalidate) | `POST /rules/validate` | 读 |
+| [`rules.simulate`](#rulessimulate) | `POST /sites/{id}/rules/simulate` | 读 |
 
 ### `rules.get`
 
@@ -133,6 +134,39 @@
 | 错误 | 状态 | 条件 |
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | 网站不存在 |
+
+### `rules.simulate`
+
+`POST /sites/{id}/rules/simulate` · 读
+
+运营者会话和有规则、日志读权限的 AccessKey 可用，演示账号、服务账号与 MCP 不可用。试算不保存、不发布、不回源，不执行扩展或 ModSecurity。不要发送 `Idempotency-Key`。每次一条样本，请求上限 64 KiB，合成正文上限 16 KiB（UTF-8）。
+
+```json
+{
+  "mode": "pipeline",
+  "source": {
+    "kind": "synthetic",
+    "sample": {
+      "host": "test.example", "method": "GET", "scheme": "http",
+      "rawPath": "/a%2Fb", "query": "k=one&k=two", "body": ""
+    }
+  },
+  "assumptions": { "admission": "pass", "bans": "pass" },
+  "candidate": {
+    "name": "deny", "enabled": true, "phase": "waf-custom",
+    "expression": "http.request.uri.path eq \"/a/b\"",
+    "action": { "kind": "block", "statusCode": 451 }
+  }
+}
+```
+
+- `single` 只判断条件，已停用规则也能试算。提供站点 `ruleId`、草稿或两者。`pipeline` 按阶段执行，每阶段先全局再站点。放行只结束当前 WAF 作用域，仍需检查限速。
+- `candidate` 接受完整站点规则（有 ID 则替换，无 ID 则追加），也接受 `{ "ruleId": "<uuid>", "enabled": false }`。新规则默认关闭。`baseRevision` 为集群修订号正整数，使用保留的规则和名单。省略或过期时使用最新发布配置。`revision` 表示实际试算版本，不能证明节点已应用。
+- 日志来源传 `source: { "kind": "log", "ref": "<entry.id>", "time": "<entry.time>" }`，两个字段取自本站日志查询。`observed` 单列历史状态码、规则 ID 与 `wafRuleIds`、`wafBlocked`。日志只有规范化路径，缺少编码前的原始 URI、正文和响应头。旧节点的空列可能表示未知。不重新查询 GeoIP。
+- `sampleOverrides` 和 `sample` 使用相同字段。还可传 `ip`、`peerIp`、`port`、`version`、`requestId`、Unix 秒 `timestamp`、`ja4`、`country`、`subdivision`、`asn`、`asName`、`headers`、`response: { "status": 200, "headers": {}, "cacheStatus": "MISS" }`。查询串不带问号，重复参数取首值。只填合成数据，拒绝认证头、Cookie 和 API 密钥头。
+- 未知字段省略，空字符串是实值。`unavailable` 将 `http.request.body.raw` 等字段标为 `missing`、`disabled`、`masked` 或 `truncated`。`assumptions` 可为 `admission`、`bans`、`auth`、`rate_limit`、`challenge` 等动态步骤指定 `pass` 或 `stop`。未知时分支推演。响应规则需要手填响应或试算生成的状态码，不自动使用历史响应。
+- 用 `firstDifference`、`differences`、`missingFields`、`overrides`、`limitations` 比较 `baseline` 和 `candidate`。每条轨迹至多 16 个分支，两条合计 256 步。先看 `truncated` 再解读差异。`continue` 表示模拟范围内没有终止动作，`unknown` 表示无法确定。轨迹仅供运营者查看。
+- 输入错误或携带幂等键返回 400，站点、规则或样本不可见返回 404，HTTP 请求体过大返回 413。旧服务没有该路由时返回 404。停用入口无需迁移或回滚策略。
 
 ### `rules.validate`
 

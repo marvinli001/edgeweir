@@ -21,6 +21,7 @@ Protection of site API traffic is covered in [API security](../../guide/api-secu
 | [`rules.restore`](#rulesrestore) | `POST /sites/{id}/rules/{ruleId}/restore` | write |
 | [`rules.topLogged`](#rulestoplogged) | `GET /sites/{id}/rules/logged` | read |
 | [`rules.validate`](#rulesvalidate) | `POST /rules/validate` | read |
+| [`rules.simulate`](#rulessimulate) | `POST /sites/{id}/rules/simulate` | read |
 
 ### `rules.get`
 
@@ -133,6 +134,39 @@ Response: `{ approximate: true, items, unsupportedNodes }`.
 | Error | Status | Condition |
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | The site does not exist |
+
+### `rules.simulate`
+
+`POST /sites/{id}/rules/simulate` · read
+
+Operator session or AccessKey with read access to rules and logs. Demo, service accounts and MCP are excluded. A simulation never saves, publishes, contacts an origin, executes an extension or runs ModSecurity. Omit `Idempotency-Key`. Request limit 64 KiB, one sample, synthetic body up to 16 KiB UTF-8.
+
+```json
+{
+  "mode": "pipeline",
+  "source": {
+    "kind": "synthetic",
+    "sample": {
+      "host": "test.example", "method": "GET", "scheme": "http",
+      "rawPath": "/a%2Fb", "query": "k=one&k=two", "body": ""
+    }
+  },
+  "assumptions": { "admission": "pass", "bans": "pass" },
+  "candidate": {
+    "name": "deny", "enabled": true, "phase": "waf-custom",
+    "expression": "http.request.uri.path eq \"/a/b\"",
+    "action": { "kind": "block", "statusCode": 451 }
+  }
+}
+```
+
+- `single` tests only a condition, even for a disabled rule. Supply a site `ruleId`, a draft, or both. `pipeline` runs the phases with platform rules first in each phase. An allow ends only the current WAF scope. It does not bypass rate limits.
+- `candidate` accepts a site rule (replace by ID or append without an ID) or `{ "ruleId": "<uuid>", "enabled": false }`. A new rule defaults to disabled. `baseRevision` selects a retained positive cluster revision, including its lists. Without it or after expiry, the latest published configuration is used. `revision` is the actual snapshot, not proof of node activation.
+- To sample a log, send `source: { "kind": "log", "ref": "<entry.id>", "time": "<entry.time>" }` from the site's log query. `observed` keeps the old status, rule IDs and `wafRuleIds` / `wafBlocked` separate. Logs have a normalized path, no original encoded URI, body or response headers. Empty optional columns from old nodes may be unknown. No fresh GeoIP lookup is made.
+- `sampleOverrides` accepts the same keys as `sample`. Optional keys include `ip`, `peerIp`, `port`, `version`, `requestId`, Unix seconds `timestamp`, `ja4`, `country`, `subdivision`, `asn`, `asName`, `headers` and `response: { "status": 200, "headers": {}, "cacheStatus": "MISS" }`. Supply the raw query without `?`. The first duplicate wins. Use synthetic data only. Credentials, cookies and API key headers are rejected.
+- Omit unknown fields. An explicit empty string is a value. `unavailable` maps field names such as `http.request.body.raw` to `missing`, `disabled`, `masked` or `truncated`. `assumptions` accepts `pass` or `stop` for dynamic gates such as `admission`, `bans`, `auth`, `rate_limit` and `challenge`. Unknown gates branch. Response rules require an explicit response or a simulated status. The recorded response is never reused automatically.
+- Compare `baseline` and `candidate` using `firstDifference`, `differences`, `missingFields`, `overrides` and `limitations`. Each trace has at most 16 branches. The two traces share 256 steps. Check `truncated` before interpreting the diff. `continue` means no simulated terminal action. `unknown` means the outcome is unresolved. Treat trace metadata as operator-only.
+- Invalid input or unsupported idempotency key returns 400, unavailable site, rule or sample 404, oversized HTTP body 413. Older servers without this route return 404. No migration or policy rollback is needed to stop using it.
 
 ### `rules.validate`
 

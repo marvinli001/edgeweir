@@ -823,6 +823,7 @@ const mcpForbiddenGroups: ReadonlySet<string> = new Set([
 const mcpForbiddenProcedures: ReadonlySet<string> = new Set([
   ...oneTimeSecretProcedures,
   ...installerCredentialProcedures,
+  "rules.simulate",
   "settings.loginAllowList",
   "settings.setLoginAllowList",
   "settings.demo",

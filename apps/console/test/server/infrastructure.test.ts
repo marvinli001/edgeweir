@@ -45,7 +45,7 @@ describe("infrastructure procedures and read-only AccessKeys", async () => {
       });
     const uuid = "00000000-0000-4000-8000-000000000000";
     // These POSTs preview a draft without changing the site.
-    const previews = new Set(["rules.validate", "apiSecurity.importOpenApi"]);
+    const previews = new Set(["rules.validate", "rules.simulate", "apiSecurity.importOpenApi"]);
     const writes = procedureRoutes(contract).filter(
       ([name, route]) => route.method !== "GET" && !previews.has(name),
     );
@@ -86,6 +86,11 @@ describe("infrastructure procedures and read-only AccessKeys", async () => {
       phase: "waf-custom",
     });
     expect(validated.status).toBe(200);
+    const simulated = await api("POST", `/sites/${siteId}/rules/simulate`, {
+      mode: "pipeline",
+      source: { kind: "synthetic", sample: {} },
+    });
+    expect(simulated.status).toBe(200);
     const imported = await api("POST", `/sites/${siteId}/api-security/import`, {
       document: JSON.stringify({ openapi: "3.1.0", paths: { "/status": { get: {} } } }),
     });

@@ -85,6 +85,11 @@ export async function withIdempotency(
 ): Promise<Response | null> {
   const header = request.headers.get(IDEMPOTENCY_HEADER);
   if (header === null || !METHODS.has(request.method)) return handle(request);
+  if (/^\/api\/v1\/sites\/[^/]+\/rules\/simulate\/?$/.test(new URL(request.url).pathname))
+    return errorResponse(
+      "IDEMPOTENCY_KEY_UNSUPPORTED",
+      "send simulation samples without Idempotency-Key",
+    );
   const key = parseIdempotencyKey(header);
   if (key === null)
     return errorResponse(

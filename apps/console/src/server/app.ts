@@ -241,11 +241,15 @@ export function createApp(ctx: AppContext, opts: { webDist?: string } = {}) {
     return async (c: HonoContext, next: () => Promise<void>) => {
       const body = c.req.raw.body;
       if (!body) return next();
-      const authenticatedLimit = authenticatedBodyLimit(c.req.method, c.req.path);
+      const simulation = /^\/(?:api\/v1\/sites\/[^/]+|rpc)\/rules\/simulate\/?$/.test(c.req.path);
+      const baseLimit = simulation ? 65536 : MAX_BODY_BYTES;
+      const authenticatedLimit = simulation
+        ? baseLimit
+        : authenticatedBodyLimit(c.req.method, c.req.path);
       const length = Number(c.req.header("content-length") ?? Number.NaN);
       if (c.req.header("transfer-encoding") === undefined && Number.isFinite(length)) {
         // Node's parser holds the body to its declared length.
-        if (length <= MAX_BODY_BYTES) return next();
+        if (length <= baseLimit) return next();
         return length <= authenticatedLimit && (await credentialValid(c, surface))
           ? next()
           : tooLarge(c);
@@ -254,7 +258,7 @@ export function createApp(ctx: AppContext, opts: { webDist?: string } = {}) {
       const reader = body.getReader();
       const chunks: Uint8Array[] = [];
       let size = 0;
-      let limit = MAX_BODY_BYTES;
+      let limit = baseLimit;
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;

@@ -74,6 +74,7 @@ function refuseStoredSecret(context: RequestContext, path: readonly string[]) {
 /** POST procedures that change nothing: read-only callers may use them. */
 const READ_ONLY_POSTS: ReadonlySet<string> = new Set([
   "rules.validate",
+  "rules.simulate",
   "apiSecurity.importOpenApi",
 ]);
 

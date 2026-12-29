@@ -75,6 +75,7 @@ AccessKey 在 **个人设置**（用户菜单）的「AccessKey」卡片中管�
 | 级别 | 过程 | 可调用的调用方 |
 | --- | --- | --- |
 | 读 | 全部 `GET` 过程与 `rules.validate` | 会话、全部 AccessKey、演示账号 |
+| 读 | `rules.simulate` | 运营者会话、全部 AccessKey（含只读） |
 | 写 | 其余过程 | 会话、「读写」AccessKey；「只读」AccessKey 返回 403 `ACCESS_KEY_READ_ONLY`，演示账号返回 403 `DEMO_READ_ONLY` |
 
 AccessKey 的权限范围为「只读」或「读写」（未设置的密钥按读写处理）。资源页中每个过程标注 **读** 或 **写**。

@@ -109,6 +109,16 @@ export {
 } from "./parser.ts";
 export { patternRegExp, validatePattern } from "./patterns.ts";
 export {
+  type ReplayOptions,
+  type ReplayRule,
+  simulatePipeline,
+} from "./simulate.ts";
+export {
+  evaluateTriState,
+  type ReplaySample,
+  type Unavailable,
+} from "./tri-state.ts";
+export {
   checkSignedUri,
   DEFAULT_SIGN_PARAM,
   DEFAULT_TIME_PARAM,
