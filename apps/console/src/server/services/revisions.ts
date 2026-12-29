@@ -398,6 +398,15 @@ export function targetFor<R>(node: { id: string }, targets: RolloutTargets<R>): 
   return targets.stable;
 }
 
+/** Serialize admission with publication, including a candidate not yet on stable nodes. */
+export async function requiresStreamSupport(tx: Tx, clusterId: string) {
+  await lockClusterPublish(tx, clusterId);
+  const { stable, candidate } = await rolloutTargets(tx, clusterId);
+  return [stable, candidate].some(
+    (row) => row && decodeNodeConfig(row.ir).requiredFeatures.includes(STREAM_POLICIES_FEATURE),
+  );
+}
+
 /** The revision a node should run (its target), per the cluster's rollout. */
 export async function nodeTarget<C extends RevisionColumns = "row">(
   db: Executor,

@@ -2326,6 +2326,7 @@
   "node_feature_certificate_isolation_v1": "Certificates that do not load isolated",
   "node_feature_rule_log_v1": "Log rule match counts",
   "node_feature_session_affinity_v1": "Session affinity",
+  "node_feature_stream_policies_v1": "SSE and AI streaming",
   "node_feature_origin_http2_v1": "HTTP/2 and gRPC to origins",
   "node_feature_origin_mtls_v1": "Client certificates to origins",
   "node_feature_origin_ca_v1": "Origin CA",

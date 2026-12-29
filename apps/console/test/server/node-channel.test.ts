@@ -12,6 +12,7 @@ import {
   NODE_DEBUG_LOGS_FEATURE,
   NODE_DECOMMISSION_FEATURE,
   NODE_LOGS_FEATURE,
+  STREAM_POLICIES_FEATURE,
   siteCreateInput,
   tlsSettings,
 } from "@edgeweir/contract";
@@ -86,10 +87,11 @@ describe("node channel", async () => {
     nodeName: string,
     extra: Partial<typeof gzip> = {},
     supportedFeatures = AGENT_FEATURES,
+    targetCluster = clusterId,
   ) => {
     const token = await createEnrollmentToken(
       ctx.db,
-      { clusterId, nodeName, ttlMinutes: 10 },
+      { clusterId: targetCluster, nodeName, ttlMinutes: 10 },
       {
         actor,
         consoleUrl: ctx.env.EDGEWEIR_PUBLIC_URL,
@@ -1584,5 +1586,48 @@ describe("node channel", async () => {
     await report(2, 6n);
     const [after] = await ctx.db.select().from(schema.node).where(eq(schema.node.id, nodeId));
     expect(after?.trafficLimit).toMatchObject({ bytesReceived: "6", bytesSent: "6" });
+  });
+
+  it("gates streaming on enrollment and on mTLS snapshot and delta delivery", async () => {
+    const cluster = await ctx.db.transaction((tx) =>
+      createClusterTx(tx, { name: "streams", description: "" }, actor),
+    );
+    const supportedFeatures = [...AGENT_FEATURES, STREAM_POLICIES_FEATURE];
+    const { mtls } = await enroll("stream", {}, supportedFeatures, cluster.id);
+    const policy = {
+      host: "chat.test",
+      pathPrefix: "/events",
+      methods: ["GET"],
+      requestBuffering: true,
+      responseBuffering: false,
+      bypassCache: true,
+      idleTimeoutSeconds: 120,
+    };
+    await createSite(
+      ctx.db,
+      siteCreateInput.parse({
+        clusterId: cluster.id,
+        domains: [policy.host],
+        origins: [{ address: "origin.test" }],
+        streamPolicies: [policy],
+      }),
+      { actor, masterKey: ctx.masterKey },
+    );
+    const snapshot = await mtls.getConfig({});
+    expect(snapshot.payload).toMatchObject({
+      case: "snapshot",
+      value: { sites: [{ originPool: { streamPolicies: [policy] } }] },
+    });
+    expect((await mtls.getConfig({ baseRevision: 1n })).payload).toMatchObject({
+      case: "diff",
+      value: { upsertedSites: [{ originPool: { streamPolicies: [policy] } }] },
+    });
+    await expect(enroll("old", {}, AGENT_FEATURES, cluster.id)).rejects.toMatchObject({
+      code: Code.FailedPrecondition,
+    });
+    await mtls.reportStatus({ info: { supportedFeatures: AGENT_FEATURES } });
+    await expect(mtls.getConfig({})).rejects.toMatchObject({ code: Code.FailedPrecondition });
+    await mtls.reportStatus({ info: { supportedFeatures } });
+    expect((await mtls.getConfig({})).payload.case).toBe("snapshot");
   });
 });

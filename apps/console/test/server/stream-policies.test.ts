@@ -180,6 +180,55 @@ describe("stream policy delivery", async () => {
     expect((await admin.waf.get({ id })).mode).toBe("off");
     await save(id, []);
   });
+  it("checks admission and promotion again after a node loses its capability", async () => {
+    const domain = "canary.test";
+    const {
+      site: { id },
+    } = await create(domain);
+    const [old] = await ctx.db
+      .insert(schema.node)
+      .values({
+        clusterId,
+        name: "old",
+        status: "disabled",
+        supportedFeatures: [],
+      })
+      .returning();
+    if (!old) throw new Error("missing old node");
+    const group = await admin.nodeGroups.create({ clusterId, name: "canary", isCanary: true });
+    await ctx.db.insert(schema.node).values({
+      clusterId,
+      name: "preview",
+      nodeGroupId: group.id,
+      lastSeenAt: new Date(),
+      supportedFeatures: supported,
+    });
+    const policy = {
+      id: clusterId,
+      enabled: true,
+      windowSeconds: 300,
+      autoPromote: false,
+      errorRatioMultiplier: 2,
+      errorRatioFloor: 0.05,
+      minRequests: 10,
+    };
+    await admin.clusters.setRolloutPolicy(policy);
+    const { revision } = await save(id, [{ ...ai, host: domain }]);
+    expect((await admin.clusters.rollout({ id: clusterId })).candidateRevision).toBe(
+      revision.revision,
+    );
+    expect((await rpcError(admin.nodes.enable({ id: old.id }))).code).toBe(
+      "NODE_CAPABILITY_REQUIRED",
+    );
+    await features([]);
+    expect((await rpcError(admin.clusters.promoteRollout({ id: clusterId }))).code).toBe(
+      "NODE_CAPABILITY_REQUIRED",
+    );
+    await features(supported);
+    await admin.clusters.promoteRollout({ id: clusterId });
+    await admin.clusters.setRolloutPolicy({ ...policy, enabled: false });
+    await save(id, []);
+  });
   it("04c/04d refuses cache overlap and old nodes even on a second site, permits clearing", async () => {
     const domain = "events.test";
     const {

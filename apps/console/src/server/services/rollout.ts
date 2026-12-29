@@ -5,11 +5,13 @@ import type {
   RolloutPolicy,
   RolloutState,
 } from "@edgeweir/contract";
+import { STREAM_POLICIES_FEATURE } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
 import { and, asc, eq, gt, inArray, lte, notInArray, or, sql } from "drizzle-orm";
 import type { AppContext } from "../lib/context";
 import { fail } from "../lib/errors";
 import { lockClusterPublish } from "../lib/locks";
+import { assertStreamSupport } from "../lib/node-features";
 import { isOnline } from "../lib/node-online";
 import { assertUpdatedAt } from "../lib/updated-at";
 import { type Actor, recordAudit, systemActor } from "./audit";
@@ -47,6 +49,14 @@ async function clusterName(tx: Executor, clusterId: string) {
 /** The candidate becomes the stable revision of every node. */
 async function promote(tx: Tx, row: RolloutRow, outcome: RolloutOutcome, actor: Actor) {
   const name = await clusterName(tx, row.clusterId);
+  if (row.candidateRevision !== null) {
+    const candidate = await getRevision(tx, row.clusterId, row.candidateRevision);
+    if (
+      candidate &&
+      decodeNodeConfig(candidate.ir).requiredFeatures.includes(STREAM_POLICIES_FEATURE)
+    )
+      await assertStreamSupport(tx, row.clusterId);
+  }
   await updateRollout(tx, row.clusterId, {
     stableRevision: row.candidateRevision,
     candidateRevision: null,

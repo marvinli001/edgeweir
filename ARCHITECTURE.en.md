@@ -554,7 +554,7 @@ Tables are defined in `packages/db/src/schema`; migrations are plain SQL generat
 | `site_star` | Per-user stars |
 | `tag` | Site tags: a name (1–32 characters) and a `key` (NFC, lower case, unique: names differing only in case are one tag); console only, never sent to nodes |
 | `site_tag` | Sites and their tags (at most 10 per site) |
-| `origin_pool` | Origin pools: timeouts, keepalive, failure thresholds, origin TLS verification, HTTP version towards the origins and gRPC, active health check and session affinity (kept while off) |
+| `origin_pool` | Origin pools: timeouts, keepalive, failure thresholds, origin TLS verification, HTTP version towards the origins and gRPC, streaming policies, active health check and session affinity (kept while off) |
 | `origin` | Origins and their origin group (empty for the default group) |
 | `origin_credential` | S3 origin keys, envelope-encrypted |
 | `site_secret` | Other site secrets (the PURGE method's key), envelope-encrypted, delivered over the node channel only |
@@ -736,6 +736,7 @@ The view `traffic_hour_stats` combines hourly rollups with minute data not rolle
 | `0096_careful_gabe_jones` | Store per-minute extension counters in `node_minute_stats.ext_counters` |
 | `0097_marvelous_puck` | Add `cache_guard` with unique header and marker pairs per site |
 | `0098_talented_spencer_smythe` | Nullable `site_waf.category_policy` stores the catalog version and category overrides |
+| `0099_numerous_polaris` | `origin_pool.stream_policies` stores streaming policies by host, path and method, defaulting to an empty array |
 
 ## Build output
 

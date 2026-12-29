@@ -206,6 +206,7 @@ export function localizeError(error: unknown, fallback: string = m.common_unknow
       const value = values[name];
       params[name] = typeof value === "number" ? value : String(value ?? "");
     }
+    if (code === "STREAM_POLICY_CONFLICT") params.policy = Number(params.policy) + 1;
     if (code === "NODE_CAPABILITY_REQUIRED") params.features = featureList(String(params.features));
     for (const name of domainParams[code] ?? [])
       params[name] = domainWithAscii(String(params[name]));

@@ -556,7 +556,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `hidden_cards` | 用户在概览与网站统计中隐藏的卡片 |
 | `tag` | 网站标签：名称（1–32 字符）与 `key`（NFC 后小写，唯一，不区分大小写去重）；只在控制台使用，不下发节点 |
 | `site_tag` | 网站与标签（每个网站最多 10 个） |
-| `origin_pool` | 源站池：超时、keepalive、失败阈值、回源 TLS 校验、回源 HTTP 版本与 gRPC、主动健康检查与会话保持（关闭时保留设置） |
+| `origin_pool` | 源站池：超时、keepalive、失败阈值、回源 TLS 校验、回源 HTTP 版本与 gRPC、流式策略、主动健康检查与会话保持（关闭时保留设置） |
 | `origin` | 源站、所属的源站组（空为默认组）与回源 PROXY protocol 版本 |
 | `origin_credential` | S3 源站密钥，信封加密 |
 | `site_secret` | 网站的其他密钥（PURGE 方法的密钥），信封加密，只经节点通道下发 |
@@ -744,6 +744,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `0096_careful_gabe_jones` | `node_minute_stats.ext_counters` 保存节点按分钟上报的扩展计数 |
 | `0097_marvelous_puck` | 新增 `cache_guard`，约束同一网站的请求头和标记组合唯一 |
 | `0098_talented_spencer_smythe` | 可空的 `site_waf.category_policy` 保存目录版本及分类覆盖 |
+| `0099_numerous_polaris` | `origin_pool.stream_policies` 保存按主机、路径与方法匹配的流式策略，默认空数组 |
 
 ## 构建产物
 

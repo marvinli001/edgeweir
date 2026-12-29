@@ -25,6 +25,7 @@ import {
   networkCounters,
   nodeSupportsFeature,
   parseIp,
+  STREAM_POLICIES_FEATURE,
   TIER_UPPER_FEATURE,
   TIERED_CACHE_FEATURE,
 } from "@edgeweir/contract";
@@ -105,7 +106,12 @@ import { acceptedCertificate, isSerialRevoked, replaceReportedAddresses } from "
 import { replaceOriginHealth } from "../services/origin-health";
 import { nodeOriginClientCertificates } from "../services/origin-pki";
 import { mintRevisionReceipt, verifyRevisionReceipt } from "../services/revision-receipts";
-import { getRevision, latestRevision, nodeTarget } from "../services/revisions";
+import {
+  getRevision,
+  latestRevision,
+  nodeTarget,
+  requiresStreamSupport,
+} from "../services/revisions";
 import { evaluateAfterHeartbeat } from "../services/rollout";
 import {
   authorizedNodeSecurityState,
@@ -827,6 +833,11 @@ export function createNodeService(
         }
         const token = await claimEnrollmentToken(tx, req.token);
         if (!token) throw refused();
+        if (
+          !info?.supportedFeatures.includes(STREAM_POLICIES_FEATURE) &&
+          (await requiresStreamSupport(tx, token.clusterId))
+        )
+          throw new ConnectError("agent upgrade required for streaming", Code.FailedPrecondition);
         let nodeGroupId = token.nodeGroupId;
         if (!nodeGroupId) {
           const [fallback] = await tx
