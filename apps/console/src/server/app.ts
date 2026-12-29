@@ -48,7 +48,7 @@ import {
   ProbeSourceWebhooks,
 } from "./services/probe-source-webhook";
 import { evaluateAfterProbeReport } from "./services/scheduling";
-import { authenticateServiceAccountKey, isServiceAccountKey } from "./services/service-accounts";
+import { findServiceAccountKey, isServiceAccountKey } from "./services/service-accounts";
 
 /**
  * Request bodies of /rpc and /api/v1: anyone may send MAX_BODY_BYTES; larger
@@ -127,13 +127,15 @@ export function createApp(ctx: AppContext, opts: { webDist?: string } = {}) {
     !ctx.env.trustedProxies.has(normalizeIp(peerAddress(c)));
 
   const requestContext = (c: HonoContext, surface: "rpc" | "api"): RequestContext => {
-    const ip = clientIp(c);
+    const keyIp = resolveClientIp(peerAddress(c), c.req.raw.headers, ctx.env.trustedProxies, true);
+    const ip = surface === "api" ? keyIp : clientIp(c);
     // Server-side auth.api.* calls see the same resolved address as /api/auth.
     const headers = withClientIp(c.req.raw.headers, ip);
     if (surface === "rpc") headers.delete(API_KEY_HEADER);
     else headers.delete("cookie");
     return {
       app: ctx,
+      keyIp,
       headers,
       ip,
       userAgent: c.req.header("user-agent") ?? "",
@@ -213,9 +215,9 @@ export function createApp(ctx: AppContext, opts: { webDist?: string } = {}) {
     const key = headers.get(API_KEY_HEADER);
     try {
       if (key && isServiceAccountKey(key))
-        return (await authenticateServiceAccountKey(ctx.db, key)) !== null;
+        return (await findServiceAccountKey(ctx.db, key, ip)) !== null;
       // Not counted against the key's limit: `os` counts the request.
-      if (key) return (await findAccessKey(ctx.db, key, new Date())) !== null;
+      if (key) return (await findAccessKey(ctx.db, key, new Date(), ip)) !== null;
       const session = await ctx.auth.api.getSession({ headers });
       if (!session) return false;
       // A session outside the login allow list gets no further than `authed`.
@@ -483,6 +485,7 @@ export function createApp(ctx: AppContext, opts: { webDist?: string } = {}) {
         const result = await openapi.handle(request, { prefix: "/api/v1", context });
         return result.matched ? result.response : null;
       },
+      { ip: context.ip },
     );
     if (response) return c.newResponse(response.body, response);
     await next();

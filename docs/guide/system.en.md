@@ -195,6 +195,8 @@ The badges of **Node channel**, **Node release source** and **Certificate author
 
 ## Service accounts
 
+Each key has independent [source restrictions](account.en.md#key-source-restrictions). Keys of the same account share scopes only.
+
 Page: the **Service accounts** tab of **System settings** (`/system?tab=service-accounts`; `/service-accounts` redirects there), with the page action **New service account**. A service account is an identity integrations use on `/api/v1`: it cannot sign in to the console and calls only the procedures below, with a key (prefix `ews_`, header `x-api-key`).
 
 | Action | Description |

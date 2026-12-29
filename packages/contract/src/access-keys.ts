@@ -1,5 +1,11 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import {
+  createPolicyFields,
+  keyPolicyFields,
+  networkPolicy,
+  singlePolicySource,
+} from "./key-network-policy";
 
 /** Requests per minute a new AccessKey may make. */
 export const ACCESS_KEY_DEFAULT_REQUESTS_PER_MINUTE = 600;
@@ -23,9 +29,13 @@ const key = z.object({
   enabled: z.boolean(),
   requestsPerMinute: accessKeyRequestsPerMinute,
   createdAt: z.string(),
+  ...keyPolicyFields,
   lastUsedAt: z.string().nullable(),
 });
 export const accessKeysContract = {
+  source: oc
+    .route({ method: "GET", path: "/access-keys/source", tags: ["access-keys"] })
+    .output(z.object({ currentIp: z.string() })),
   list: oc
     .route({ method: "GET", path: "/access-keys", tags: ["access-keys"] })
     .output(z.array(key)),
@@ -38,13 +48,16 @@ export const accessKeysContract = {
         "Requires a signed-in console session through RPC. API keys cannot create credentials.",
     })
     .input(
-      z.object({
-        name: keyName,
-        scope: z.enum(["read", "write"]).default("write"),
-        requestsPerMinute: accessKeyRequestsPerMinute.default(
-          ACCESS_KEY_DEFAULT_REQUESTS_PER_MINUTE,
-        ),
-      }),
+      z
+        .strictObject({
+          ...createPolicyFields,
+          name: keyName,
+          scope: z.enum(["read", "write"]).default("write"),
+          requestsPerMinute: accessKeyRequestsPerMinute.default(
+            ACCESS_KEY_DEFAULT_REQUESTS_PER_MINUTE,
+          ),
+        })
+        .refine(singlePolicySource),
     )
     .output(key.extend({ key: z.string() })),
   update: oc
@@ -56,11 +69,15 @@ export const accessKeysContract = {
         "Requires a signed-in console session through RPC. API keys cannot change credentials.",
     })
     .input(
-      z.object({
-        id: z.string().min(1).max(128),
-        name: keyName.optional(),
-        requestsPerMinute: accessKeyRequestsPerMinute.optional(),
-      }),
+      z
+        .strictObject({
+          networkPolicy: networkPolicy.optional(),
+          policyRevision: keyPolicyFields.policyRevision.optional(),
+          id: z.string().min(1).max(128),
+          name: keyName.optional(),
+          requestsPerMinute: accessKeyRequestsPerMinute.optional(),
+        })
+        .refine((v) => (v.networkPolicy === undefined) === (v.policyRevision === undefined)),
     )
     .output(key),
   revoke: oc

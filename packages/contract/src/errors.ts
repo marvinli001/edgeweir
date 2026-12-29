@@ -22,6 +22,7 @@ export const errorDefs = {
   UPGRADE_TOO_MANY_NODES: { status: 409, params: ["limit"] },
   UPGRADE_NOT_READY: { status: 409, params: [] },
 
+  KEY_POLICY_CONFLICT: { status: 409, params: [] },
   ACCESS_KEY_NOT_FOUND: { status: 404, params: [] },
   ACCESS_KEY_READ_ONLY: { status: 403, params: [] },
   ACCESS_KEY_REVOKED: { status: 409, params: [] },

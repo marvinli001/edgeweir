@@ -34,6 +34,7 @@ import {
   listServiceAccounts,
   revokeServiceAccountKey,
   updateServiceAccount,
+  updateServiceAccountKey,
 } from "../../services/service-accounts";
 import { isInitialized, runSetup } from "../../services/setup";
 import { countSites } from "../../services/sites";
@@ -49,7 +50,9 @@ export const systemRouter = {
     ),
   },
   serviceAccounts: {
-    list: authed.serviceAccounts.list.handler(({ context }) => listServiceAccounts(context.app.db)),
+    list: authed.serviceAccounts.list.handler(({ context }) =>
+      listServiceAccounts(context.app.db, context.actor.type === "user" && !context.demo),
+    ),
     create: authed.serviceAccounts.create.handler(({ input, context }) =>
       createServiceAccount(context.app.db, input, context.actor),
     ),
@@ -61,6 +64,9 @@ export const systemRouter = {
     ),
     createKey: authed.serviceAccounts.createKey.handler(({ input, context }) =>
       createServiceAccountKey(context.app.db, input, context.actor),
+    ),
+    updateKey: authed.serviceAccounts.updateKey.handler(({ input, context }) =>
+      updateServiceAccountKey(context.app.db, input, context.actor),
     ),
     revokeKey: authed.serviceAccounts.revokeKey.handler(({ input, context }) =>
       revokeServiceAccountKey(context.app.db, input, context.actor),
@@ -142,8 +148,11 @@ export const systemRouter = {
     }),
   },
   accessKeys: {
+    source: authed.accessKeys.source.handler(({ context }) => ({
+      currentIp: context.demo ? "" : (context.keyIp ?? ""),
+    })),
     list: authed.accessKeys.list.handler(({ context }) =>
-      listAccessKeys(context.app, context.user.id),
+      listAccessKeys(context.app, context.user.id, context.actor.type === "user" && !context.demo),
     ),
     create: authed.accessKeys.create.handler(({ input, context }) =>
       createAccessKey(context.app, context.user.id, input, context.actor),

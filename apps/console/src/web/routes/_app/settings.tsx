@@ -5,7 +5,7 @@ import {
 } from "@edgeweir/contract";
 import { Add01Icon, PencilEdit01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as React from "react";
 import { Badge } from "@/components/arc/badge/badge";
@@ -15,6 +15,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CodeBlock } from "@/components/copy-button";
 import { FormDialog } from "@/components/form-dialog";
 import { FormSelect, OptionSelect } from "@/components/form-select";
+import { CopyKey, KeyPolicySummary, useKeyPolicy } from "@/components/key-policy";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
 import { Spinner } from "@/components/layout/spinner";
@@ -133,8 +134,11 @@ function EditKeyDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const queryClient = useQueryClient();
+  const policy = useKeyPolicy(accessKey.networkPolicy);
   const update = useMutation({
     ...orpc.accessKeys.update.mutationOptions(),
+    onError: () => queryClient.invalidateQueries({ queryKey: orpc.accessKeys.key() }),
     meta: { invalidates: [orpc.accessKeys.key()], success: m.access_key_saved },
   });
   const [limit, setLimit] = React.useState(
@@ -148,11 +152,18 @@ function EditKeyDialog({
       title={m.access_key_edit()}
       submitLabel={m.common_save()}
       submitTestId="access-key-save"
-      submitDisabled={requestsPerMinute === undefined}
+      submitDisabled={requestsPerMinute === undefined || !policy.valid}
       onSubmit={async (data) => {
-        if (requestsPerMinute === undefined) return;
+        if (requestsPerMinute === undefined || !policy.valid) return;
         const name = String(data.get("editKeyName") ?? "").trim();
-        await update.mutateAsync({ id: accessKey.id, name, requestsPerMinute });
+        await update.mutateAsync({
+          id: accessKey.id,
+          name,
+          requestsPerMinute,
+          ...(JSON.stringify(policy.value) !== JSON.stringify(accessKey.networkPolicy)
+            ? { networkPolicy: policy.value, policyRevision: accessKey.policyRevision }
+            : {}),
+        });
         onOpenChange(false);
       }}
     >
@@ -167,11 +178,13 @@ function EditKeyDialog({
         />
       </Field>
       <RequestsPerMinuteField id="access-key-edit-limit" value={limit} onChange={setLimit} />
+      {policy.field}
     </FormDialog>
   );
 }
 
 function ApiKeysCard() {
+  const policy = useKeyPolicy();
   const [scope, setScope] = React.useState<"read" | "write">("write");
   const [limit, setLimit] = React.useState(String(ACCESS_KEY_DEFAULT_REQUESTS_PER_MINUTE));
   const requestsPerMinute = requestsPerMinuteOf(limit);
@@ -196,11 +209,12 @@ function ApiKeysCard() {
           className="flex flex-wrap items-end gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            if (requestsPerMinute === undefined) return;
+            if (requestsPerMinute === undefined || !policy.valid) return;
             const data = new FormData(event.currentTarget);
             create.mutate({
               name: String(data.get("keyName") ?? "").trim() || "default",
               scope,
+              networkPolicy: policy.value,
               requestsPerMinute,
             });
           }}
@@ -224,9 +238,10 @@ function ApiKeysCard() {
           <div className="w-full sm:w-40">
             <RequestsPerMinuteField id="access-key-limit" value={limit} onChange={setLimit} />
           </div>
+          {policy.field}
           <Button
             type="submit"
-            disabled={create.isPending || requestsPerMinute === undefined}
+            disabled={create.isPending || requestsPerMinute === undefined || !policy.valid}
             data-testid="access-key-create"
           >
             {create.isPending ? <Spinner /> : <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />}
@@ -255,10 +270,10 @@ function ApiKeysCard() {
               {list.map((k, index) => (
                 <li
                   key={k.id}
-                  className="flex min-h-12 items-center gap-3 px-3 py-2 animate-enter"
+                  className="flex min-h-12 flex-wrap items-center gap-2 px-3 py-2 animate-enter"
                   style={enterDelay(index)}
                 >
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <div className="flex min-w-0 flex-1 basis-full flex-col gap-0.5 break-all sm:basis-0">
                     <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                       <span className="font-medium">{k.name ?? "—"}</span>
                       <code className="font-mono text-xs text-muted-foreground">{k.prefix}…</code>
@@ -282,7 +297,21 @@ function ApiKeysCard() {
                         {m.sites_created({ ago: timeAgo(new Date(k.createdAt).toISOString()) })}
                       </span>
                     </span>
+                    <KeyPolicySummary item={k} />
                   </div>
+                  {k.enabled ? (
+                    <CopyKey
+                      item={k}
+                      onCopy={() =>
+                        create.mutateAsync({
+                          name: k.name,
+                          scope: k.scope,
+                          requestsPerMinute: k.requestsPerMinute,
+                          inheritFromKeyId: k.id,
+                        })
+                      }
+                    />
+                  ) : null}
                   {k.enabled ? (
                     <Button
                       className="icon-button"

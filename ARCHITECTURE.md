@@ -109,11 +109,13 @@
 | --- | --- | --- |
 | `/api/auth/*` | 邮箱与密码、TOTP、备用码、passkey | 只放行 `lib/auth.ts` 中 `AUTH_HTTP_ROUTES` 列出的方法与路径（会话、登录、登出、改密码、两步验证、passkey），其余 404；请求中的 `x-api-key` 被丢弃；关闭公开注册，唯一的账号由初始化向导创建；密码至少 12 位 |
 | `/rpc/*` | 会话 cookie + `x-csrf-token` | 请求中的 `x-api-key` 被丢弃 |
-| `/api/v1/*` | `x-api-key`（AccessKey 或服务账号 key） | cookie 被丢弃；AccessKey 以账号本人身份执行，权限与会话相同；只读 AccessKey 只能调用 GET 过程与 `rules.validate`；服务账号只能调用 `serviceAccountProcedures` 列出且 scope 允许的过程 |
+| `/api/v1/*` | `x-api-key`（AccessKey 或服务账号 key） | cookie 被丢弃；AccessKey 以账号本人身份执行，受权限范围与仅会话操作的限制；只读 AccessKey 只能调用 GET 过程与 `rules.validate`；服务账号只能调用 `serviceAccountProcedures` 列出且 scope 允许的过程 |
 | `:8443` | 客户端证书 | 见 [节点通道](#节点通道) |
 | `/node-channel` | WebSocket 握手不认证；其中的节点通道 TLS 与 `:8443` 相同 | 默认 404；带 `Origin` 头时 403，见 [节点通道](#节点通道) |
 
 端点、OpenAPI 文档与 AccessKey 的细节见 [API 与端点](docs/reference/api.md)。控制台只有一个运营者账号，不分组织与角色：除 `system.status`、`system.setup` 外，所有过程都经 `rpc/base.ts` 的 `authed`（有效会话、启用中的 AccessKey 或服务账号 key）。
+
+API 密钥查询从 PostgreSQL 同时读取当前来源策略，校验通过后才记录使用或访问幂等记录。仅管理会话可编辑策略。事务锁定凭据、核对版本、为受限摘要加 `ip1:` 前缀阻止旧程序命中，并写审计。
 
 客户端 IP（审计日志、登录限速）取 TCP 对端地址；`X-Forwarded-For` 与 `X-Real-IP` 只在对端属于 `EDGEWEIR_TRUSTED_PROXIES` 时采用（`resolveClientIp`）。认证接口的限速计数存在 `rate_limit` 表，多实例共享。经 better-auth 完成的登录与账号变更由 `lib/auth-audit.ts` 的钩子写审计。
 
@@ -524,6 +526,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `oauth_client_assertion` | 已用过的 `private_key_jwt` 断言 id（防重放） |
 | `service_account` | 服务账号：名称、scope、启用状态（不能登录） |
 | `service_account_key` | 服务账号 key 的 SHA-256、前缀、最后使用与吊销时间 |
+| `key_network_policy` | 按密钥类型与 ID 保存当前允许网段、策略版本与分原因最近拒绝时间。 |
 | `idempotency_key` | `/api/v1` 写请求的幂等键：调用方、方法、路径、请求体哈希与最终响应，保留 24 小时 |
 | `rate_limit` | 认证接口限速计数 |
 
@@ -745,6 +748,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `0097_marvelous_puck` | 新增 `cache_guard`，约束同一网站的请求头和标记组合唯一 |
 | `0098_talented_spencer_smythe` | 可空的 `site_waf.category_policy` 保存目录版本及分类覆盖 |
 | `0099_numerous_polaris` | `origin_pool.stream_policies` 保存按主机、路径与方法匹配的流式策略，默认空数组 |
+| `0100_spotty_switch` | 新增 `key_network_policy`，不修改旧密钥和 Better Auth 表结构 |
 
 ## 构建产物
 

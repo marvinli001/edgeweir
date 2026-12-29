@@ -103,6 +103,14 @@ Page: user menu → **Personal settings** (`/settings`).
 | Session required | Created and edited only in a signed-in console; calls with an AccessKey return 403 `ACCESS_KEY_SESSION_REQUIRED` ("Sign in to create or change an access key") |
 | Audit | `api_key.create`, `api_key.update`, `api_key.revoke` |
 
+### Key source restrictions
+
+Turn on **Restrict source IPs** when creating or editing an AccessKey or a service account key. Paste up to 64 IP addresses or CIDRs, separated by commas or newlines. Check the normalized networks and remove unwanted entries. A single address becomes a host prefix. Overlapping networks are allowed.
+
+Use the caller’s public egress address after NAT. The console shows the address it sees for this browser. Confirm separately if that address is unknown or outside the list. An integration server must use its own egress, regardless of visitor headers.
+
+**Copy key settings** issues a new secret with the source policy in effect at creation. Switch the client, verify a request and revoke the old key. Later edits apply independently. To recover, sign in from a network allowed for console login, complete MFA if configured and edit the key. Turning off the restriction requires confirmation. Clearing the sign-in allow list does not change key policies.
+
 Request header, scopes and rate limits: [API overview](../reference/api.en.md#accesskey).
 
 ## Console navigation

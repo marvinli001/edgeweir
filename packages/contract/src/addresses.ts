@@ -154,6 +154,27 @@ export function cidrContains(cidr: Cidr, ip: IpAddress): boolean {
   return masked.every((b, i) => b === cidr.bytes[i]);
 }
 
+const MAPPED_V4 = parseCidr("::ffff:0:0/96") as Cidr;
+
+/**
+ * A client network: host bits cleared,
+ * and an address written in IPv4-mapped form (::ffff:a.b.c.d) is the IPv4
+ * prefix it covers (nodes look IPv4 clients up as IPv4), refused under /96
+ * as ambiguous, as in IP lists. IPv4-compatible addresses (::a.b.c.d) stay
+ * IPv6. Null when invalid.
+ */
+export function normalizeClientCidr(text: string): string | null {
+  const cidr = parseCidr(text);
+  if (!cidr) return null;
+  const slash = text.indexOf("/");
+  const written = parseIp(slash < 0 ? text : text.slice(0, slash));
+  if (cidr.version === 6 && written && cidrContains(MAPPED_V4, written)) {
+    if (cidr.prefix < 96) return null;
+    return formatCidr({ version: 4, bytes: cidr.bytes.slice(12), prefix: cidr.prefix - 96 });
+  }
+  return formatCidr(cidr);
+}
+
 /** Whether two CIDRs share at least one address (one of them contains the other). */
 export function cidrsOverlap(a: Cidr, b: Cidr): boolean {
   if (a.version !== b.version) return false;

@@ -701,6 +701,13 @@
       "when": 1798530305843,
       "tag": "0099_numerous_polaris",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1798533425434,
+      "tag": "0100_spotty_switch",
+      "breakpoints": true
     }
   ]
 }

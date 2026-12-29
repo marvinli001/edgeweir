@@ -8,7 +8,7 @@ import {
   grantIntegrationAuthorization,
   INTEGRATION_GRANT_KEY,
 } from "../../src/server/services/integration-authorization";
-import { createTestContext, setupPlatform } from "./helpers";
+import { createTestContext, rpcClient, setupPlatform, signIn } from "./helpers";
 
 describe("explicit local integration authorization", async () => {
   const { ctx, client } = await createTestContext();
@@ -115,6 +115,9 @@ describe("explicit local integration authorization", async () => {
     await expect(grantIntegrationAuthorization(ctx.pool, ctx.db, next)).rejects.toMatchObject({
       code: "BOOTSTRAP_CONFLICT",
     });
+    const admin = rpcClient(app, origin, await signIn(app, origin, "admin@example.com"));
+    const networkPolicy = { mode: "allow" as const, cidrs: ["192.0.2.7/32"] };
+    await admin.accessKeys.update({ id: keyId, policyRevision: 0, networkPolicy });
     await grantIntegrationAuthorization(ctx.pool, ctx.db, next, true);
     const [old] = await ctx.db.select().from(schema.apikey).where(eq(schema.apikey.id, keyId));
     expect(old?.enabled).toBe(false);
@@ -122,6 +125,10 @@ describe("explicit local integration authorization", async () => {
     expect(response.status).toBe(200);
     const fresh = integrationAuthorizationResult.parse(await response.json());
     expect(fresh.accessKey).not.toBe(key);
+    expect(
+      (await admin.accessKeys.list()).find((k) => k.id === fresh.accessKeyId)?.networkPolicy,
+    ).toEqual(networkPolicy);
+    expect((await call("/acknowledge", next, { "x-api-key": fresh.accessKey })).status).toBe(401);
     expect(await ctx.db.select().from(schema.user)).toEqual(originalUsers);
     expect(await ctx.db.select().from(schema.account)).toEqual(originalAccounts);
   });

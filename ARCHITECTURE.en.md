@@ -109,11 +109,13 @@ Unmatched requests under `/api`, `/rpc`, and `/downloads`, and other methods on 
 | --- | --- | --- |
 | `/api/auth/*` | Email and password, TOTP, backup codes, passkeys | Only the methods and paths in `AUTH_HTTP_ROUTES` (`lib/auth.ts`) are served (session, sign-in, sign-out, password change, two-factor, passkeys); everything else returns 404; `x-api-key` is dropped; public sign-up is disabled, the only account is created by the setup wizard; passwords have at least 12 characters |
 | `/rpc/*` | Session cookie + `x-csrf-token` | `x-api-key` is dropped |
-| `/api/v1/*` | `x-api-key` (AccessKey or service account key) | Cookies are dropped; an AccessKey acts as the account with the same permissions as a session; a read-only AccessKey can call GET procedures and `rules.validate` only; a service account can call only the procedures listed in `serviceAccountProcedures` that its scopes allow |
+| `/api/v1/*` | `x-api-key` (AccessKey or service account key) | Cookies are dropped; an AccessKey acts as the account subject to its scope and session-only operations; a read-only AccessKey can call GET procedures and `rules.validate` only; a service account can call only the procedures listed in `serviceAccountProcedures` that its scopes allow |
 | `:8443` | Client certificate | See [Node channel](#node-channel) |
 | `/node-channel` | The WebSocket handshake is not authenticated; the node channel TLS inside it is the same as on `:8443` | 404 by default; 403 with an `Origin` header; see [Node channel](#node-channel) |
 
 Endpoints, the OpenAPI document, and AccessKey details: [API and endpoints](docs/reference/api.en.md). The console has one operator account, with no organizations or roles: every procedure except `system.status` and `system.setup` goes through `authed` in `rpc/base.ts` (a valid session, an enabled AccessKey or a service account key).
+
+API key lookups read the current network policy from PostgreSQL before recording use or accessing idempotency records. Only an operator session can edit policies. The transaction locks the credential, checks the revision, tags restricted digests with `ip1:` to prevent legacy lookups, and audits the change.
 
 The client IP (audit log, sign-in rate limiting) is the TCP peer; `X-Forwarded-For` and `X-Real-IP` are used only when the peer is in `EDGEWEIR_TRUSTED_PROXIES` (`resolveClientIp`). Rate-limit counters for the authentication endpoints live in the `rate_limit` table and are shared by all instances. Sign-ins and account changes completed by better-auth are audited by the hooks in `lib/auth-audit.ts`.
 
@@ -523,6 +525,7 @@ Tables are defined in `packages/db/src/schema`; migrations are plain SQL generat
 | `oauth_client_assertion` | Used `private_key_jwt` assertion ids (replay protection) |
 | `service_account` | Service accounts: name, scopes, enabled (cannot sign in) |
 | `service_account_key` | Service account keys: SHA-256, prefix, last use, revocation |
+| `key_network_policy` | Per-credential source networks, revision and most recent denials by reason. The key type and ID identify the current row. |
 | `idempotency_key` | Idempotency keys of `/api/v1` writes: caller, method, path, body hash and final response, kept 24 hours |
 | `rate_limit` | Rate-limit counters of the authentication endpoints |
 
@@ -737,6 +740,7 @@ The view `traffic_hour_stats` combines hourly rollups with minute data not rolle
 | `0097_marvelous_puck` | Add `cache_guard` with unique header and marker pairs per site |
 | `0098_talented_spencer_smythe` | Nullable `site_waf.category_policy` stores the catalog version and category overrides |
 | `0099_numerous_polaris` | `origin_pool.stream_policies` stores streaming policies by host, path and method, defaulting to an empty array |
+| `0100_spotty_switch` | Adds `key_network_policy` without changing existing keys or the Better Auth schema |
 
 ## Build output
 

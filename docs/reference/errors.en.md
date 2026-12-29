@@ -68,6 +68,7 @@ Defined in `packages/contract/src/errors.ts`; thrown by `fail(code, message, dat
 
 | Code | Status | `data` | Message | Condition |
 | --- | --- | --- | --- | --- |
+| `KEY_POLICY_CONFLICT` | 409 | — | Key policy changed | Reload the key before editing |
 | `ACCESS_KEY_NOT_FOUND` | 404 | — | Access key not found | The AccessKey to change or revoke does not exist |
 | `ACCESS_KEY_READ_ONLY` | 403 | — | This access key is read only | A read-only AccessKey calls a procedure other than `GET` ones and `rules.validate` |
 | `ACCESS_KEY_REVOKED` | 409 | — | This access key is revoked | Changing a revoked AccessKey |

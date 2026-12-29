@@ -68,6 +68,7 @@ oRPC 与 HTTP 层的代码，不在接口错误码表中。
 
 | 代码 | 状态 | `data` | 文案 | 触发条件 |
 | --- | --- | --- | --- | --- |
+| `KEY_POLICY_CONFLICT` | 409 | — | 密钥策略已变化 | 重新获取密钥版本再编辑 |
 | `ACCESS_KEY_NOT_FOUND` | 404 | — | 密钥不存在 | 修改或吊销的 AccessKey 不存在 |
 | `ACCESS_KEY_READ_ONLY` | 403 | — | 此密钥只有只读权限 | 只读 AccessKey 调用 `GET` 与 `rules.validate` 以外的过程 |
 | `ACCESS_KEY_REVOKED` | 409 | — | 密钥已吊销 | 修改已吊销的 AccessKey |

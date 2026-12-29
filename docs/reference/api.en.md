@@ -32,7 +32,7 @@ Unmatched requests under `/api/*`, `/rpc/*`, `/downloads/*`, `/install.sh`, `/he
 | [Clusters and nodes](api/clusters.en.md) | Clusters, revisions and canary, cluster network settings, enrollment tokens, node groups, nodes, node logs, regions, node upgrades, port pools and L4 apps | 60 |
 | [DNS and scheduling](api/dns.en.md) | DNS providers, DNS bindings and records, DNS revisions and reconciliation, regional probes, scheduling rules | 28 |
 | [Overview, analytics and alerts](api/monitoring.en.md) | Overview, analytics, access logs, usage, audit log, alerts | 29 |
-| [System and account](api/system.en.md) | Setup and status, account, AccessKeys, service accounts, system settings | 47 |
+| [System and account](api/system.en.md) | Setup and status, account, AccessKeys, service accounts, system settings | 53 |
 
 ## OpenAPI document
 
@@ -55,6 +55,8 @@ curl -fsS https://cdn-admin.example.com/api/v1/openapi.json
 - `GET /me` (`account.me`) returns the caller; see [System and account](api/system.en.md#accountme).
 - AccessKeys are created and changed only in a signed-in session (`accessKeys.create`, `accessKeys.update`); through `/api/v1` they answer 403 `ACCESS_KEY_SESSION_REQUIRED`.
 - The login IP allow list limits sessions (`/rpc`, `/api/auth`) only, not keys on `/api/v1`.
+
+The [key network policy](api/system.en.md#key-network-policy) is checked on every request, including retries and downloads. A denial returns 401 `UNAUTHORIZED` before any idempotency lookup or usage update. The audit log records `key.network_denied` at most once a minute per key and reason. Changes affect new requests on all instances. Work already accepted keeps its existing authorization. Console login, OAuth, webhooks and node mTLS use separate checks.
 
 ### AccessKey
 
@@ -166,6 +168,8 @@ The sign-in endpoints of `/api/auth` have better-auth's own rate limiting (`NODE
 - Kept 24 hours; expired records are removed hourly.
 - 5xx responses are not stored, so the same key can be retried; neither are 401 and 429 (the procedure never ran). 4xx responses are stored and replay the same error.
 - A record still running after 10 minutes counts as abandoned; the next request takes it over and runs again.
+
+For restricted keys a retry must have the same normalized source IP. A different allowed source or an earlier unbound response returns 422 `IDEMPOTENCY_KEY_MISMATCH` without repeating the write. A denied source receives 401 before lookup.
 
 ## Optimistic concurrency
 

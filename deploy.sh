@@ -1265,6 +1265,18 @@ update_template() {
   fi
 }
 
+check_key_downgrade() {
+  local result query
+  query="select exists (select from apikey where enabled and key like 'ip1:%' union all select from service_account_key where revoked_at is null and key_hash like 'ip1:%')"
+  if [[ $(deploy_mode) == host ]]; then
+    db_parse "$(database_url)" || die "无法确认密钥来源限制，已停止回退。"
+    result=$(pg_client psql -XAtq -v ON_ERROR_STOP=1 -c "$query") || die "密钥来源检查失败，已停止回退。"
+  else
+    result=$(compose exec -T postgres psql -U edgeweir -d edgeweir -XAtq -v ON_ERROR_STOP=1 -c "$query") || die "密钥来源检查失败，已停止回退。"
+  fi
+  [[ $result == f ]] || die "仍有受来源限制的密钥或无法确认限制状态，已停止回退。请保留兼容认证入口或先吊销相关密钥。"
+}
+
 cmd_update() {
   local target=stable skip_backup='' arg current version
   for arg in "$@"; do
@@ -1290,6 +1302,7 @@ cmd_update() {
       older)
         warn "这是回退：数据库迁移只向前执行，只有两个版本之间没有新增迁移时才能直接换回旧镜像。"
         confirm "继续？" n || die "已取消。"
+        check_key_downgrade
         ;;
       unknown) info "无法判断 ${version} 是否早于 ${current}：数据库迁移只向前执行，不要换回更早的版本。" ;;
     esac

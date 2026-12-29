@@ -1,6 +1,6 @@
 {
-  "id": "6cd797e3-3b27-40bc-8588-ed7c566c12bb",
-  "prevId": "a074c40f-14d5-4816-acdd-19fe2b1599d2",
+  "id": "76fa57b0-e35e-47db-bb2a-4255d3a80b94",
+  "prevId": "6cd797e3-3b27-40bc-8588-ed7c566c12bb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4683,6 +4683,92 @@
           "columns": [
             "principal",
             "key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.key_network_policy": {
+      "name": "key_network_policy",
+      "schema": "",
+      "columns": {
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_id": {
+          "name": "key_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mode": {
+          "name": "mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cidrs": {
+          "name": "cidrs",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_denied_at": {
+          "name": "last_denied_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_unknown_at": {
+          "name": "last_unknown_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "key_network_policy_current": {
+          "name": "key_network_policy_current",
+          "columns": [
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "key_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "key_network_policy_kind_key_id_revision_pk": {
+          "name": "key_network_policy_kind_key_id_revision_pk",
+          "columns": [
+            "kind",
+            "key_id",
+            "revision"
           ]
         }
       },

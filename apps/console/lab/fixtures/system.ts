@@ -642,6 +642,14 @@ const probes: Probe[] = probeSeeds.map((seed, index) => {
 // ---------------------------------------------------------------------------------------------
 // Service accounts and AccessKeys
 
+const defaultPolicy = {
+  networkPolicy: { mode: "unrestricted" as const, cidrs: [] },
+  policyRevision: 0,
+  networkCount: 0,
+  networkMode: "unrestricted" as const,
+  lastDeniedAt: null,
+};
+
 const serviceAccounts: ServiceAccount[] = [
   {
     id: id(44, 1),
@@ -654,6 +662,7 @@ const serviceAccounts: ServiceAccount[] = [
         name: "ci",
         prefix: "ews_7kQp2fXa",
         createdAt: ago(60 * DAY),
+        ...defaultPolicy,
         lastUsedAt: ago(1 * HOUR + 10 * MINUTE),
         revokedAt: null,
       },
@@ -662,6 +671,7 @@ const serviceAccounts: ServiceAccount[] = [
         name: "ci-2025",
         prefix: "ews_Rb40mTzc",
         createdAt: ago(190 * DAY),
+        ...defaultPolicy,
         lastUsedAt: ago(61 * DAY),
         revokedAt: ago(60 * DAY),
       },
@@ -680,6 +690,7 @@ const serviceAccounts: ServiceAccount[] = [
         name: "billing",
         prefix: "ews_c9LwE3uN",
         createdAt: ago(27 * DAY),
+        ...defaultPolicy,
         lastUsedAt: ago(4 * MINUTE),
         revokedAt: null,
       },
@@ -698,6 +709,7 @@ const serviceAccounts: ServiceAccount[] = [
         name: "primary",
         prefix: "ews_Hn5vY8sd",
         createdAt: ago(98 * DAY),
+        ...defaultPolicy,
         lastUsedAt: ago(6 * HOUR),
         revokedAt: null,
       },
@@ -706,6 +718,7 @@ const serviceAccounts: ServiceAccount[] = [
         name: "standby",
         prefix: "ews_p2GxK6qe",
         createdAt: ago(98 * DAY),
+        ...defaultPolicy,
         lastUsedAt: null,
         revokedAt: null,
       },
@@ -734,6 +747,7 @@ const accessKeys = [
     enabled: true,
     requestsPerMinute: 600,
     createdAt: ago(3 * DAY),
+    ...defaultPolicy,
     lastUsedAt: null,
   },
   {
@@ -744,6 +758,7 @@ const accessKeys = [
     enabled: true,
     requestsPerMinute: 6000,
     createdAt: ago(90 * DAY),
+    ...defaultPolicy,
     lastUsedAt: ago(2.4 * HOUR),
   },
   {
@@ -754,6 +769,7 @@ const accessKeys = [
     enabled: true,
     requestsPerMinute: null,
     createdAt: ago(150 * DAY),
+    ...defaultPolicy,
     lastUsedAt: ago(40_000),
   },
   {
@@ -764,6 +780,7 @@ const accessKeys = [
     enabled: false,
     requestsPerMinute: 600,
     createdAt: ago(200 * DAY),
+    ...defaultPolicy,
     lastUsedAt: ago(75 * DAY),
   },
 ];
@@ -1399,6 +1416,7 @@ export const systemFixtures: Fixtures = {
         name: input.name || "",
         prefix: "ews_LAB0new0",
         createdAt: iso(NOW),
+        ...defaultPolicy,
         lastUsedAt: null,
         revokedAt: null,
       },
@@ -1406,6 +1424,7 @@ export const systemFixtures: Fixtures = {
     }),
   },
   accessKeys: {
+    source: () => ({ currentIp: "192.0.2.1" }),
     list: () => accessKeys,
     create: (input) => ({
       id: id(46, 99),
@@ -1415,6 +1434,7 @@ export const systemFixtures: Fixtures = {
       enabled: true,
       requestsPerMinute: input.requestsPerMinute === undefined ? 600 : input.requestsPerMinute,
       createdAt: iso(NOW),
+      ...defaultPolicy,
       lastUsedAt: null,
       key: "ewk_LAB0access0key0not0a0real0secret",
     }),

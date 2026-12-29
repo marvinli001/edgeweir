@@ -1,6 +1,6 @@
 # API：系统与账户
 
-初始化、调用方账户、AccessKey、服务账号与系统设置的过程，共 51 个。
+初始化、调用方账户、AccessKey、服务账号与系统设置的过程，共 53 个。
 
 权限级别、认证、幂等键与错误格式见 [API 概览](../api.md)。
 
@@ -136,10 +136,27 @@ bootstrap 在同一数据库事务内创建无密码的内部运营身份、默�
 
 | 过程 | 方法与路径 | 权限 |
 | --- | --- | --- |
+| [`accessKeys.source`](#accesskeyssource) | `GET /access-keys/source` | 读 |
 | [`accessKeys.list`](#accesskeyslist) | `GET /access-keys` | 读 |
 | [`accessKeys.create`](#accesskeyscreate) | `POST /access-keys` | 写；仅会话 |
 | [`accessKeys.update`](#accesskeysupdate) | `PATCH /access-keys/{id}` | 写；仅会话 |
 | [`accessKeys.revoke`](#accesskeysrevoke) | `DELETE /access-keys/{id}` | 写 |
+
+### 密钥网络策略
+
+控制台会话调用 `accessKeys.create` 或 `serviceAccounts.createKey` 时可传 `networkPolicy`。省略表示不限来源，也可改传 `inheritFromKeyId` 复制同一账户、同类型密钥的当前策略，两者互斥。受限 AccessKey 不能签发服务账号密钥。未受限的读写 AccessKey 仍可在不传策略字段时签发。
+
+```json
+{"networkPolicy":{"mode":"allow","cidrs":["192.0.2.7","2001:db8:5::/48"]}}
+```
+
+`allow` 接受去重前 1–64 个 IP 或 CIDR，清除主机位，单地址补 /32 或 /128。IPv4 映射地址的前缀长度须大于 96，转换为 IPv4。其余映射前缀、/0、区域 ID、端口、歧义 IPv4 和域名均返回 400。两个地址族分别匹配。解除限制显式传 `{"mode":"unrestricted","cidrs":[]}`。
+
+控制台会话调用 `accessKeys.update` 或 `serviceAccounts.updateKey` 替换策略时同时传 `networkPolicy` 和上次读取的 `policyRevision`。编辑 AccessKey 时两项均省略则保留策略。版本过期返回 409 `KEY_POLICY_CONFLICT`，重新读取列表后再编辑。无策略记录的旧密钥版本为 0。读取返回 `networkMode`、`networkCount`、`policyRevision` 和可空的 `lastDeniedAt`。仅管理会话返回完整 `networkPolicy`。列表不含密钥明文。
+
+### `accessKeys.source`
+
+`GET /access-keys/source` 返回 `{currentIp}`，无法判定时为空字符串。直连忽略转发头。对 `EDGEWEIR_TRUSTED_PROXIES` 中的直连代理，从右向左检查 X-Forwarded-For，取首个不受信任的地址。没有该头时可用 X-Real-IP。两头冲突、可信路径有非法地址、超过 32 跳或来源不明时拒绝受限请求。
 
 ### `accessKeys.list`
 
@@ -225,6 +242,7 @@ bootstrap 在同一数据库事务内创建无密码的内部运营身份、默�
 | [`serviceAccounts.update`](#serviceaccountsupdate) | `PATCH /service-accounts/{id}` | 写 |
 | [`serviceAccounts.delete`](#serviceaccountsdelete) | `DELETE /service-accounts/{id}` | 写 |
 | [`serviceAccounts.createKey`](#serviceaccountscreatekey) | `POST /service-accounts/{id}/keys` | 写 |
+| [`serviceAccounts.updateKey`](#serviceaccountsupdatekey) | `PATCH /service-accounts/{id}/keys/{keyId}` | 仅会话 |
 | [`serviceAccounts.revokeKey`](#serviceaccountsrevokekey) | `POST /service-accounts/{id}/keys/{keyId}/revoke` | 写 |
 
 ### `serviceAccounts.list`
@@ -301,6 +319,12 @@ bootstrap 在同一数据库事务内创建无密码的内部运营身份、默�
 | 错误 | 状态 | 条件 |
 | --- | --- | --- |
 | `SERVICE_ACCOUNT_NOT_FOUND` | 404 | 服务账号不存在 |
+
+### `serviceAccounts.updateKey`
+
+`PATCH /service-accounts/{id}/keys/{keyId}`
+
+替换一把未吊销密钥的[网络策略](#密钥网络策略)，返回密钥元数据，审计记为 `service_account.key_update`。机器凭据不能修改策略。
 
 ### `serviceAccounts.revokeKey`
 

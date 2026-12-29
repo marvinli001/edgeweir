@@ -22,6 +22,8 @@ export const auditActions = [
   "alert.subscribe",
   "alert.subscription_update",
   "alert.unsubscribe",
+  "key.network_denied",
+  "service_account.key_update",
   "api_key.create",
   "api_key.revoke",
   "api_key.update",

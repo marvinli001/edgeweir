@@ -2,6 +2,12 @@
 
 Conditions, steps, and risks of returning the console and nodes to an earlier version; crossing a migration needs the pre-upgrade backup.
 
+## Restricted API keys
+
+Upgrade all API entry points before setting restrictions. Migration 0100 leaves existing key digests untouched. Saving an allow list tags the digest with `ip1:` in the policy transaction. Older readers cannot authenticate the tagged key or replay a stored result.
+
+`deploy.sh update` blocks a detected downgrade with active restricted keys or a failed check. Keep compatible authentication in front of all requests or revoke the affected keys before replacing the console. Never clear all restrictions to pass the check. Isolate restored databases until revocations have been reconciled, since a pre-upgrade backup can still hold old unrestricted digests.
+
 ## Extensions and read-only cache requests
 
 Cluster revision rollback uses current extension installations, site bindings, data digests and key versions. To revert a package, select a trusted version separately. First convert routes and data to a format the older runtime accepts and confirm loading on every node. Keep revoked keys and withdrawn packages out of service.

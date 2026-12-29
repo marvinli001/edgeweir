@@ -850,6 +850,7 @@ export * from "./development-mode";
 export * from "./dns";
 export * from "./dns-providers";
 export * from "./edge";
+export { type NetworkPolicy, networkPolicy } from "./key-network-policy";
 export * from "./l4";
 export * from "./login-allow-list";
 export * from "./mcp";

@@ -1029,6 +1029,24 @@ export const serviceAccount = pgTable("service_account", {
   updatedAt: updatedAt(),
 });
 
+/** Only the current revision is live. Legacy keys have no row (revision zero). */
+export const keyNetworkPolicy = pgTable(
+  "key_network_policy",
+  {
+    kind: text("kind").$type<"access" | "service">().notNull(),
+    keyId: text("key_id").notNull(),
+    revision: integer("revision").notNull(),
+    mode: text("mode").$type<"unrestricted" | "allow">().notNull(),
+    cidrs: text("cidrs").array().notNull(),
+    lastDeniedAt: timestamp("last_denied_at", { withTimezone: true }),
+    lastUnknownAt: timestamp("last_unknown_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kind, t.keyId, t.revision] }),
+    uniqueIndex("key_network_policy_current").on(t.kind, t.keyId),
+  ],
+);
+
 /** Keys of a service account; only the SHA-256 of a key is stored, shown once at creation. */
 export const serviceAccountKey = pgTable(
   "service_account_key",

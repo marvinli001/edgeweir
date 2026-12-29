@@ -26,6 +26,7 @@ export interface RequestContext {
   app: AppContext;
   headers: Headers;
   ip: string;
+  keyIp?: string;
   userAgent: string;
   /** Forwarding headers came from a peer outside EDGEWEIR_TRUSTED_PROXIES (and were ignored). */
   untrustedForwarding?: boolean;
@@ -110,7 +111,7 @@ export const os = implementation.use(async ({ context, next, procedure, path }) 
   if (!apiKey) return next();
   if (isServiceAccountKey(apiKey)) {
     // Service accounts reach only the procedures listed with a scope in the contract.
-    const principal = await authenticateServiceAccountKey(context.app.db, apiKey);
+    const principal = await authenticateServiceAccountKey(context.app.db, apiKey, context.ip);
     if (!principal) throw new ORPCError("UNAUTHORIZED", { message: "invalid credentials" });
     const access = serviceAccountScopeFor(path.join("."));
     if (!access.allowed)
@@ -121,9 +122,11 @@ export const os = implementation.use(async ({ context, next, procedure, path }) 
     return next({ context: { serviceAccount: principal } });
   }
   // AccessKeys: one lookup of the key and its account, the key's request limit (429 over it).
-  const found = await authenticateAccessKey(context.app, apiKey);
+  const found = await authenticateAccessKey(context.app, apiKey, context.ip);
   if (!found) throw new ORPCError("UNAUTHORIZED", { message: "invalid credentials" });
   const method = procedure["~orpc"].route.method ?? "POST";
+  if (found.restricted && path.join(".") === "serviceAccounts.createKey")
+    fail("ACCESS_KEY_SESSION_REQUIRED", "sign in to issue a service account key");
   if (keyScope(found.key.permissions) === "read" && !readOnlyAllowed(method, path))
     fail("ACCESS_KEY_READ_ONLY", "access key is read only");
   refuseStoredSecret(context, path);

@@ -4,7 +4,7 @@ import { type Database, schema } from "@edgeweir/db";
 import { ORPCError } from "@orpc/server";
 import { and, eq, lt, lte } from "drizzle-orm";
 import { findAccessKey, keyScope } from "../services/access-keys";
-import { hashServiceAccountKey, isServiceAccountKey } from "../services/service-accounts";
+import { findServiceAccountKey, isServiceAccountKey } from "../services/service-accounts";
 import { deleteInBatches } from "./retention";
 
 /**
@@ -37,34 +37,29 @@ export function parseIdempotencyKey(raw: string): string | null {
   return value;
 }
 
-/** Who the key namespace belongs to, without side effects; null for invalid credentials. */
+/** Who the key namespace belongs to, after source authorization; null for invalid credentials. */
 async function idempotencyPrincipal(
   db: Database,
   apiKey: string | null,
   now: Date,
-): Promise<string | null> {
+  ip: string,
+): Promise<{ principal: string; restricted: boolean } | null> {
   if (!apiKey || apiKey.length > 200) return null;
   if (isServiceAccountKey(apiKey)) {
-    const [row] = await db
-      .select({
-        accountId: schema.serviceAccount.id,
-        keyId: schema.serviceAccountKey.id,
-        scopes: schema.serviceAccount.scopes,
-        enabled: schema.serviceAccount.enabled,
-        revokedAt: schema.serviceAccountKey.revokedAt,
-      })
-      .from(schema.serviceAccountKey)
-      .innerJoin(
-        schema.serviceAccount,
-        eq(schema.serviceAccount.id, schema.serviceAccountKey.serviceAccountId),
-      )
-      .where(eq(schema.serviceAccountKey.keyHash, hashServiceAccountKey(apiKey)));
-    if (!row?.enabled || row.revokedAt) return null;
-    const scopes = createHash("sha256").update(JSON.stringify(row.scopes)).digest("hex");
-    return `service_account:${row.accountId}:${row.keyId}:${scopes}`;
+    const row = await findServiceAccountKey(db, apiKey, ip);
+    if (!row) return null;
+    const scopes = createHash("sha256").update(JSON.stringify(row.account.scopes)).digest("hex");
+    return {
+      principal: `service_account:${row.account.id}:${row.key.id}:${scopes}`,
+      restricted: row.policy?.mode === "allow",
+    };
   }
-  const found = await findAccessKey(db, apiKey, now);
-  return found ? `access_key:${found.key.id}:${keyScope(found.key.permissions)}` : null;
+  const found = await findAccessKey(db, apiKey, now, ip);
+  if (!found) return null;
+  return {
+    principal: `access_key:${found.key.id}:${keyScope(found.key.permissions)}`,
+    restricted: found.restricted,
+  };
 }
 
 function errorResponse(code: ErrorCode, message: string): Response {
@@ -81,7 +76,7 @@ export async function withIdempotency(
   request: Request,
   apiKey: string | null,
   handle: (request: Request) => Promise<Response | null>,
-  clock: () => Date = () => new Date(),
+  { ip = "", clock = () => new Date() }: { ip?: string; clock?: () => Date } = {},
 ): Promise<Response | null> {
   const header = request.headers.get(IDEMPOTENCY_HEADER);
   if (header === null || !METHODS.has(request.method)) return handle(request);
@@ -107,12 +102,19 @@ export async function withIdempotency(
       "IDEMPOTENCY_KEY_UNSUPPORTED",
       "this request carries a one-time credential; send without Idempotency-Key",
     );
-  const principal = await idempotencyPrincipal(db, apiKey, clock());
-  // Without valid credentials the procedure answers 401; nothing to remember.
-  if (principal === null) return handle(request);
+  const caller = await idempotencyPrincipal(db, apiKey, clock(), ip);
+  if (caller === null) {
+    if (!apiKey) return handle(request);
+    const error = new ORPCError("UNAUTHORIZED", { message: "invalid credentials" });
+    return Response.json(error.toJSON(), { status: 401 });
+  }
 
   const body = new Uint8Array(await request.arrayBuffer());
-  const bodyHash = createHash("sha256").update(body).digest("hex");
+  const { principal, restricted } = caller;
+  // Keep one reservation per key. A different source must neither replay nor repeat the write.
+  const bodyHash = restricted
+    ? `ip1:${createHash("sha256").update(ip).update("\0").update(body).digest("hex")}`
+    : createHash("sha256").update(body).digest("hex");
   const url = new URL(request.url);
   const path = `${url.pathname}${url.search}`;
   const method = request.method;
