@@ -397,6 +397,13 @@ export function listReferences(expression: Expression): string[] {
     ]),
   ];
 }
+export function usesJa3(expression: Expression): boolean {
+  return (
+    (expression.op !== "call" && expression.field === "tls.ja3") ||
+    expression.children.some(usesJa3)
+  );
+}
+
 /** Whether the expression reads the JA4 fingerprint (node feature ja4-v1). */
 export function usesJa4(expression: Expression): boolean {
   return (

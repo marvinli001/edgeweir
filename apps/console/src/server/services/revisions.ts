@@ -1,15 +1,18 @@
+import { isDeepStrictEqual } from "node:util";
 import { clone } from "@bufbuild/protobuf";
 import {
   ConfigCapacityError,
   compileNodeConfig,
   decodeNodeConfig,
   encodeNodeConfig,
+  ja3Rules,
   MAX_SITES_PER_CLUSTER,
   nodeRequirements,
   StreamPolicyConflict,
   usesChallengeKeys,
 } from "@edgeweir/config-compiler";
 import {
+  JA3_FEATURE,
   type ReasonParams,
   type Revision,
   type RevisionReasonCode,
@@ -137,6 +140,26 @@ export interface RevisionReason {
   params: ReasonParams;
 }
 
+// After a downgrade several sites may need separate saves to remove all dependencies.
+function onlyRemovesJa3(previous: NodeConfig | undefined, next: NodeConfig) {
+  if (!previous?.requiredFeatures.includes(JA3_FEATURE)) return false;
+  const references = (config: NodeConfig) =>
+    new Map([
+      ...ja3Rules(config.platformRules).map((rule) => [rule.id, rule] as const),
+      ...config.sites.flatMap((site) =>
+        ja3Rules(site.rules, site.cacheRules).map(
+          (rule) => [site.id + "/" + rule.id, rule] as const,
+        ),
+      ),
+    ]);
+  const old = references(previous);
+  const current = references(next);
+  return (
+    current.size < old.size &&
+    [...current].every(([id, rule]) => isDeepStrictEqual(old.get(id), rule))
+  );
+}
+
 export async function insertRevision(
   tx: Tx,
   clusterId: string,
@@ -177,6 +200,8 @@ export async function insertRevision(
   }
   const previous = latest && decodeNodeConfig(latest.ir);
   const previousFeatures = new Set(previous ? nodeRequirements(previous) : []);
+  if (config.requiredFeatures.includes(JA3_FEATURE) && !onlyRemovesJa3(previous, config))
+    await assertNodeFeatures(tx, [clusterId], [JA3_FEATURE], "Active nodes lack JA3 support");
   if (config.requiredFeatures.includes(STREAM_POLICIES_FEATURE)) {
     const old = new Map(previous?.sites.map((s) => [s.id, s.originPool?.streamPolicies]));
     if (
@@ -399,12 +424,21 @@ export function targetFor<R>(node: { id: string }, targets: RolloutTargets<R>): 
 }
 
 /** Serialize admission with publication, including a candidate not yet on stable nodes. */
-export async function requiresStreamSupport(tx: Tx, clusterId: string) {
+export async function missingAdmissionFeature(
+  tx: Tx,
+  clusterId: string,
+  supported: readonly string[],
+) {
+  const missing = [STREAM_POLICIES_FEATURE, JA3_FEATURE].filter((f) => !supported.includes(f));
+  if (!missing.length) return;
   await lockClusterPublish(tx, clusterId);
   const { stable, candidate } = await rolloutTargets(tx, clusterId);
-  return [stable, candidate].some(
-    (row) => row && decodeNodeConfig(row.ir).requiredFeatures.includes(STREAM_POLICIES_FEATURE),
-  );
+  for (const row of [stable, candidate]) {
+    if (!row) continue;
+    const required = decodeNodeConfig(row.ir).requiredFeatures;
+    const feature = missing.find((f) => required.includes(f));
+    if (feature) return feature;
+  }
 }
 
 /** The revision a node should run (its target), per the cluster's rollout. */

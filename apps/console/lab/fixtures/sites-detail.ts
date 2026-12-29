@@ -1733,6 +1733,8 @@ interface LogOptions {
   logQuery: boolean;
   logHeaders: string[];
   logPeer: boolean;
+  logJa3: boolean;
+  aggregateJa3: boolean;
 }
 /** WebP / AVIF conversion per site: the shop converts its photos to both formats. */
 const imageConverts = new Map<string, ImageConvertSettings>();
@@ -1773,6 +1775,8 @@ function logOptionsOf(site: Site): LogOptions {
       logQuery: isShop(site),
       logHeaders: isShop(site) ? ["accept-language", "x-shop-client"] : [],
       logPeer: site.name === "api.example.com",
+      logJa3: false,
+      aggregateJa3: false,
     };
     logOptions.set(site.id, options);
   }
@@ -2269,6 +2273,8 @@ function entry(
     // Refused requests the site always logs carry the full rate.
     sampleRate: traits.blockReason && options.logBlocked ? 10_000 : ctx.rate,
     requestId: hex(k * 2 + index + ctx.seed, 32),
+    ja3: null,
+    ja3State: options.logJa3 ? "unsupported" : "disabled",
     ...fields,
     userAgent: agent.ua,
     referer,
@@ -2365,6 +2371,8 @@ function queryLogs(input: LogQueryInput): {
       if (ip && e.clientIp !== ip) continue;
       if (q.path && !e.path.startsWith(q.path)) continue;
       if (requestId && e.requestId !== requestId) continue;
+      if (q.ja3 && e.ja3 !== q.ja3) continue;
+      if (q.ja3State && e.ja3State !== q.ja3State) continue;
       if (q.host && e.host.toLowerCase() !== q.host.toLowerCase()) continue;
       if (q.method && e.method !== q.method.toUpperCase()) continue;
       if (q.statusClass && Math.floor(e.status / 100) !== STATUS_CLASS_OF[q.statusClass]) continue;
@@ -2424,10 +2432,13 @@ const CSV_COLUMNS = [
   "peerIp",
   "tier",
   "ext",
+  "ja3",
+  "ja3State",
 ] as const satisfies readonly (keyof LogEntry)[];
 
 /** A quoted cell as the server writes it: lists space-separated, headers "name: value; …". */
 const csvCell = (value: unknown): string => {
+  if (value === null) return '""';
   let text = Array.isArray(value)
     ? value.join(" ")
     : value !== null && typeof value === "object"
@@ -2757,9 +2768,8 @@ export const siteDetailFixtures: Fixtures = {
   },
   logs: {
     settings: ({ siteId }) => {
-      const { sampleRate, logBlocked, logQuery, logHeaders, logPeer } = logOptionsOf(
-        siteOf(siteId),
-      );
+      const { sampleRate, logBlocked, logQuery, logHeaders, logPeer, logJa3, aggregateJa3 } =
+        logOptionsOf(siteOf(siteId));
       return {
         sampleRate,
         storage: "lite",
@@ -2768,6 +2778,8 @@ export const siteDetailFixtures: Fixtures = {
         logQuery,
         logHeaders: [...logHeaders],
         logPeer,
+        logJa3,
+        aggregateJa3,
       };
     },
     configure: ({ siteId, ...change }) => {

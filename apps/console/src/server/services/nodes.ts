@@ -4,7 +4,6 @@ import {
   type Node,
   type NodeAddressesInput,
   nodeSupportsFeature,
-  STREAM_POLICIES_FEATURE,
   unicastAddress,
 } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
@@ -31,11 +30,11 @@ import { trafficLimitView } from "./node-traffic-limit";
 import {
   type Executor,
   latestRevision,
+  missingAdmissionFeature,
   notifyClusterTargets,
   publishRevision,
   type RevisionHead,
   type RolloutTargets,
-  requiresStreamSupport,
   rolloutTargets,
   targetFor,
 } from "./revisions";
@@ -309,13 +308,12 @@ export async function setNodeStatus(
         "NODE_TRAFFIC_LIMIT_REACHED",
         "reset usage or raise the node traffic limit before enabling",
       );
-    if (
+    const missing =
       status === "active" &&
-      !nodeSupportsFeature(row.supportedFeatures, STREAM_POLICIES_FEATURE) &&
-      (await requiresStreamSupport(tx, row.clusterId))
-    )
-      fail("NODE_CAPABILITY_REQUIRED", "Node lacks streaming support", {
-        features: STREAM_POLICIES_FEATURE,
+      (await missingAdmissionFeature(tx, row.clusterId, row.supportedFeatures));
+    if (missing)
+      fail("NODE_CAPABILITY_REQUIRED", "Node lacks required feature", {
+        features: missing,
         nodes: row.name,
       });
     if (status === "active" && !row.supportedFeatures.includes(EXTENSIONS_CACHE_ONLY_FEATURE)) {

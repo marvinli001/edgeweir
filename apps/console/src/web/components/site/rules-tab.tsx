@@ -1,6 +1,6 @@
-import type { RuleDto, Site } from "@edgeweir/contract";
+import { JA3_FEATURE, type RuleDto, type Site } from "@edgeweir/contract";
 import { useQuery } from "@tanstack/react-query";
-import { GeoLocks } from "@/components/site/expression-editor";
+import { GeoLocks, Ja3Available } from "@/components/site/expression-editor";
 import { RulesEditor } from "@/components/site/rules/editor";
 import { ContentLock, LocksContext, type SiteFeatures } from "@/components/site/rules/labels";
 import { RulesBodyLimitCard } from "@/components/site/rules-body-limit-card";
@@ -65,7 +65,9 @@ export function RulesTab({
             <QueryView query={features}>
               {(available) => (
                 <GeoLocks.Provider value={siteGeoLocks(available)}>
-                  {editor(rules, available)}
+                  <Ja3Available.Provider value={available.ja3.available}>
+                    {editor(rules, available)}
+                  </Ja3Available.Provider>
                 </GeoLocks.Provider>
               )}
             </QueryView>
@@ -73,7 +75,16 @@ export function RulesTab({
             <QueryView query={nodes}>
               {(list) => (
                 <GeoLocks.Provider value={platformGeoLocks(list)}>
-                  {editor(rules)}
+                  <Ja3Available.Provider
+                    value={
+                      list.some((n) => n.status === "active") &&
+                      list.every(
+                        (n) => n.status !== "active" || n.supportedFeatures.includes(JA3_FEATURE),
+                      )
+                    }
+                  >
+                    {editor(rules)}
+                  </Ja3Available.Provider>
                 </GeoLocks.Provider>
               )}
             </QueryView>

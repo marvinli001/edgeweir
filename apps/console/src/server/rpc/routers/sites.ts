@@ -327,7 +327,8 @@ export const sitesRouter = {
     ),
     dimensions: authed.analytics.dimensions.handler(async ({ input, context }) => {
       if (input.siteId) await findSite(context.app.db, input.siteId);
-      return statsDimensions(context.app.db, input);
+      const data = await statsDimensions(context.app.db, input);
+      return context.demo ? { ...data, ja3: null } : data;
     }),
   },
   sites: {

@@ -2167,6 +2167,51 @@
     }
   },
   {
+    "source": "tls.ja3 eq \"ada70206e40642a3e4461f35503241d5\"",
+    "phase": "ratelimit",
+    "request": {
+      "tls.ja3": "ada70206e40642a3e4461f35503241d5"
+    },
+    "expected": true,
+    "lists": {
+      "list-1": ["192.0.2.0/24"]
+    },
+    "ir": {
+      "op": "eq",
+      "field": "tls.ja3",
+      "valueType": "string",
+      "value": "ada70206e40642a3e4461f35503241d5",
+      "values": [],
+      "children": []
+    },
+    "action": {
+      "kind": "rate_limit",
+      "statusCode": 429,
+      "limit": 10,
+      "windowSeconds": 10,
+      "key": "tls.ja3"
+    }
+  },
+  {
+    "source": "tls.ja3 eq \"ada70206e40642a3e4461f35503241d5\"",
+    "phase": "waf-custom",
+    "request": {
+      "ssl": false
+    },
+    "expected": false,
+    "lists": {
+      "list-1": ["192.0.2.0/24"]
+    },
+    "ir": {
+      "op": "eq",
+      "field": "tls.ja3",
+      "valueType": "string",
+      "value": "ada70206e40642a3e4461f35503241d5",
+      "values": [],
+      "children": []
+    }
+  },
+  {
     "source": "lower(http.host) eq \"example.test\"",
     "phase": "waf-custom",
     "request": {
@@ -15033,7 +15078,7 @@
       "statusCode": 429,
       "limit": 10,
       "windowSeconds": 10,
-      "key": "tls.ja3"
+      "key": "tls.unknown"
     },
     "actionRejected": true,
     "reason": "unknown rate limit key"

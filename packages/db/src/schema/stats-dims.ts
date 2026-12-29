@@ -10,6 +10,8 @@ export const statsDimensionColumns = () => ({
   countryBytes: jsonb("country_bytes").$type<Record<string, number>>().notNull().default({}),
   asns: jsonb("asns").$type<Record<string, number>>().notNull().default({}),
   referers: jsonb("referers").$type<Record<string, number>>().notNull().default({}),
+  topJa3: jsonb("top_ja3").$type<Record<string, number>>().notNull().default({}),
+  ja3States: jsonb("ja3_states").$type<Record<string, number>>().notNull().default({}),
   browsers: jsonb("browsers").$type<Record<string, number>>().notNull().default({}),
   oses: jsonb("oses").$type<Record<string, number>>().notNull().default({}),
   devices: jsonb("devices").$type<Record<string, number>>().notNull().default({}),

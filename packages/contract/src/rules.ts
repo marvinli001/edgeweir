@@ -407,7 +407,7 @@ export const ruleAction = z.discriminatedUnion("kind", [
     statusCode: z.union([z.literal(403), z.literal(429)]).default(429),
     limit: z.number().int().min(1).max(100000),
     windowSeconds: z.number().int().min(1).max(3600),
-    /** ip.src, http.host, tls.ja4 or http.request.headers.<name>. */
+    /** ip.src, http.host, tls.ja3, tls.ja4 or http.request.headers.<name>. */
     key: z.string().refine(isRateLimitKey).default("ip.src"),
     /** Ban the address over the limit at site scope for this long (waf-v2); 0 is off. */
     banSeconds: z

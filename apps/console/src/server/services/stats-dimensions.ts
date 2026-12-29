@@ -1,6 +1,7 @@
 import {
   CHALLENGE_OUTCOME_KINDS,
   CHALLENGE_OUTCOMES,
+  JA3_FEATURE,
   MAX_STATS_COUNTRIES,
   MAX_STATS_TOP,
   nodeSupportsFeature,
@@ -35,12 +36,15 @@ export async function statsDimensions(
     sql`${stats.minute} < ${window.end.toISOString()}::timestamptz`,
     input.siteId ? eq(stats.siteId, input.siteId) : undefined,
   );
-  const columns = sql.raw([...DIMENSION_MAPS.map(([c]) => c), ...DIMENSION_COUNTERS].join(", "));
+  const dimensions = DIMENSION_MAPS.filter(
+    ([c]) => input.siteId || (c !== "top_ja3" && c !== "ja3_states"),
+  );
+  const columns = sql.raw([...dimensions.map(([c]) => c), ...DIMENSION_COUNTERS].join(", "));
   // Constant column names; one statement with a branch per dimension.
   const branches = [
-    ...DIMENSION_MAPS.map(
+    ...dimensions.map(
       ([c]) =>
-        `select '${c}' as d, e.key as k, least(${MAX_TRAFFIC_COUNTER}::numeric, sum(e.value::numeric))::text as n from r cross join lateral jsonb_each_text(r.${c}) e group by e.key`,
+        `(select '${c}' as d, e.key as k, least(${MAX_TRAFFIC_COUNTER}::numeric, sum(e.value::numeric))::text as n from r cross join lateral jsonb_each_text(r.${c}) e group by e.key${c === "top_ja3" ? " order by sum(e.value::numeric) desc, e.key limit " + MAX_STATS_TOP : ""})`,
     ),
     ...DIMENSION_COUNTERS.map(
       (c) =>
@@ -92,6 +96,9 @@ export async function statsDimensions(
         site ? eq(schema.node.clusterId, site.clusterId) : undefined,
       ),
     );
+  const states = keyed("ja3_states");
+  const samples = states.reduce((sum, entry) => sum + entry.requests, 0);
+  const present = maps.get("ja3_states")?.get("present") ?? 0;
   return {
     countries: ranked("country_requests", MAX_STATS_COUNTRIES).map(([country, requests]) => ({
       country,
@@ -105,6 +112,19 @@ export async function statsDimensions(
     devices: keyed("devices"),
     httpVersions: keyed("http_versions"),
     tlsVersions: keyed("tls_versions"),
+    ja3: site
+      ? {
+          top: keyed("top_ja3"),
+          enabled: site.aggregateJa3,
+          approximate: true,
+          states,
+          samples,
+          coverage: samples ? present / samples : null,
+          missingRate: samples ? (samples - present) / samples : null,
+          unsupportedNodes: nodes.filter((n) => !nodeSupportsFeature(n.features, JA3_FEATURE))
+            .length,
+        }
+      : null,
     blockReasons: keyed("block_reasons"),
     challenges: {
       issued: maps.get("challenges_issued")?.get("") ?? 0,

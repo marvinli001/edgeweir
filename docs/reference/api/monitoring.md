@@ -184,6 +184,8 @@
 | `logBlocked` | body | boolean | 否 | 省略时不变 | 被拦截、被挑战与鉴权拒绝的请求总是记录 |
 | `logQuery` | body | boolean | 否 | 省略时不变 | 记录查询字符串 |
 | `logHeaders` | body | `array<string>` | 否 | 最多 8 个；每个去首尾空白、转小写后须为 1–64 个 `a-z`、`0-9`、`-` 字符，不得为 `authorization`、`cookie`、`proxy-authorization`；去重；省略时不变 | 记录的请求头名称，整体替换 |
+| `logJa3` | body | boolean | 否 | 省略时不变 | 记录 JA3 |
+| `aggregateJa3` | body | boolean | 否 | 省略时不变 | 单站 JA3 统计 |
 | `logPeer` | body | boolean | 否 | 省略时不变 | 连接对端地址与客户端地址不同时记录对端地址 |
 
 响应：`{ ok: true }`。
@@ -210,6 +212,8 @@
 | `ip` | query | string | 否 | ≤64 字符，默认 `""`（不筛选） | 客户端 IP 等于该值 |
 | `cidr` | query | string | 否 | ≤64 字符；IPv4 或 IPv6 网段（如 `10.0.0.0/8`）或单个地址，主机位清零 | 客户端 IP 在该网段内 |
 | `path` | query | string | 否 | ≤2048 字符，默认 `""`（不筛选） | 路径以该值开头 |
+| `ja3` | query | string | 否 | 32 位小写十六进制 | 完整匹配 |
+| `ja3State` | query | enum | 否 | 见日志条目 | 完整匹配 |
 | `requestId` | query | string | 否 | ≤128 字符 | 请求 ID（`X-Request-Id`）等于该值；省略或为空时不筛选 |
 | `host` | query | string | 否 | 去首尾空白后 ≤253 字符 | Host 等于该值，不区分大小写 |
 | `method` | query | string | 否 | 0–32 个字母、`_`、`-` | 方法等于该值，不区分大小写 |
@@ -239,7 +243,7 @@
 
 响应：`{ csv, truncated }`。`csv` 为 [`logs.query`](#logsquery) 同一结果的 CSV 文本，`truncated` 同 `logs.query`。
 
-- 第一行为列名，行以 CRLF 分隔。列依次为：`time`、`clientIp`、`method`、`host`、`path`、`status`、`bytesSent`、`durationMs`、`cacheStatus`、`sampleRate`、`nodeId`、`requestId`、`ja4`、`wafRuleIds`、`wafBlocked`、`ruleIds`、`userAgent`、`referer`、`httpVersion`、`scheme`、`country`、`asn`、`asName`、`upstreamAddr`、`upstreamStatus`、`upstreamMs`、`requestBytes`、`contentType`、`tlsVersion`、`blockReason`、`blockRuleId`、`query`、`headers`、`peerIp`。
+- 第一行为列名，行以 CRLF 分隔。列依次为：`time`、`clientIp`、`method`、`host`、`path`、`status`、`bytesSent`、`durationMs`、`cacheStatus`、`sampleRate`、`nodeId`、`requestId`、`ja4`、`wafRuleIds`、`wafBlocked`、`ruleIds`、`userAgent`、`referer`、`httpVersion`、`scheme`、`country`、`asn`、`asName`、`upstreamAddr`、`upstreamStatus`、`upstreamMs`、`requestBytes`、`contentType`、`tlsVersion`、`blockReason`、`blockRuleId`、`query`、`headers`、`peerIp`、`crawler`、`crawlerVerification`、`crawlerChargedMicros`、`tier`、`ext`、`ja3`、`ja3State`。
 - 每个单元格加双引号，内部的 `"` 写成 `""`；数组以空格连接；`headers` 写成 `名称: 值`，以 `; ` 连接；去掉开头空白后以 `=`、`+`、`@`、`-` 开头的单元格前加 `'`。
 
 | 错误 | 状态 | 条件 |
@@ -745,6 +749,7 @@
 | `tlsVersions` | `array<object>` | `{ key, requests }`，TLS 版本 |
 | `blockReasons` | `array<object>` | `{ key, requests }`，拦截原因 |
 | `challenges` | object | `{ issued, passed, byKind }`：发出与通过的挑战数；`byKind` 为 `challenge-v3` 节点按类型（挑战类型或服务商）的 `{ kind, issued, passed, failed, escalated, fallback }` |
+| `ja3` | object 或 null | 仅指定 `siteId` 时返回。`enabled` 为当前设置，`approximate` 为 true。`top`（最多 50）与 `states` 均为 `{key,requests}[]`。`samples` 为状态计数之和，`coverage` 与 `missingRate` 在 0–1 之间，无样本为 null。`unsupportedNodes` 为缺少 `ja3-v1` 的活动节点数 |
 | `unsupportedNodes` | integer | 不支持 `stats-dims-v1` 的已启用节点数（给出 `siteId` 时为该网站所在集群的节点，否则为全部节点）；大于 0 时各维度不完整 |
 
 数组只含请求数大于 0 的键，按请求数从多到少，相同时按键排列。`key` 的取值：
@@ -770,6 +775,7 @@
 | `logBlocked` | boolean | 被拦截、被挑战与鉴权拒绝的请求总是记录 |
 | `logQuery` | boolean | 记录查询字符串 |
 | `logHeaders` | `array<string>` | 记录的请求头名称（小写） |
+| `logJa3`、`aggregateJa3` | boolean | 分别控制记录和统计，默认关闭 |
 | `logPeer` | boolean | 连接对端地址与客户端地址不同时记录对端地址 |
 
 ### 日志条目对象
@@ -789,6 +795,8 @@
 | `durationMs` | integer | 耗时（毫秒） |
 | `cacheStatus` | string | `HIT`、`MISS`、`BYPASS`、`EXPIRED`、`STALE`、`UPDATING`、`REVALIDATED` 或空字符串 |
 | `sampleRate` | integer | 写入这行时的采样率（万分之一，1–10000） |
+| `ja3` | string 或 null | 仅 `present` 时有值 |
+| `ja3State` | enum | `present`、`notApplicable`、`unsupported`、`incomplete`、`disabled`（含历史行） |
 | `ja4` | string | JA4 TLS 客户端指纹；网站未记录时为空 |
 | `wafRuleIds` | `array<integer>` | 请求匹配的 OWASP CRS 规则，升序，最多 16 个 |
 | `wafBlocked` | boolean | CRS 拦截了请求 |

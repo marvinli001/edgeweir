@@ -282,6 +282,8 @@ export async function loadSiteModels(
         logQuery: s.logQuery,
         logHeaders: s.logHeaders,
         logPeer: s.logPeer,
+        logJa3: s.logJa3,
+        aggregateJa3: s.aggregateJa3,
         imageConvert: imageConvertModel(s.imageConvert),
         markdown: markdownModel(s.markdown),
         domains: served(

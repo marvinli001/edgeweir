@@ -580,6 +580,10 @@ message MinuteStats {
   // Extension counters and faults of the site by "<id>.<name>" (counters
   // declared by the manifest, and "<id>.faults"). Added in v1.9.0.
   map<string, uint64> ext_counters = 60;
+  // Only with Site.aggregate_ja3. Approximate, at most 50 present digests.
+  repeated TopCounter top_ja3 = 82;
+  // Exact request counts by AccessLog.ja3_state, including requests without a digest.
+  map<string, uint64> ja3_states = 83;
 }
 
 // CrawlerCounter is a minute of one crawler's requests on a node.
@@ -977,6 +981,11 @@ message AccessLog {
   // Bounded, redacted API endpoint template and check outcomes (api-security-v1).
   // No query values, headers, credentials or body data.
   string api_security_json = 43;
+  // Only with Site.log_ja3. Lowercase 32-hex digest iff state is present.
+  string ja3 = 44;
+  // present, notApplicable (plaintext), unsupported, incomplete or disabled.
+  // Empty from older nodes. Missing values never enter rate limit buckets.
+  string ja3_state = 45;
   // Requests the edge fetched through the tiered cache: the upper tier's
   // node id and cache status ("<id> HIT"), "origin" when it fell back to
   // the origins; "" otherwise (cache hits included). Added in v1.9.0.

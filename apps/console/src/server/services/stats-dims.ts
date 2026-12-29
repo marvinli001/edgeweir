@@ -5,6 +5,8 @@ import {
   BROWSERS,
   CHALLENGE_OUTCOME_KEYS,
   DEVICES,
+  JA3_PATTERN,
+  JA3_STATES,
   MAX_CRAWLER_PATHS,
   MAX_CRAWLER_STATS,
   MAX_STATS_COUNTRIES,
@@ -16,6 +18,7 @@ import {
   STATS_TLS_VERSIONS,
   TIER_STATUSES,
 } from "@edgeweir/contract";
+import { schema } from "@edgeweir/db";
 import { type SQL, sql } from "drizzle-orm";
 import type { AnyPgTable } from "drizzle-orm/pg-core";
 import { addTrafficCounter } from "./stats-counter";
@@ -29,6 +32,8 @@ export interface ReportedDimensions {
   countries?: { country: string; requests: number; bytesSent: number }[];
   asns?: { asn: number; name: string; requests: number }[];
   referers?: Record<string, number>;
+  topJa3?: readonly { value: string; count: bigint }[];
+  ja3States?: Record<string, number>;
   browsers?: Record<string, number>;
   oses?: Record<string, number>;
   devices?: Record<string, number>;
@@ -85,6 +90,8 @@ export interface DimensionBucket {
   country_bytes: Record<string, number>;
   asns: Record<string, number>;
   referers: Record<string, number>;
+  top_ja3: Record<string, number>;
+  ja3_states: Record<string, number>;
   browsers: Record<string, number>;
   oses: Record<string, number>;
   devices: Record<string, number>;
@@ -113,6 +120,8 @@ export const DIMENSION_MAPS = [
   ["country_bytes", null],
   ["asns", MAX_STATS_TOP],
   ["referers", MAX_STATS_TOP],
+  ["top_ja3", MAX_STATS_TOP],
+  ["ja3_states", null],
   ["browsers", null],
   ["oses", null],
   ["devices", null],
@@ -218,13 +227,18 @@ function add(target: Record<string, number>, key: string, n: number) {
 }
 
 /** A node's dimensions as stored, with invalid keys and counts dropped. */
-export function cleanDimensions(input: ReportedDimensions | undefined): DimensionBucket {
+export function cleanDimensions(
+  input: ReportedDimensions | undefined,
+  requests = 0,
+): DimensionBucket {
   const d = input ?? {};
   const out: DimensionBucket = {
     country_requests: Object.create(null),
     country_bytes: Object.create(null),
     asns: Object.create(null),
     referers: Object.create(null),
+    top_ja3: Object.create(null),
+    ja3_states: Object.create(null),
     browsers: Object.create(null),
     oses: Object.create(null),
     devices: Object.create(null),
@@ -245,6 +259,19 @@ export function cleanDimensions(input: ReportedDimensions | undefined): Dimensio
         ? (d.challengesPassed as number)
         : 0,
   };
+  let remaining = requests;
+  for (const state of JA3_STATES) {
+    const n = d.ja3States?.[state];
+    if (!isCount(n) || n > remaining) continue;
+    out.ja3_states[state] = n;
+    remaining -= n;
+  }
+  if (remaining) add(out.ja3_states, "incomplete", remaining);
+  const present = out.ja3_states.present ?? 0;
+  for (const { value, count } of d.topJa3?.slice(0, MAX_STATS_TOP) ?? []) {
+    const n = Number(count);
+    if (JA3_PATTERN.test(value) && isCount(n) && n <= present) out.top_ja3[value] = n;
+  }
   for (const c of d.countries ?? []) {
     if (!COUNTRY_RE.test(c.country) || !isCount(c.requests)) continue;
     add(out.country_requests, c.country, c.requests);
@@ -395,9 +422,10 @@ export function dimensionUpsert(table: string): SQL {
 
 /** A rollup's aggregates of the dimension columns over `source` rows matching `where`. */
 export function dimensionRollup(source: AnyPgTable, where: SQL): SQL {
-  const parts = DIMENSION_MAPS.map(
-    ([c, limit]) =>
-      sql`(${aggregateMap(c, sql`select entry.key as k,least(${sql.raw(SATURATE)},sum(entry.value::numeric)) as n from ${source},lateral jsonb_each_text(${sql.raw(c)}) entry where ${where} group by entry.key`, limit)})`,
+  const parts = DIMENSION_MAPS.map(([c, limit]) =>
+    c === "top_ja3" && source === schema.nodeHourStats
+      ? sql`'{}'::jsonb`
+      : sql`(${aggregateMap(c, sql`select entry.key as k,least(${sql.raw(SATURATE)},sum(entry.value::numeric)) as n from ${source},lateral jsonb_each_text(${sql.raw(c)}) entry where ${where} group by entry.key`, limit)})`,
   );
   const counters = DIMENSION_COUNTERS.map(
     (c) => sql`least(${sql.raw(SATURATE)},coalesce(sum(${sql.raw(c)}),0))`,

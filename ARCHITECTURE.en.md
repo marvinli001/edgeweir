@@ -741,6 +741,7 @@ The view `traffic_hour_stats` combines hourly rollups with minute data not rolle
 | `0098_talented_spencer_smythe` | Nullable `site_waf.category_policy` stores the catalog version and category overrides |
 | `0099_numerous_polaris` | `origin_pool.stream_policies` stores streaming policies by host, path and method, defaulting to an empty array |
 | `0100_spotty_switch` | Adds `key_network_policy` without changing existing keys or the Better Auth schema |
+| `0101_strange_ink` | Independent site JA3 recording and aggregation flags, nullable digest and state on access logs, bounded per-site rankings and state counts |
 
 ## Build output
 

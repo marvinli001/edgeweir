@@ -417,6 +417,8 @@ export interface SiteModel {
   logQuery?: boolean;
   logHeaders?: readonly string[];
   logPeer?: boolean;
+  logJa3?: boolean;
+  aggregateJa3?: boolean;
   /** WebP / AVIF conversion (feature image-convert-v1); absent while off. */
   imageConvert?: ImageConvertModel;
   /** Markdown for Agents (feature markdown-v1); absent while off. */

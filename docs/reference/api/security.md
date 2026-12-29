@@ -865,7 +865,7 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 | `statusCode` | integer | `429`（默认）或 `403` |
 | `limit` | integer | 1–100000，必填 |
 | `windowSeconds` | integer | 1–3600，必填 |
-| `key` | string | 计数键，默认 `ip.src`：`ip.src`、`http.host`、`tls.ja4`（`ja4-v1`）或 `http.request.headers.<名称>`（名称为 `[a-z0-9-]{1,64}`） |
+| `key` | string | 计数键，默认 `ip.src`：`ip.src`、`http.host`、`tls.ja3`（`ja3-v1`）、`tls.ja4`（`ja4-v1`）或 `http.request.headers.<名称>`（名称为 `[a-z0-9-]{1,64}`） |
 | `banSeconds` | integer | 可选；`0` 关闭，或 60–86400：超额后在网站范围封禁该地址（IPv4 /32、IPv6 /64，来源 `rule`，原因 `rate_limit`）这么多秒（`waf-v2`） |
 
 ### 规则版本对象

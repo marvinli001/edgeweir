@@ -167,6 +167,10 @@ async function restoreSites(
     site.logBlocked = opts.strict ? current.logBlocked : site.logBlocked && current.logBlocked;
     site.logQuery = opts.strict ? current.logQuery : site.logQuery && current.logQuery;
     site.logPeer = opts.strict ? current.logPeer : site.logPeer && current.logPeer;
+    site.logJa3 = opts.strict ? current.logJa3 : site.logJa3 && current.logJa3;
+    site.aggregateJa3 = opts.strict
+      ? current.aggregateJa3
+      : site.aggregateJa3 && current.aggregateJa3;
     site.logHeaders = opts.strict
       ? [...current.logHeaders].sort()
       : site.logHeaders.filter((name) => current.logHeaders.includes(name));

@@ -43,6 +43,7 @@ const ALL_FEATURES = [
   "session-affinity-v1",
   "origin-http2-v1",
   "stream-policies-v1",
+  "ja3-v1",
   "origin-mtls-v1",
   "origin-ca-v1",
   "origin-proxy-protocol-v1",
@@ -166,6 +167,7 @@ describe("Brotli, Zstandard and OWASP CRS on the console side", async () => {
       sessionAffinity: available,
       originHttp2: available,
       streamPolicies: available,
+      ja3: available,
       originMtls: available,
       originCa: available,
       originProxyProtocol: available,
@@ -351,6 +353,7 @@ describe("Brotli, Zstandard and OWASP CRS on the console side", async () => {
       sessionAffinity: unavailable,
       originHttp2: unavailable,
       streamPolicies: unavailable,
+      ja3: unavailable,
       originMtls: unavailable,
       originCa: unavailable,
       originProxyProtocol: unavailable,
@@ -550,7 +553,7 @@ describe("Brotli, Zstandard and OWASP CRS on the console side", async () => {
     // The G14 columns, then the G16 ones (ADR-0041) at the end.
     expect(csv[0]).toMatch(/,ja4,wafRuleIds,wafBlocked,ruleIds,userAgent,/);
     expect(csv[0]).toMatch(
-      /,blockReason,blockRuleId,query,headers,peerIp,crawler,crawlerVerification,crawlerChargedMicros,tier,ext$/,
+      /,blockReason,blockRuleId,query,headers,peerIp,crawler,crawlerVerification,crawlerChargedMicros,tier,ext,ja3,ja3State$/,
     );
     const header = csv[0]?.split(",") ?? [];
     const cells = (line: string) => line.slice(1, -1).split('","');

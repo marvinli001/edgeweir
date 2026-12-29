@@ -124,11 +124,11 @@ export async function ingestMinuteStats(
         auth_failures: s.authFailures ?? 0,
         image_bytes_saved: s.imageBytesSaved ?? 0,
         markdown_responses: s.markdownResponses ?? 0,
-        ...cleanDimensions(s.dimensions),
+        ...cleanDimensions(s.dimensions, s.requests),
       });
       continue;
     }
-    Object.assign(b, mergeDimensions(b, cleanDimensions(s.dimensions)));
+    Object.assign(b, mergeDimensions(b, cleanDimensions(s.dimensions, s.requests)));
     b.requests = addTrafficCounter(b.requests, s.requests);
     b.bytes_sent = addTrafficCounter(b.bytes_sent, s.bytesSent);
     b.bytes_received = addTrafficCounter(b.bytes_received, s.bytesReceived);
@@ -155,7 +155,7 @@ export async function ingestMinuteStats(
     insert into ${t} (minute, node_id, site_id, requests, bytes_sent, bytes_received, cache_hits, cache_misses, status_codes, top_urls, top_ips, waf_rules, logged_rules, ext_counters, auth_failures, image_bytes_saved, markdown_responses, ${dimensionList})
     select b.minute, ${node.id}::uuid, b.site_id, b.requests, b.bytes_sent, b.bytes_received,
            b.cache_hits, b.cache_misses, coalesce(b.status_codes, '{}'::jsonb), b.top_urls, b.top_ips, b.waf_rules, b.logged_rules,
-           b.ext_counters, b.auth_failures, b.image_bytes_saved, b.markdown_responses, ${dimensionList}
+           b.ext_counters, b.auth_failures, b.image_bytes_saved, b.markdown_responses, ${dimensionValues}
     from jsonb_to_recordset(${JSON.stringify([...buckets.values()])}::jsonb) as b(
       minute timestamptz, site_id uuid, requests bigint, bytes_sent bigint, bytes_received bigint,
       cache_hits bigint, cache_misses bigint, status_codes jsonb, top_urls jsonb, top_ips jsonb, waf_rules jsonb, logged_rules jsonb,
@@ -209,6 +209,14 @@ export async function ingestMinuteStats(
 }
 
 const dimensionList = sql.raw(DIMENSION_COLUMNS.join(", "));
+const dimensionValues = sql.join(
+  DIMENSION_COLUMNS.map((column) =>
+    column === "top_ja3" || column === "ja3_states"
+      ? sql`case when ${schema.site.aggregateJa3} then b.${sql.raw(column)} else '{}'::jsonb end`
+      : sql.raw("b." + column),
+  ),
+  sql`, `,
+);
 const dimensionTypes = sql.raw(
   DIMENSION_COLUMNS.map((c) => `${c} ${c.startsWith("challenges_") ? "bigint" : "jsonb"}`).join(
     ", ",

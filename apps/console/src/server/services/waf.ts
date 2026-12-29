@@ -42,6 +42,7 @@ import {
   GEO_ASN,
   GEO_COUNTRY,
   GEO_SUBDIVISION,
+  JA3_FEATURE,
   nodeSupportsFeature,
   PREFETCH_V2_FEATURE,
   PURGE_TAG_FEATURE,
@@ -272,6 +273,7 @@ export async function siteFeatures(db: Executor, siteId: string): Promise<SiteFe
       : { available: false, reason: "nodes" };
   return {
     brotli: byNodes(BROTLI_FEATURE),
+    ja3: nodes.length ? byNodes(JA3_FEATURE) : { available: false, reason: "nodes" },
     apiSecurity: byNodes(API_SECURITY_FEATURE),
     zstd: byNodes(ZSTD_FEATURE),
     crs: byNodes(MODSECURITY_FEATURE),

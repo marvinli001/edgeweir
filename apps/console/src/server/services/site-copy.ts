@@ -657,6 +657,8 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
     logQuery: boolean;
     logHeaders: string[];
     logPeer: boolean;
+    logJa3: boolean;
+    aggregateJa3: boolean;
     logJa4: boolean;
   }>({
     async read(db, site) {
@@ -666,6 +668,8 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
         logQuery: site.logQuery,
         logHeaders: site.logHeaders,
         logPeer: site.logPeer,
+        logJa3: site.logJa3,
+        aggregateJa3: site.aggregateJa3,
         logJa4: (await protectionRow(db, site.id))?.logJa4 ?? false,
       };
     },

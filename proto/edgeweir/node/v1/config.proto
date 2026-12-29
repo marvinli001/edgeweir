@@ -605,6 +605,12 @@ message Site {
   // site's configuration. Only ids present in NodeConfig.extensions.
   // Added in v1.9.0 (feature extensions-v1).
   repeated SiteExtension extensions = 60;
+  // ja3-v1. Compute once per complete ClientHello only when requested.
+  // A rule (including a rate key) requires the feature; observation alone does not.
+  bool collect_ja3 = 81;
+  // Independent opt-ins. Neither follows from a rule.
+  bool log_ja3 = 82;
+  bool aggregate_ja3 = 83;
 }
 
 // DevelopmentMode bypasses the edge cache of a site until expires_at, on

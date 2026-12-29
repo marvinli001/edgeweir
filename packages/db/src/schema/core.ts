@@ -415,6 +415,8 @@ export const site = pgTable(
     logQuery: boolean("log_query").notNull().default(false),
     logHeaders: text("log_headers").array().notNull().default(sql`'{}'`),
     logPeer: boolean("log_peer").notNull().default(false),
+    logJa3: boolean("log_ja3").notNull().default(false),
+    aggregateJa3: boolean("aggregate_ja3").notNull().default(false),
     /**
      * WebP / AVIF conversion of cached images (contract `imageConvertSettings`,
      * image-convert-v1); `{}` means never set (off, the defaults).

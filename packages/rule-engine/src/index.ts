@@ -61,7 +61,7 @@ export {
   rawPathAmbiguous,
   validEncodedPathPrefix,
 } from "./encoded-path.ts";
-export { evaluate, evaluateHeaderValue, evaluateValue } from "./evaluate.ts";
+export { evaluate, evaluateHeaderValue, evaluateValue, JA3_PATTERN } from "./evaluate.ts";
 export {
   ARG_FIELD,
   ARG_NAME_RE,
@@ -105,6 +105,7 @@ export {
   parseExpression,
   parseValueExpression,
   usesGeo,
+  usesJa3,
   usesJa4,
 } from "./parser.ts";
 export { patternRegExp, validatePattern } from "./patterns.ts";

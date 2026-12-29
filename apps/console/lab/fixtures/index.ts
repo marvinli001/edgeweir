@@ -320,6 +320,7 @@ const core: Fixtures = {
         sessionAffinity: on,
         originHttp2: on,
         streamPolicies: older,
+        ja3: older,
         originProxyProtocol: older,
         activeHealthGrpc: older,
         originMtls: on,

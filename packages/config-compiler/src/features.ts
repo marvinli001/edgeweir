@@ -13,6 +13,7 @@ import {
   EXTENSIONS_NODE_FEATURE,
   GEO_SUBDIVISION,
   geoExpressionRequirements,
+  JA3_FEATURE,
   L4_FEATURE,
   L4_V2_FEATURE,
   STREAM_POLICIES_FEATURE,
@@ -43,6 +44,7 @@ import {
   needsRulesBody,
   needsRulesV2,
   needsRulesV3,
+  usesJa3,
   usesRulesV3Placeholders,
 } from "@edgeweir/rule-engine";
 import { aiCrawlActive, aiCrawlChallenges } from "./ai-crawl";
@@ -484,9 +486,32 @@ function edgeFeatures(config: NodeConfig): string[] {
   ];
 }
 
-/** requiredFeatures of a compiled configuration, derived from its content. */
+export function ja3Rules(rules: EdgeRule[], cache: Site["cacheRules"] = []) {
+  return [
+    ...rules.filter(
+      (rule) =>
+        rule.action?.key === "tls.ja3" ||
+        configExpressions({ platformRules: [rule], sites: [] }).some(usesJa3),
+    ),
+    ...cache.filter((rule) => rule.match?.condition && usesJa3(rule.match.condition)),
+  ];
+}
+
+/** Refresh per-site demand on compile and rollback. Only rules require capable nodes. */
+function deriveJa3(config: NodeConfig) {
+  const platform = ja3Rules(config.platformRules).length > 0;
+  let required = platform;
+  for (const site of config.sites) {
+    const rule = platform || ja3Rules(site.rules, site.cacheRules).length > 0;
+    site.collectJa3 = rule || site.logJa3 || site.aggregateJa3;
+    if (rule) required = true;
+  }
+  return required ? [JA3_FEATURE] : [];
+}
+
 export function derivedFeatures(config: NodeConfig): string[] {
   return [
+    ...deriveJa3(config),
     ...(config.sites.some((s) => s.logSampleRate) ? ["access-logs-v1"] : []),
     ...(config.sites.some((s) => s.logBlocked || s.logQuery || s.logHeaders.length || s.logPeer)
       ? [ACCESS_LOGS_V2_FEATURE]

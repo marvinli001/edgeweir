@@ -135,6 +135,8 @@ describe("access logs and statistics dimensions (G16)", async () => {
         storage: "lite",
         retentionDays: 7,
         logBlocked: false,
+        logJa3: false,
+        aggregateJa3: false,
         logQuery: false,
         logHeaders: [],
         logPeer: false,
@@ -445,6 +447,8 @@ describe("access logs and statistics dimensions (G16)", async () => {
       for (const bad of [
         "cidr=10.0.0.0/33",
         "cidr=nope",
+        "ja3=invalid",
+        "ja3State=unknown",
         "statusClass=6xx",
         "blockReason=bogus",
         "country=USA",
@@ -486,6 +490,8 @@ describe("access logs and statistics dimensions (G16)", async () => {
         "crawlerChargedMicros",
         "tier",
         "ext",
+        "ja3",
+        "ja3State",
       ]);
       const cells = row?.slice(1, -1).split('","') ?? [];
       expect(cells[columns.indexOf("headers")]).toBe("x-trace-id: abc-1; accept-language: de");

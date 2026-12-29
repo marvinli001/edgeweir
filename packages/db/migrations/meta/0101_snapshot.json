@@ -1,6 +1,6 @@
 {
-  "id": "76fa57b0-e35e-47db-bb2a-4255d3a80b94",
-  "prevId": "6cd797e3-3b27-40bc-8588-ed7c566c12bb",
+  "id": "990d3646-396c-45a5-a481-f01b13decc8b",
+  "prevId": "76fa57b0-e35e-47db-bb2a-4255d3a80b94",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -719,6 +719,20 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
+        "top_ja3": {
+          "name": "top_ja3",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "ja3_states": {
+          "name": "ja3_states",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
         "browsers": {
           "name": "browsers",
           "type": "jsonb",
@@ -1000,6 +1014,20 @@
         },
         "referers": {
           "name": "referers",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "top_ja3": {
+          "name": "top_ja3",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "ja3_states": {
+          "name": "ja3_states",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
@@ -5588,6 +5616,20 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
+        "top_ja3": {
+          "name": "top_ja3",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "ja3_states": {
+          "name": "ja3_states",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
         "browsers": {
           "name": "browsers",
           "type": "jsonb",
@@ -6749,6 +6791,20 @@
         },
         "log_peer": {
           "name": "log_peer",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "log_ja3": {
+          "name": "log_ja3",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "aggregate_ja3": {
+          "name": "aggregate_ja3",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -9585,6 +9641,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": "''"
+        },
+        "ja3": {
+          "name": "ja3",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ja3_state": {
+          "name": "ja3_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'disabled'"
         },
         "waf_rule_ids": {
           "name": "waf_rule_ids",
@@ -14497,6 +14566,20 @@
         },
         "referers": {
           "name": "referers",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "top_ja3": {
+          "name": "top_ja3",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "ja3_states": {
+          "name": "ja3_states",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,

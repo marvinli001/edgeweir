@@ -455,6 +455,62 @@ describe("challenges and CC mitigation", () => {
     expect(config.requiredFeatures).toContain("challenge-v1");
   });
 
+  it("derives JA3 per site, making rule dependencies mandatory and observation optional", () => {
+    const observe = compileNodeConfig(
+      {
+        clusterId: "c",
+        sites: [site("a", { logJa3: true }), site("b", { aggregateJa3: true }), site("c")],
+      },
+      1n,
+    );
+    expect(observe.sites.map((s) => s.collectJa3)).toEqual([true, true, false]);
+    expect(observe.requiredFeatures).not.toContain("ja3-v1");
+    const match = compileNodeConfig(
+      {
+        clusterId: "c",
+        sites: [
+          site("a", {
+            rules: [
+              rule({
+                expression: parseExpression('lower(tls.ja3) ne ""'),
+                action: { kind: "block", statusCode: 403 },
+              }),
+            ],
+          }),
+          site("b"),
+        ],
+      },
+      2n,
+    );
+    expect(match.sites.map((s) => s.collectJa3)).toEqual([true, false]);
+    expect(match.sites[0]).toMatchObject({ logJa3: false, aggregateJa3: false });
+    expect(match.requiredFeatures).toContain("ja3-v1");
+    expect(match.requiredFeatures).not.toContain("ja4-v1");
+    const rate = compileNodeConfig(
+      {
+        clusterId: "c",
+        sites: [site("a"), site("b")],
+        platformRules: [
+          rule({
+            phase: "ratelimit",
+            expression: parseExpression("true"),
+            action: {
+              kind: "rate_limit",
+              key: "tls.ja3",
+              statusCode: 429,
+              limit: 10,
+              windowSeconds: 10,
+            },
+          }),
+        ],
+      },
+      3n,
+    );
+    expect(rate.requiredFeatures).toContain("ja3-v1");
+    expect(rate.sites.map((s) => s.collectJa3)).toEqual([true, true]);
+    expect(applyNodeConfigDiff(match, diffNodeConfig(match, rate))).toEqual(rate);
+  });
+
   it("requires ja4-v1 for tls.ja4 rules, JA4 rate limit keys and JA4 logging", () => {
     const expression = compileNodeConfig(
       {

@@ -81,6 +81,19 @@ export const statsDimensions = z.object({
   devices: keyed,
   httpVersions: keyed,
   tlsVersions: keyed,
+  /** Site only. Counts cover reported requests, including the unavailable states. */
+  ja3: z
+    .object({
+      top: keyed.max(MAX_STATS_TOP),
+      enabled: z.boolean(),
+      approximate: z.literal(true),
+      states: keyed,
+      samples: count,
+      coverage: z.number().nullable(),
+      missingRate: z.number().nullable(),
+      unsupportedNodes: count,
+    })
+    .nullable(),
   /** Requests per block reason. */
   blockReasons: keyed,
   challenges: z.object({

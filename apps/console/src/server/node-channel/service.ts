@@ -21,11 +21,12 @@ import {
 import {
   CHANNEL_FOLLOW_FEATURE,
   formatIp,
+  JA3_FEATURE,
+  JA3_STATES,
   MAX_REPORTED_BANS,
   networkCounters,
   nodeSupportsFeature,
   parseIp,
-  STREAM_POLICIES_FEATURE,
   TIER_UPPER_FEATURE,
   TIERED_CACHE_FEATURE,
 } from "@edgeweir/contract";
@@ -109,8 +110,8 @@ import { mintRevisionReceipt, verifyRevisionReceipt } from "../services/revision
 import {
   getRevision,
   latestRevision,
+  missingAdmissionFeature,
   nodeTarget,
-  requiresStreamSupport,
 } from "../services/revisions";
 import { evaluateAfterHeartbeat } from "../services/rollout";
 import {
@@ -675,6 +676,12 @@ export function createNodeService(
                   Object.entries(s.statusCodes).map(([code, n]) => [code, Number(n)]),
                 ),
                 dimensions: {
+                  topJa3: node.supportedFeatures.includes(JA3_FEATURE) ? s.topJa3 : [],
+                  ja3States: node.supportedFeatures.includes(JA3_FEATURE)
+                    ? Object.fromEntries(
+                        JA3_STATES.map((key) => [key, Number(s.ja3States[key] ?? 0n)]),
+                      )
+                    : { unsupported: Number(s.requests) },
                   countries: s.countries.map((c) => ({
                     country: c.country,
                     requests: Number(c.requests),
@@ -833,11 +840,13 @@ export function createNodeService(
         }
         const token = await claimEnrollmentToken(tx, req.token);
         if (!token) throw refused();
-        if (
-          !info?.supportedFeatures.includes(STREAM_POLICIES_FEATURE) &&
-          (await requiresStreamSupport(tx, token.clusterId))
-        )
-          throw new ConnectError("agent upgrade required for streaming", Code.FailedPrecondition);
+        const missing = await missingAdmissionFeature(
+          tx,
+          token.clusterId,
+          info?.supportedFeatures ?? [],
+        );
+        if (missing)
+          throw new ConnectError("agent upgrade required for " + missing, Code.FailedPrecondition);
         let nodeGroupId = token.nodeGroupId;
         if (!nodeGroupId) {
           const [fallback] = await tx

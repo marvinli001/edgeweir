@@ -749,6 +749,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `0098_talented_spencer_smythe` | 可空的 `site_waf.category_policy` 保存目录版本及分类覆盖 |
 | `0099_numerous_polaris` | `origin_pool.stream_policies` 保存按主机、路径与方法匹配的流式策略，默认空数组 |
 | `0100_spotty_switch` | 新增 `key_network_policy`，不修改旧密钥和 Better Auth 表结构 |
+| `0101_strange_ink` | 网站 JA3 记录与统计开关、访问日志的可空指纹与状态、按站点保留的有界指纹排名和状态计数 |
 
 ## 构建产物
 

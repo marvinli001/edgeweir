@@ -117,6 +117,8 @@ export function demoLogEntry(entry: LogEntry): LogEntry {
     ...entry,
     clientIp: demoAddress(entry.clientIp),
     peerIp: demoAddress(entry.peerIp),
+    ja3: null,
+    ja3State: "disabled",
     headers: {},
     ext: {},
   };

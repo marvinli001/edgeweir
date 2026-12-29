@@ -191,6 +191,7 @@ A node without one shows **Upgrade required**; it keeps using the last configura
 | `waf-v2` | The ban, respond, close and skip rule actions; access log lines from `log` rules; rate-limit bans; CRS overrides and exclusions by path |
 | `challenge-v1` | The challenge action, Under Attack, CC mitigation, or session affinity (which needs challenge keys) |
 | `challenge-v2` | Verified search engine crawlers, crawler fields, challenge page texts, bans after failed challenges |
+| `ja3-v1` | A rule reads or counts by `tls.ja3`. Logging and statistics alone allow partial coverage. |
 | `ja4-v1` | Rules that read or count by `tls.ja4`, or access logs recording JA4 |
 | `geoip-city-v1` | Rules or geo access control by country (or subdivision); reported when the node has country data |
 | `geoip-asn-v1` | Rules or geo access control by ASN; reported when the node has ASN data |

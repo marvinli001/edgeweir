@@ -865,7 +865,7 @@ Set at least one override.
 | `statusCode` | integer | `429` (default) or `403` |
 | `limit` | integer | 1–100000, required |
 | `windowSeconds` | integer | 1–3600, required |
-| `key` | string | Counting key, default `ip.src`: `ip.src`, `http.host`, `tls.ja4` (`ja4-v1`) or `http.request.headers.<name>` (name `[a-z0-9-]{1,64}`) |
+| `key` | string | Counting key, default `ip.src`: `ip.src`, `http.host`, `tls.ja3` (`ja3-v1`), `tls.ja4` (`ja4-v1`) or `http.request.headers.<name>` (name `[a-z0-9-]{1,64}`) |
 | `banSeconds` | integer | Optional; `0` is off, or 60–86400: ban the address over the limit at site scope (IPv4 /32, IPv6 /64, source `rule`, reason `rate_limit`) for this long (`waf-v2`) |
 
 ### Rule version object

@@ -9,6 +9,7 @@ import { compressionGzip, createConnectTransport } from "@connectrpc/connect-nod
 import {
   type CacheTaskCreateInput,
   cacheTaskCreateInput,
+  JA3_FEATURE,
   NODE_DEBUG_LOGS_FEATURE,
   NODE_DECOMMISSION_FEATURE,
   NODE_LOGS_FEATURE,
@@ -35,7 +36,7 @@ import { createApp } from "../../src/server/app";
 import { type NodeChannel, startNodeChannel } from "../../src/server/node-channel/server";
 import { MAX_WATCH_STREAMS } from "../../src/server/node-channel/service";
 import { createAccessKey } from "../../src/server/services/access-keys";
-import { logsCsv, queryLogs } from "../../src/server/services/access-logs";
+import { configureLogs, logsCsv, queryLogs } from "../../src/server/services/access-logs";
 import { createCacheTask, getCacheTask } from "../../src/server/services/cache-tasks";
 import { createClusterTx } from "../../src/server/services/clusters";
 import { createEnrollmentToken } from "../../src/server/services/enrollment";
@@ -55,6 +56,8 @@ import { siteOriginHealth } from "../../src/server/services/origin-health";
 import { latestRevision } from "../../src/server/services/revisions";
 import { saveRules } from "../../src/server/services/rules";
 import { createSite } from "../../src/server/services/sites";
+import { statsDimensions } from "../../src/server/services/stats-dimensions";
+import { rollupTraffic } from "../../src/server/services/stats-rollup";
 import { createTestContext, seedOperator } from "./helpers";
 import { nodeKeyAndCsr } from "./node-csr";
 
@@ -1586,6 +1589,172 @@ describe("node channel", async () => {
     await report(2, 6n);
     const [after] = await ctx.db.select().from(schema.node).where(eq(schema.node.id, nodeId));
     expect(after?.trafficLimit).toMatchObject({ bytesReceived: "6", bytesSent: "6" });
+  });
+
+  it("06c/06d: gates JA3 policies, preserves history and limits observation to opted-in sites", async () => {
+    const cluster = await ctx.db.transaction((tx) =>
+      createClusterTx(tx, { name: "fingerprints", description: "" }, actor),
+    );
+    const old = [...AGENT_FEATURES, "rules-v1", "access-logs-v1", "ja4-v1"];
+    const { mtls } = await enroll("fingerprints", {}, old, cluster.id);
+    const { site } = await createSite(
+      ctx.db,
+      siteCreateInput.parse({
+        clusterId: cluster.id,
+        domains: ["ja3.test"],
+        origins: [{ address: "origin.test" }],
+      }),
+      { actor, masterKey: ctx.masterKey },
+    );
+    const siteId = site.id;
+    const ja3 = "ada70206e40642a3e4461f35503241d5";
+    const rule = {
+      name: "digest",
+      enabled: true,
+      phase: "ratelimit" as const,
+      expression: "true",
+      action: {
+        kind: "rate_limit" as const,
+        limit: 10,
+        windowSeconds: 60,
+        statusCode: 429 as const,
+        key: "tls.ja3",
+      },
+    };
+    await expect(saveRules(ctx, siteId, [rule], { actor })).rejects.toMatchObject({
+      code: "NODE_CAPABILITY_REQUIRED",
+    });
+    await expect(
+      saveRules(
+        ctx,
+        siteId,
+        [{ ...rule, expression: 'tls.ja3 ne ""', action: { ...rule.action, key: "ip.src" } }],
+        { actor },
+      ),
+    ).rejects.toMatchObject({ code: "NODE_CAPABILITY_REQUIRED" });
+    await configureLogs(ctx, actor, { siteId, sampleRate: 10000, logJa3: true });
+    const at = Date.now() - 120000;
+    const log = {
+      siteId,
+      time: timestampFromDate(new Date(at)),
+      clientIp: "192.0.2.1",
+      method: "GET",
+      host: "ja3.test",
+      path: "/",
+      status: 200,
+      sampleRate: 10000,
+      scheme: "https",
+      ja3,
+      ja3State: "present",
+    };
+    await mtls.reportLogs({ batchSequence: 1n, logs: [log] });
+    const report = (supportedFeatures: string[]) =>
+      mtls.reportStatus({ info: { supportedFeatures } });
+    await report([...old, JA3_FEATURE]);
+    await configureLogs(ctx, actor, { siteId, logJa3: false });
+    const saved = await saveRules(
+      ctx,
+      siteId,
+      [rule, { ...rule, name: "second", expression: 'tls.ja3 ne ""' }],
+      { actor },
+    );
+    expect((await mtls.getConfig({})).payload).toMatchObject({
+      case: "snapshot",
+      value: { sites: [{ collectJa3: true, logJa3: false, aggregateJa3: false }] },
+    });
+    await expect(enroll("old-ja3", {}, old, cluster.id)).rejects.toMatchObject({
+      code: Code.FailedPrecondition,
+    });
+    await mtls.reportLogs({ batchSequence: 2n, logs: [log] });
+    const stats = {
+      siteId,
+      minute: log.time,
+      requests: 100n,
+      ja3States: { present: 80n, notApplicable: 10n, incomplete: 10n },
+      topJa3: [
+        { value: ja3, count: 10n },
+        { value: "", count: 20n },
+        ...Array.from({ length: 49 }, (_, i) => ({
+          value: String(i).padStart(32, "0"),
+          count: 1n,
+        })),
+      ],
+    };
+    await mtls.reportStatsV2({ batchSequence: 1n, stats: [stats] });
+    await configureLogs(ctx, actor, { siteId, logJa3: true, aggregateJa3: true });
+    await mtls.reportLogs({
+      batchSequence: 3n,
+      logs: [
+        log,
+        { ...log, scheme: "http" },
+        { ...log, ja3: "bad" },
+        { ...log, ja3State: "unsupported", httpVersion: "3" },
+      ],
+    });
+    await mtls.reportStatsV2({ batchSequence: 2n, stats: [stats] });
+    await mtls.reportStatsV2({
+      batchSequence: 3n,
+      stats: [
+        {
+          ...stats,
+          topJa3: [
+            { value: ja3, count: 10n },
+            { value: "b".repeat(32), count: 1n },
+            { value: "c".repeat(32), count: 1n },
+          ],
+        },
+      ],
+    });
+    const dimensions = await statsDimensions(ctx.db, { siteId, range: "1h" });
+    expect(dimensions.ja3).toMatchObject({
+      samples: 200,
+      coverage: 0.8,
+      missingRate: 0.2,
+      approximate: true,
+      unsupportedNodes: 0,
+    });
+    expect(dimensions.ja3?.top).toHaveLength(50);
+    expect(dimensions.ja3?.top[0]).toEqual({ key: ja3, requests: 20 });
+    expect((await statsDimensions(ctx.db, { range: "1h" })).ja3).toBeNull();
+    await rollupTraffic(ctx.db, new Date(Date.now() + 7200000));
+    expect((await statsDimensions(ctx.db, { siteId, range: "7d" })).ja3).toEqual(dimensions.ja3);
+    await report(old);
+    await expect(mtls.getConfig({ baseRevision: 1n })).rejects.toMatchObject({
+      code: Code.FailedPrecondition,
+    });
+    await expect(
+      saveRules(ctx, siteId, [{ ...rule, id: saved[0]?.id, expression: "false" }], { actor }),
+    ).rejects.toMatchObject({ code: "NODE_CAPABILITY_REQUIRED" });
+    await saveRules(ctx, siteId, saved.slice(0, 1), { actor });
+    await expect(mtls.getConfig({})).rejects.toMatchObject({ code: Code.FailedPrecondition });
+    await saveRules(ctx, siteId, [], { actor });
+    await configureLogs(ctx, actor, { siteId, logJa3: false, aggregateJa3: false });
+    expect((await mtls.getConfig({ baseRevision: 1n })).payload).toMatchObject({
+      case: "diff",
+      value: { upsertedSites: [{ collectJa3: false, logJa3: false, aggregateJa3: false }] },
+    });
+    const query = {
+      siteId,
+      from: new Date(at - 1000).toISOString(),
+      to: new Date(at + 1000).toISOString(),
+      limit: 100,
+      path: "",
+      ip: "",
+    };
+    const found = await queryLogs(ctx, query);
+    expect(found.entries.map((e) => e.ja3State).sort()).toEqual([
+      "disabled",
+      "incomplete",
+      "notApplicable",
+      "present",
+      "unsupported",
+      "unsupported",
+    ]);
+    expect(found.entries.filter((e) => e.ja3 !== null)).toHaveLength(1);
+    const filtered = await queryLogs(ctx, { ...query, ja3 });
+    expect(filtered.entries).toHaveLength(1);
+    expect(logsCsv(filtered.entries)).toContain(ja3);
+    expect((await queryLogs(ctx, { ...query, ja3State: "unsupported" })).entries).toHaveLength(2);
   });
 
   it("gates streaming on enrollment and on mTLS snapshot and delta delivery", async () => {

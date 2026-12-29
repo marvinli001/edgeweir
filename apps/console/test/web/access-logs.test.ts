@@ -142,6 +142,8 @@ describe("log filters", () => {
       filters({
         status: "403",
         requestId: " abc ",
+        ja3: "ADA70206E40642A3E4461F35503241D5",
+        ja3State: "present",
         host: " shop.example.com ",
         method: "post",
         statusClass: "4xx",
@@ -167,6 +169,8 @@ describe("log filters", () => {
         ip: "",
         path: "",
         requestId: "abc",
+        ja3: "ada70206e40642a3e4461f35503241d5",
+        ja3State: "present",
         host: "shop.example.com",
         method: "POST",
         statusClass: "4xx",
@@ -187,6 +191,7 @@ describe("log filters", () => {
   });
 
   it("names the first filter the API would refuse", () => {
+    expect(logQueryOf(SITE, filters({ ja3: "bad" }), FROM, TO)).toEqual({ invalid: "ja3" });
     expect(logQueryOf(SITE, filters({ country: "JPN" }), FROM, TO)).toEqual({
       invalid: "country",
     });

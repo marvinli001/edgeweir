@@ -4,6 +4,7 @@ import {
   type BROWSERS,
   type DEVICES,
   FORBIDDEN_LOG_HEADERS,
+  JA3_PATTERN,
   type LogEntry,
   type LogQuery,
   MAX_LOG_HEADERS,
@@ -182,6 +183,8 @@ export interface LogFilters {
   ip: string;
   path: string;
   requestId: string;
+  ja3: string;
+  ja3State: string;
   host: string;
   method: string;
   statusClass: string;
@@ -260,6 +263,8 @@ const MORE_FILTERS = [
   "referer",
   "minDuration",
   "cidr",
+  "ja3",
+  "ja3State",
   "crawler",
 ] as const satisfies readonly (keyof LogFilters)[];
 export type MoreFilter = (typeof MORE_FILTERS)[number];
@@ -283,7 +288,10 @@ const wholeNumber = (text: string, min: number, max: number): number | null => {
 };
 
 /** Filters a value of which is refused, with the field it belongs to. */
-export type LogFilterError = Extract<MoreFilter, "country" | "asn" | "minDuration" | "cidr">;
+export type LogFilterError = Extract<
+  MoreFilter,
+  "ja3" | "country" | "asn" | "minDuration" | "cidr"
+>;
 
 /**
  * The API query of the form between `from` and `to` (ISO), or the first filter that cannot be
@@ -296,6 +304,8 @@ export function logQueryOf(
   to: string,
 ): { query: LogQuery } | { invalid: LogFilterError } {
   const trimmed = (key: keyof LogFilters) => filters[key].trim();
+  const ja3 = trimmed("ja3").toLowerCase();
+  if (ja3 && !JA3_PATTERN.test(ja3)) return { invalid: "ja3" };
   const country = trimmed("country").toUpperCase();
   if (country && !/^[A-Z]{2}$/.test(country)) return { invalid: "country" };
   const asn = trimmed("asn");
@@ -318,6 +328,8 @@ export function logQueryOf(
       path: filters.path,
       // Exact match; empty matches every request.
       requestId: optional(trimmed("requestId")),
+      ja3: optional(ja3),
+      ja3State: optional(trimmed("ja3State")) as LogQuery["ja3State"],
       host: optional(trimmed("host")),
       method: optional(trimmed("method").toUpperCase()),
       statusClass: optional(trimmed("statusClass")) as LogQuery["statusClass"],

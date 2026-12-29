@@ -129,10 +129,19 @@ describe("typed rule expressions", () => {
     expect(validActionIr("waf-custom", { kind: "challenge" })).toBe(false);
     expect(validActionIr("redirect", { kind: "challenge", challenge: "js" })).toBe(false);
   });
+  it("never matches a missing or malformed JA3, including under negation", () => {
+    const rule = parseExpression('not lower(tls.ja3) eq "ada70206e40642a3e4461f35503241d5"');
+    expect(evaluate(rule, {})).toBe(false);
+    expect(evaluate(rule, { "tls.ja3": "invalid" })).toBe(false);
+    expect(evaluate(rule, { "tls.ja3": "a".repeat(32) })).toBe(true);
+    expect(evaluate(parseExpression('tls.ja3 eq ""'), {})).toBe(false);
+  });
+
   it("counts rate limits by tls.ja4", () => {
     expect(isRateLimitKey("tls.ja4")).toBe(true);
     expect(isRateLimitKey("http.request.headers.x-client")).toBe(true);
-    expect(isRateLimitKey("tls.ja3")).toBe(false);
+    expect(isRateLimitKey("tls.ja3")).toBe(true);
+    expect(isRateLimitKey("tls.unknown")).toBe(false);
     expect(
       validActionIr("ratelimit", {
         kind: "rate_limit",

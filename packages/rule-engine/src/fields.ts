@@ -14,6 +14,7 @@ export const fields: Record<string, ValueType> = {
   "ip.geoip.asnum": "number",
   // JA4 TLS client fingerprint of the connection; empty over plain HTTP.
   "tls.ja4": "string",
+  "tls.ja3": "string",
   // rules-v2: scheme://host followed by the request URI as received.
   "http.request.full_uri": "string",
   // rules-v2: lowercase text after the last "." of the last path segment ("" without one).

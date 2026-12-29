@@ -291,6 +291,26 @@ The parts of a site's **Attacks** view (see [Attacks and automatic mitigation](a
 
 Events are kept for 30 days by default, adjustable to 7–365 days with **Security event retention (days)** in the **Protection** card of **Protection settings**. A site leaving the normal level on any node raises the **CC mitigation raised** alert (`cc_mitigation`), at most once per site in 15 minutes (a raise held back fires once they are over if the site has not recovered); it resolves when every node is back to normal, see [Set alert rules](alerts.en.md#set-alert-rules).
 
+## JA3
+
+The node capability `ja3-v1` covers complete TLS ClientHello fingerprints. Use JA3 to classify clients alongside other signals. It cannot authenticate a client or prove abuse.
+
+A node computes MD5 once per connection over five comma-separated decimal lists in wire order. These are ClientHello `legacy_version`, cipher suites, extension IDs (including unfamiliar ones), supported groups and EC point formats. Join list entries with hyphens, retain empty lists and remove GREASE. The result is 32 lowercase hexadecimal digits. Do not derive this value from JA4, the negotiated version or a partial list of extensions. See [Salesforce JA3](https://github.com/salesforce/ja3#how-it-works) (BSD-3-Clause).
+
+| Connection | Reporting contract |
+| --- | --- |
+| HTTP without TLS | `notApplicable` |
+| HTTP/1.1 or HTTP/2 over TLS 1.2 or 1.3 | `present` only for a complete ClientHello. Requests on one connection share its digest. |
+| Resumed session | Use the new ClientHello. Never reuse a previous digest. |
+| Unavailable fields or truncated extension list | `incomplete` |
+| HTTP/3 or a node without the capability | `unsupported` |
+| TLS terminated upstream | Only the connection to this node is visible. Never trust a request header for the fingerprint. |
+| Access log option off | `disabled` even when a rule uses the fingerprint |
+
+A site or platform rule that reads `tls.ja3`, including a computed value, cache condition or rate key, requests collection without enabling logs. The console rejects a required policy when an active node lacks `ja3-v1`. A condition that needs an unavailable digest does not match, even when negated. Skip that rate counter entirely. For separate coverage add an IP rule.
+
+Before downgrade, search site and platform rules, rate keys, computed values and cache conditions for `tls.ja3`. Remove the references and disable both [observation options](access-logs.en.md#ja3). Confirm the new revision on each node. With no remaining demand the node skips JA3 work. Historical records expire normally and are never reconstructed.
+
 ## JA4
 
 JA4 is a TLS client fingerprint (format `a_b_c`, e.g. `t13d1516h2_8daaf6152771_02713d6af862`) computed during the TLS handshake and shared by the requests of a connection.
@@ -312,7 +332,6 @@ GREASE values are left out.
 > [!NOTE]
 > The TLS version is the highest version of the client's `supported_versions` extension; clients that do not send it get the version negotiated in the handshake, an approximation. Nodes only count the extensions OpenSSL knows; unknown ones (such as ALPS or ECH) are missing from the extension count and hash, so fingerprints may differ from other JA4 implementations.
 
-Only JA4 (the TLS client fingerprint) is implemented; JA4S, JA4H and the other methods are not.
 
 ## Permissions
 

@@ -321,6 +321,8 @@ export function compileSite(
     logQuery: model.logQuery ?? false,
     logHeaders: sortedByteSet(model.logHeaders ?? []),
     logPeer: model.logPeer ?? false,
+    logJa3: model.logJa3 ?? false,
+    aggregateJa3: model.aggregateJa3 ?? false,
     apiSecurityJson: model.apiSecurity ? encodeApiSecurity(model.apiSecurity) : "",
     ...(model.imageConvert ? { imageConvert: compileImageConvert(model.imageConvert) } : {}),
     ...(model.markdown
