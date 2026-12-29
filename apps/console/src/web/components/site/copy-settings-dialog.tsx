@@ -30,7 +30,7 @@ import { client, errorMessage, orpc } from "@/lib/orpc";
 import { toast } from "@/lib/toast";
 
 /** Labels of the parts one copy can take, in the console's order. */
-const copyPartLabel = (part: SiteCopyPart): string =>
+export const copyPartLabel = (part: SiteCopyPart): string =>
   ({
     cacheRules: m.copy_part_cache_rules,
     cacheKey: m.copy_part_cache_key,

@@ -1,8 +1,45 @@
 # API：网站
 
-网站、启停、标签与批量操作、复制与克隆、缓存任务、HTTPS、错误页与维护模式、访问鉴权、访问控制、图片转换、用量保护与自动缓解的过程，共 52 个。
+网站、启停、标签与批量操作、复制与克隆、缓存任务、HTTPS、错误页与维护模式、访问鉴权、访问控制、图片转换、用量保护与自动缓解的过程，共 68 个。
 
 权限级别、认证、幂等键与错误格式见 [API 概览](../api.md)。
+
+## 站点模板
+
+下表路径以 `/api/v1` 为前缀。通过 `x-api-key` 传入运营者 AccessKey。服务账号和 MCP 客户端不可调用。控制台通过 `/rpc` 使用会话和 CSRF 头。
+
+| 过程 | 方法与路径 | 权限 |
+| --- | --- | --- |
+| `siteTemplates.list` | `GET /site-templates` | 读 |
+| `siteTemplates.get` | `GET /site-templates/{id}` | 读 |
+| `siteTemplates.create` | `POST /site-templates` | 写 |
+| `siteTemplates.update` | `PUT /site-templates/{id}` | 写 |
+| `siteTemplates.restoreVersion` | `POST /site-templates/{id}/versions` | 写 |
+| `siteTemplates.archive` | `DELETE /site-templates/{id}?version=N` | 写 |
+| `siteTemplates.exportSnapshot` | `POST /site-templates/export` | 读 |
+| `siteTemplates.resources` | `GET /site-templates/resources/{id}` | 读 |
+| `siteTemplates.preview` | `POST /site-templates/preview` | 读 |
+| `siteTemplates.apply` | `POST /site-templates/apply` | 写 |
+| `siteTemplates.start` | `POST /site-templates/runs` | 写 |
+| `siteTemplates.runs` | `GET /site-templates/runs` | 读 |
+| `siteTemplates.run` | `GET /site-templates/runs/{id}` | 读 |
+| `siteTemplates.resume` | `POST /site-templates/runs/{id}/resume` | 写 |
+| `siteTemplates.retry` | `POST /site-templates/runs/{id}/retry` | 写 |
+| `siteTemplates.restore` | `POST /site-templates/runs/{id}/restore` | 写 |
+
+### 本机目录
+
+新建输入 `{name, description, snapshot}`，名称唯一。名称和备注各最多 100 个字符，备注可为空。空模板 `{"schemaVersion":1,"parts":{}}` 不能应用。详情返回模板信息和按版本倒序排列的不可变 `versions`。更新时附当前 `version`。以 `{version, from}` 恢复时，把旧内容追加为新版本。归档保留历史并禁止新应用。修改目录不触发站点变更。
+
+### 可移植快照
+
+1. 用 `{siteId, parts:["cacheTag","rules"]}` 导出，检查 `excluded` 中的凭据、代管规则和不安全内容。返回 `snapshot`、`digest`、`requiredFeatures` 和 `slots`，范围见[站点模板](../../guide/site-management.md#站点模板)。两端均无需创建目录条目。
+2. 用目标站点 UUID 查询可绑定资源。每个槽传一次 `{key,value}`。IP 名单使用名单 UUID，源站组使用 `groups` 中该组代表源站的 UUID。流式主机槽（如 `domain1.invalid`）绑定 `domains` 中的 UUID。证书和挑战服务商传 `"current"`，使用该站当前配置。不同实例间不要复用资源 ID。
+3. 用 `{snapshot, targets:[{siteId, bindings:[]}]}` 预览，每个实例每次 1–100 个不同站点。使用本机模板时，预览和应用均附 `library:{id, version}`。每项返回 `changes`、`error`、有效期 10 分钟的 `ticket`。票据绑定调用方、快照、目标、依赖和原设置。阻塞项没有票据，缩小范围前要求用户重新选择。
+4. 应用时沿用原输入，增加 UUID `requestId`。每站附上原 `ticket` 和用户明确接受的 `confirm` 代码数组。可选代码为 `clear`、`hsts`、`host`、`logs`、`access`。空数组不确认任何风险。重放保持顺序、请求 ID 和参数不变，异参返回 `IDEMPOTENCY_KEY_MISMATCH`。请求 ID 按会话账号或单个 AccessKey 隔离。任务回执独立于模板目录。
+5. `apply` 执行整批。`start` 最多处理十站，再调 `resume` 执行余项。失答可在最近 100 次任务中按请求 ID 查找，按任务 ID 轮询各站状态、尝试次数、错误码、变更部件和保存修订。重启后可继续排队项，不重复处理成功项。失败项用原快照单站重新预览，提交带新票据和确认项的 `{target}` 到重试接口。撤回传 `{siteId,confirm:true}`。已改部件后来又被编辑则返回 `conflict`，保留现状。保存修订不代表节点已生效。
+
+`TEMPLATE_NOT_FOUND`（404）表示记录不存在或不可见。`TEMPLATE_CONFLICT` 和 `TEMPLATE_INACTIVE`（409）表示需要核对版本、预览或站点状态。`TEMPLATE_BINDING`、`TEMPLATE_UNSAFE`、`TEMPLATE_CONFIRM`（422）分别表示资源缺失、无法安全移植和未确认风险。分项错误只返回代码，包括 `NODE_CAPABILITY_REQUIRED`、`CLUSTER_SITE_LIMIT`，不回显原始输入。
 
 ## 网站
 

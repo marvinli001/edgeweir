@@ -22,11 +22,11 @@
 
 ## 资源
 
-`/api/v1` 与 `/rpc` 由 `packages/contract` 中的同一份 oRPC 契约生成，共 276 个过程。
+`/api/v1` 与 `/rpc` 由 `packages/contract` 中的同一份 oRPC 契约生成，共 292 个过程。
 
 | 页面 | 资源 | 过程数 |
 | --- | --- | --- |
-| [网站](api/sites.md) | 网站、网站启停、标签与批量操作、复制与克隆、缓存任务、错误页与维护模式、访问鉴权、访问控制、图片格式转换、用量保护、自动缓解 | 52 |
+| [网站](api/sites.md) | 网站、网站启停、标签与批量操作、复制与克隆、缓存任务、错误页与维护模式、访问鉴权、访问控制、图片格式转换、用量保护、自动缓解 | 68 |
 | [访问控制](api/security.md) | 网站规则、全局规则、批量重定向、IP 名单、IP 检查、封禁、灰名单、挑战与 CC 防护、OWASP CRS | 32 |
 | [证书](api/certificates.md) | 证书、ACME 账户、DNS 凭据、回源客户端 CA、Origin CA、源站证书 | 28 |
 | [集群与节点](api/clusters.md) | 集群、配置版本与金丝雀、集群网络设置、注册 token、节点组、节点、节点日志、区域、节点升级、端口池与 L4 应用 | 60 |
@@ -76,7 +76,7 @@ AccessKey 在 **个人设置**（用户菜单）的「AccessKey」卡片中管�
 
 | 级别 | 过程 | 可调用的调用方 |
 | --- | --- | --- |
-| 读 | 全部 `GET` 过程与 `rules.validate` | 会话、全部 AccessKey、演示账号 |
+| 读 | 全部 `GET` 过程、`rules.validate`、`apiSecurity.importOpenApi`、`siteTemplates.exportSnapshot` 和 `siteTemplates.preview` | 会话、全部 AccessKey、演示账号 |
 | 写 | 其余过程 | 会话、「读写」AccessKey；「只读」AccessKey 返回 403 `ACCESS_KEY_READ_ONLY`，演示账号返回 403 `DEMO_READ_ONLY` |
 
 AccessKey 的权限范围为「只读」或「读写」（未设置的密钥按读写处理）。资源页中每个过程标注 **读** 或 **写**。

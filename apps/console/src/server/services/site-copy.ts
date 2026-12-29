@@ -69,6 +69,7 @@ interface CopyContext {
   masterKey: MasterKey;
   /** Planning for a new site (cloneSite): settings that need a certificate are turned off. */
   clone?: boolean;
+  bindStreamDomains?: boolean;
 }
 
 /**
@@ -284,6 +285,7 @@ const POOL_COLUMNS = [
   "clientCertificate",
 ] as const satisfies readonly (keyof typeof schema.originPool.$inferSelect)[];
 type PoolValue = Pick<typeof schema.originPool.$inferSelect, (typeof POOL_COLUMNS)[number]> & {
+  streamPolicies?: unknown[];
   websocket: boolean;
 };
 
@@ -598,7 +600,7 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
     count: (rules) => rules.length,
   }),
   originSettings: part<PoolValue>({
-    async read(db, site) {
+    async read(db, site, ctx) {
       const pool = await poolOf(db, site.id);
       const defaults = {
         policy: "weighted_random",
@@ -626,6 +628,7 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
         activeHealthCheck: readActiveHealthCheck(value.activeHealthCheck),
         sessionAffinity: readSessionAffinity(value.sessionAffinity),
         websocket: site.websocket,
+        ...(ctx.bindStreamDomains ? { streamPolicies: pool?.streamPolicies ?? [] } : {}),
       };
     },
     async write(tx, target, value, ctx) {
@@ -753,7 +756,7 @@ async function readSource(
  * earlier part may have written the same row), planned and written when it
  * differs. Returns how each part changes.
  */
-async function applyParts(
+export async function applyParts(
   tx: Tx,
   siteId: string,
   values: Map<SiteCopyPart, unknown>,

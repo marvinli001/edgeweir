@@ -257,7 +257,10 @@ export async function insertRevision(
   await assertNodeFeatures(
     tx,
     [clusterId],
-    userId
+    userId &&
+      !["site_template_applied", "sites_template_applied", "site_template_restored"].includes(
+        reason.code,
+      )
       ? addedFeatures.filter(
           (feature) =>
             feature.startsWith("geoip-") ||

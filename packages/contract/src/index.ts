@@ -74,6 +74,7 @@ import {
   siteTagsContract,
   siteTagsInput,
 } from "./site-tags";
+import { siteTemplatesContract } from "./site-templates";
 import { sshInstallsContract } from "./ssh-install";
 import { streamPolicies, streamPreview, streamRequest } from "./stream-policies";
 import { tieredCacheContract } from "./tiered-cache";
@@ -114,6 +115,7 @@ export * from "./s3-presets";
 export * from "./schemas";
 export * from "./site-copy";
 export * from "./site-tags";
+export * from "./site-templates";
 export * from "./stream-policies";
 export * from "./tiered-cache";
 export * from "./unknown-hosts";
@@ -150,6 +152,7 @@ export const contract = {
   bulkRedirects: bulkRedirectsContract,
   /** Tags of sites: the console's own grouping (nodes never see them). */
   siteTags: siteTagsContract,
+  siteTemplates: siteTemplatesContract,
   /** Rules that apply to every site. */
   platformRules: platformRulesContract,
   ipLists: ipListsContract,
@@ -821,6 +824,7 @@ export const installerCredentialProcedures: ReadonlySet<string> = new Set([
  * Everything else, including procedures added later, is reachable.
  */
 const mcpForbiddenGroups: ReadonlySet<string> = new Set([
+  "siteTemplates",
   "accessKeys",
   "serviceAccounts",
   "mcp",

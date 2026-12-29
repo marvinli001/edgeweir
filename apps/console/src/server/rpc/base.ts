@@ -32,6 +32,7 @@ export interface RequestContext {
   untrustedForwarding?: boolean;
   /** The account of the request's AccessKey (set by `os`). */
   accessKeyUser?: SessionUser;
+  accessKeyId?: string;
   /** Set when the request authenticated with a service account key. */
   serviceAccount?: ServicePrincipal;
   /**
@@ -75,6 +76,8 @@ function refuseStoredSecret(context: RequestContext, path: readonly string[]) {
 /** POST procedures that change nothing: read-only callers may use them. */
 const READ_ONLY_POSTS: ReadonlySet<string> = new Set([
   "rules.validate",
+  "siteTemplates.exportSnapshot",
+  "siteTemplates.preview",
   "apiSecurity.importOpenApi",
 ]);
 
@@ -131,7 +134,7 @@ export const os = implementation.use(async ({ context, next, procedure, path }) 
     fail("ACCESS_KEY_READ_ONLY", "access key is read only");
   refuseStoredSecret(context, path);
   // The account's row, as better-auth's session carries it.
-  return next({ context: { accessKeyUser: found.user as SessionUser } });
+  return next({ context: { accessKeyUser: found.user as SessionUser, accessKeyId: found.key.id } });
 });
 
 /**
@@ -195,6 +198,7 @@ export const authed = os.use(async ({ context, next, procedure, path }) => {
   const actor: Actor = {
     type: context.headers.has(API_KEY_HEADER) ? "api_key" : "user",
     id: user.id,
+    keyId: context.accessKeyId,
     name: user.name,
     ip: context.ip,
     userAgent: context.userAgent,

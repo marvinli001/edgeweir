@@ -8,6 +8,10 @@ Upgrade all API entry points before setting restrictions. Migration 0100 leaves 
 
 `deploy.sh update` blocks a detected downgrade with active restricted keys or a failed check. Keep compatible authentication in front of all requests or revoke the affected keys before replacing the console. Never clear all restrictions to pass the check. Isolate restored databases until revocations have been reconciled, since a pre-upgrade backup can still hold old unrestricted digests.
 
+## Site templates
+
+Stop submissions and check all runs before downgrading. Archiving keeps applied settings. Revert unwanted changes per site and resolve conflicts before taking a fresh backup. A database restored from before 0103 loses later edits, template versions and pending work. Reconcile revisions with node receipts before reopening traffic.
+
 ## Extensions and read-only cache requests
 
 Cluster revision rollback uses current extension installations, site bindings, data digests and key versions. To revert a package, select a trusted version separately. First convert routes and data to a format the older runtime accepts and confirm loading on every node. Keep revoked keys and withdrawn packages out of service.

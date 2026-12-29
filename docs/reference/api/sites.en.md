@@ -1,8 +1,45 @@
 # API: Sites
 
-The 52 procedures of sites, tags, copies, cache tasks, HTTPS, error pages, access authentication and control, image conversion, usage protection and mitigation.
+The 68 procedures of sites, tags, copies, cache tasks, HTTPS, error pages, access authentication and control, image conversion, usage protection and mitigation.
 
 Access levels, authentication, idempotency keys and the error format: [API overview](../api.en.md).
+
+## Site templates
+
+All paths below are relative to `/api/v1`. Use an operator AccessKey in `x-api-key`. Service accounts and MCP clients cannot call this group. The console uses its session and CSRF header on `/rpc`.
+
+| Procedure | Method and path | Access |
+| --- | --- | --- |
+| `siteTemplates.list` | `GET /site-templates` | read |
+| `siteTemplates.get` | `GET /site-templates/{id}` | read |
+| `siteTemplates.create` | `POST /site-templates` | write |
+| `siteTemplates.update` | `PUT /site-templates/{id}` | write |
+| `siteTemplates.restoreVersion` | `POST /site-templates/{id}/versions` | write |
+| `siteTemplates.archive` | `DELETE /site-templates/{id}?version=N` | write |
+| `siteTemplates.exportSnapshot` | `POST /site-templates/export` | read |
+| `siteTemplates.resources` | `GET /site-templates/resources/{id}` | read |
+| `siteTemplates.preview` | `POST /site-templates/preview` | read |
+| `siteTemplates.apply` | `POST /site-templates/apply` | write |
+| `siteTemplates.start` | `POST /site-templates/runs` | write |
+| `siteTemplates.runs` | `GET /site-templates/runs` | read |
+| `siteTemplates.run` | `GET /site-templates/runs/{id}` | read |
+| `siteTemplates.resume` | `POST /site-templates/runs/{id}/resume` | write |
+| `siteTemplates.retry` | `POST /site-templates/runs/{id}/retry` | write |
+| `siteTemplates.restore` | `POST /site-templates/runs/{id}/restore` | write |
+
+### Local library
+
+Create with `{name, description, snapshot}`. Names are unique. Use short labels up to 100 characters. Description may be empty. A blank snapshot is `{"schemaVersion":1,"parts":{}}`. It cannot be applied. Get returns the header and immutable `versions`, newest first. Update sends the same fields plus the current `version`. Restoring with `{version, from}` appends the former content as a new version. Archiving retains history and stops new applications. No library mutation changes a site.
+
+### Portable snapshots
+
+1. Send `{siteId, parts:["cacheTag","rules"]}` to export. Check `excluded` for credentials, managed rules and unsafe fields. The response contains `snapshot`, `digest`, `requiredFeatures` and `slots`. See [portable settings](../../guide/site-management.en.md#site-templates). No library entry is needed on either instance.
+2. For each target, look up resources using its site UUID. Bind each slot once with `{key,value}`. IP lists take a list UUID, origin groups take the representative origin UUID in `groups`. Streaming hosts such as `domain1.invalid` take a UUID from `domains`. Certificate and provider slots take `"current"` to use that site's existing configuration. Do not reuse resource IDs across instances.
+3. Preview `{snapshot, targets:[{siteId, bindings:[]}]}` for 1–100 distinct sites per instance. For a local template include `library:{id, version}` in both preview and application. Each result has `changes`, `error` and a ten-minute `ticket` bound to the caller, snapshot, target, resources and current settings. Blocked targets have no ticket. Require explicit reselection before omitting them.
+4. Apply the same body with a new UUID `requestId`. Add the returned `ticket` and explicitly accepted `confirm` risk codes to each target. Codes are `clear`, `hsts`, `host`, `logs`, `access`. An empty array confirms nothing. Keep ordering, request ID and body unchanged on replay. A different payload gives `IDEMPOTENCY_KEY_MISMATCH`. The request ID is scoped to the account session or individual AccessKey. The API records run receipts independently of the template library.
+5. `apply` processes the run. `start` processes up to ten sites, then call `resume` to finish. List the last 100 runs to find a lost response by request ID. Poll by run ID. Each item has its target, state, attempts, error, changed parts and saved revision. Queued work can resume after restart. A recorded success is never repeated. For a failed item preview its original snapshot again and send `{target}` with fresh ticket and confirmations to retry. For a saved change send `{siteId,confirm:true}` to restore. A later edit to an affected part gives `conflict` and preserves the site's settings. Saved revisions do not assert node activation.
+
+`TEMPLATE_NOT_FOUND` (404) covers unavailable records. `TEMPLATE_CONFLICT` and `TEMPLATE_INACTIVE` (409) require review. `TEMPLATE_BINDING`, `TEMPLATE_UNSAFE` and `TEMPLATE_CONFIRM` (422) identify missing dependencies, non-portable settings and unconfirmed risks. Per-site errors, including `NODE_CAPABILITY_REQUIRED` and `CLUSTER_SITE_LIMIT`, are returned as codes without the underlying input.
 
 ## Sites
 

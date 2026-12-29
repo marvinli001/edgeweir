@@ -722,6 +722,13 @@
       "when": 1798541324168,
       "tag": "0102_bored_zaran",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1798547100450,
+      "tag": "0103_rapid_doctor_octopus",
+      "breakpoints": true
     }
   ]
 }

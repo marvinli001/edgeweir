@@ -45,7 +45,12 @@ describe("infrastructure procedures and read-only AccessKeys", async () => {
       });
     const uuid = "00000000-0000-4000-8000-000000000000";
     // These POSTs preview a draft without changing the site.
-    const previews = new Set(["rules.validate", "apiSecurity.importOpenApi"]);
+    const previews = new Set([
+      "rules.validate",
+      "apiSecurity.importOpenApi",
+      "siteTemplates.exportSnapshot",
+      "siteTemplates.preview",
+    ]);
     const writes = procedureRoutes(contract).filter(
       ([name, route]) => route.method !== "GET" && !previews.has(name),
     );
@@ -61,6 +66,11 @@ describe("infrastructure procedures and read-only AccessKeys", async () => {
         "settings.setOriginAllowList",
         "apiSecurity.update",
         "apiSecurity.confirmEndpoint",
+        "siteTemplates.create",
+        "siteTemplates.apply",
+        "siteTemplates.start",
+        "siteTemplates.retry",
+        "siteTemplates.restore",
       ]),
     );
     const {
@@ -81,6 +91,21 @@ describe("infrastructure procedures and read-only AccessKeys", async () => {
       expect(res.status, name).toBe(403);
       expect(((await res.json()) as { code?: string }).code, name).toBe("ACCESS_KEY_READ_ONLY");
     }
+    const exported = await api("POST", "/site-templates/export", { siteId, parts: ["cacheTag"] });
+    expect(exported.status).toBe(200);
+    expect(await exported.json()).toMatchObject({
+      snapshot: { parts: { cacheTag: { keepCacheTag: false } } },
+    });
+    const dryRun = await api("POST", "/site-templates/preview", {
+      snapshot: { schemaVersion: 1, parts: { cacheTag: { keepCacheTag: true } } },
+      targets: [{ siteId, bindings: [] }],
+    });
+    expect(dryRun.status).toBe(200);
+    expect(await dryRun.json()).toMatchObject([
+      { siteId, changes: [{ part: "cacheTag" }], error: null },
+    ]);
+    expect((await admin.sites.get({ id: siteId })).cacheSettings.keepCacheTag).toBe(false);
+    expect(await admin.siteTemplates.runs()).toEqual([]);
     const validated = await api("POST", "/rules/validate", {
       expression: "http.host gt 5",
       phase: "waf-custom",

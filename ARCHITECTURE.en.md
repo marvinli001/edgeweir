@@ -556,6 +556,8 @@ Tables are defined in `packages/db/src/schema`; migrations are plain SQL generat
 | `site_domain` | Site domains: name and form (`kind`: exact, wildcard, suffix, pattern); a name in one form is unique across the console |
 | `site_star` | Per-user stars |
 | `tag` | Site tags: a name (1–32 characters) and a `key` (NFC, lower case, unique: names differing only in case are one tag); console only, never sent to nodes |
+| `site_template`, `site_template_version` | Local library, archive flag and append-only portable snapshots. Saving a version never publishes a site. |
+| `site_template_run`, `site_template_item` | Caller-scoped request IDs, bindings, pre-images and results. Each group of up to ten sites uses one savepoint per site. Receipts commit with cluster publication. Reverting compares the original, applied and current values of changed parts. |
 | `site_tag` | Sites and their tags (at most 10 per site) |
 | `origin_pool` | Origin pools: timeouts, keepalive, failure thresholds, origin TLS verification, HTTP version towards the origins and gRPC, streaming policies, active health check and session affinity (kept while off) |
 | `origin` | Origins and their origin group (empty for the default group) |
@@ -743,6 +745,7 @@ The view `traffic_hour_stats` combines hourly rollups with minute data not rolle
 | `0100_spotty_switch` | Adds `key_network_policy` without changing existing keys or the Better Auth schema |
 | `0101_strange_ink` | Independent site JA3 recording and aggregation flags, nullable digest and state on access logs, bounded per-site rankings and state counts |
 | `0102_bored_zaran` | Adds `builtin_kind` and `alternative` to `challenge_provider`. Local puzzles require `challenge-v4` and use `ChallengeProvider` fields 9 and 10 without credentials. The default image still omits `SiteProtection.interactive` |
+| `0103_rapid_doctor_octopus` | Add the site template library, immutable versions, runs and site receipts. Existing site rows stay unchanged. |
 
 ## Build output
 

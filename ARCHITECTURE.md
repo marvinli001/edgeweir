@@ -558,6 +558,8 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `site_star` | 用户星标 |
 | `hidden_cards` | 用户在概览与网站统计中隐藏的卡片 |
 | `tag` | 网站标签：名称（1–32 字符）与 `key`（NFC 后小写，唯一，不区分大小写去重）；只在控制台使用，不下发节点 |
+| `site_template`、`site_template_version` | 本机模板目录、归档状态与只追加的可移植快照。保存版本不发布站点。 |
+| `site_template_run`、`site_template_item` | 按调用方隔离请求 ID、绑定、原值和结果。每组最多十站，逐站设保存点，回执随集群发布一同提交。撤回时比较改动部件的原值、应用值和当前值。 |
 | `site_tag` | 网站与标签（每个网站最多 10 个） |
 | `origin_pool` | 源站池：超时、keepalive、失败阈值、回源 TLS 校验、回源 HTTP 版本与 gRPC、流式策略、主动健康检查与会话保持（关闭时保留设置） |
 | `origin` | 源站、所属的源站组（空为默认组）与回源 PROXY protocol 版本 |
@@ -751,6 +753,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `0100_spotty_switch` | 新增 `key_network_policy`，不修改旧密钥和 Better Auth 表结构 |
 | `0101_strange_ink` | 网站 JA3 记录与统计开关、访问日志的可空指纹与状态、按站点保留的有界指纹排名和状态计数 |
 | `0102_bored_zaran` | `challenge_provider` 新增 `builtin_kind` 和 `alternative`。本地新题型要求 `challenge-v4`，仅用 `ChallengeProvider` 字段 9 和 10 指定题型与备用方式，不带凭据。默认图片仍省略 `SiteProtection.interactive` |
+| `0103_rapid_doctor_octopus` | 新增站点模板、版本、任务和逐站回执表，不改现有站点记录。 |
 
 ## 构建产物
 

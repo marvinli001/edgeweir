@@ -174,6 +174,34 @@ The "Launch check" card checks every 30 seconds; "Check again" at its top right 
 
 Enabling, disabling, tags and deleting complete for every site or change none (for example when one of the selected sites has been deleted meanwhile, `SITE_NOT_FOUND`).
 
+## Site templates
+
+Open **Sites → Site templates**. Create an empty template or select a source and its parts, capture the settings and save. Editing appends a version. Choose an older version to compare with the current one, copy it into a separate template or restore it as a new version. Editing and archiving leave sites unchanged. Archived history remains readable.
+
+Choose 1–100 targets, bind each dependency per site and preview. Expand a change for both values and counts. Omitted parts stay untouched. Lists are replaced, including an explicit empty list. Confirm removals, HSTS, disabling Host isolation, logging and access changes. Resolve blocked targets or explicitly deselect them and preview again within ten minutes. A target that cannot be backed up safely is blocked.
+
+**Run history** shows saved revisions, separate from node delivery. Resume interrupted runs or preview a failed site again and retry it. Reverting compares the original, applied and current values of each changed part. A later edit to a changed part stops the entire site's revert. Other parts stay as they are.
+
+| Part | Portable settings and limits |
+| --- | --- |
+| `cacheRules` | Actions, TTLs and simple conditions. One IP list reference becomes a slot. Complex expressions are excluded. |
+| `cacheKey` | Query policy, selected parameter names, device, Host isolation and slicing. Target header and cookie settings stay. |
+| `cacheTag` | Forwarding switch. |
+| `compression` | Codings, levels, sizes and approved MIME types. |
+| `https` | HTTPS options and HSTS. Bind the current target certificate when required. Keep client certificate settings and excluded domains. |
+| `rules` | Site rules and body limit. Simple conditions with block, allow, close or origin selection. Lists and groups become slots. Custom headers, managed rules and other actions are excluded. |
+| `bulkRedirects` | Simple local paths only. No domains, external URLs or query parameters. |
+| `errorPages` | Interception, status, limited fixed text and placeholders or local redirects. No arbitrary HTML, scripts or external URLs. |
+| `waf` | Mode, paranoia level, score threshold, body limit and category overrides. Check catalog version and keep target exclusions. |
+| `protection` | Manual protection, CC and challenge parameters. Bind the target provider. Keep local text and credentials. No active bans. |
+| `accessControl` | Only allow and block list slots. Keep other controls including custom headers. |
+| `authRules` | Excluded entirely to avoid reading or persisting passwords, signing keys or ciphertext. |
+| `originSettings` | Balancing, timeouts, retries, protocols, connection reuse and streaming policies with an exact-domain slot. No addresses, credentials, trust settings, health checks or session affinity. |
+| `logs` | Sampling and logging switches. Keep target request header names. |
+| `imageConvert` | Formats, quality, size and pixel limits. |
+| `markdown` | Switch and simple path prefixes. |
+| `aiCrawl` | Crawler actions, challenges, status and robots settings. Bind the target provider for interactive challenges. Keep response body and payment settings. |
+
 ## Copying settings
 
 1. Click "Copy settings" under **⋯** in the site page's header and choose the "Target sites"; or select the target sites in the site list, click "Copy settings" under "More" in the bar and choose the "Source site".
