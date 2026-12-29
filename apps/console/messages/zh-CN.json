@@ -3109,6 +3109,7 @@
   "node_feature_rules_body_v1": "规则读取请求体",
   "node_feature_challenge_v2": "爬虫放行与挑战补充",
   "node_feature_challenge_v3": "托管挑战与第三方验证码",
+  "node_feature_challenge_v4": "内置滑块、点选与旋转验证",
   "https_blocker_no_certificate_names": "网站只有正则域名，没有可签发的名称",
   "dns_pointing_unchecked": "无法检查",
   "bans_reason_unknown_host_scan": "扫描未知域名",

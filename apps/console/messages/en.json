@@ -3348,6 +3348,7 @@
   "node_feature_rules_body_v1": "Request body in rules",
   "node_feature_challenge_v2": "Verified crawlers and challenge additions",
   "node_feature_challenge_v3": "Managed challenge and CAPTCHA providers",
+  "node_feature_challenge_v4": "Built-in interactive puzzles",
   "https_blocker_no_certificate_names": "The site has only pattern domains: no name to issue for",
   "dns_pointing_unchecked": "Not checkable",
   "bans_reason_unknown_host_scan": "Unknown host scan",
