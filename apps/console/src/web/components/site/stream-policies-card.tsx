@@ -78,7 +78,11 @@ export function StreamPoliciesCard({ site }: { site: Site }) {
     setRows(next);
   };
   return (
-    <Panel data-testid="stream-policies" className="animate-enter" style={{ animationDelay: "100ms" }}>
+    <Panel
+      data-testid="stream-policies"
+      className="animate-enter"
+      style={{ animationDelay: "100ms" }}
+    >
       <DraftForm
         dirty={dirty}
         pending={busy}
