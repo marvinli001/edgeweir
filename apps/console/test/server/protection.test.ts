@@ -344,6 +344,7 @@ describe("site protection, platform protection and challenge keys", async () => 
       underAttackChallenge: "js",
       eventRetentionDays: 30,
       provider: CHALLENGE_PROVIDER_DEFAULTS,
+      challengeV4Available: false,
     });
     const saved = await admin.settings.setProtection({
       underAttack: true,

@@ -1,4 +1,9 @@
-import { CHALLENGE_PROVIDER_KINDS, type StatsDimensions } from "@edgeweir/contract";
+import {
+  CHALLENGE_PROVIDER_KINDS,
+  PUZZLE_KINDS,
+  PUZZLE_OUTCOMES,
+  type StatsDimensions,
+} from "@edgeweir/contract";
 import {
   Table,
   TableBody,
@@ -12,16 +17,30 @@ import { outcomeKindLabel } from "@/lib/protection";
 
 type ChallengeKindRow = StatsDimensions["challenges"]["byKind"][number];
 
-/** Kinds whose fallback count means something: the third-party widgets (to the built-in image). */
-const PROVIDER_OUTCOME_KINDS: ReadonlySet<string> = new Set(
-  CHALLENGE_PROVIDER_KINDS.filter((kind) => kind !== "builtin"),
-);
+const puzzleLabels = {
+  solve_ms: m.challenges_solve_time,
+  expired: m.challenges_expired,
+  used: m.challenges_reused,
+  unsupported: m.challenges_unsupported,
+  overload: m.challenges_overload,
+  error: m.challenges_error,
+  alternative: m.challenges_switched,
+};
 
-/**
- * Each challenge kind's outcomes: escalations only the managed challenge has (to the interactive
- * one), fallbacks only providers (to the built-in image).
- */
+function puzzleValue(row: ChallengeKindRow, key: (typeof PUZZLE_OUTCOMES)[number]) {
+  if (!row.puzzle) return "—";
+  if (key !== "solve_ms") return formatNumber(row.puzzle[key]);
+  if (!row.passed || !row.puzzle.solve_ms) return "—";
+  return m.origin_quality_ms({ value: formatNumber(Math.round(row.puzzle.solve_ms / row.passed)) });
+}
+
+const PROVIDER_OUTCOME_KINDS: ReadonlySet<string> = new Set([
+  ...PUZZLE_KINDS,
+  ...CHALLENGE_PROVIDER_KINDS.filter((kind) => kind !== "builtin"),
+]);
+
 export function ChallengeKindsTable({ rows }: { rows: readonly ChallengeKindRow[] }) {
+  const columns = PUZZLE_OUTCOMES.filter((key) => rows.some((row) => row.puzzle?.[key]));
   const count = (value: number, shown: boolean) => (shown ? formatNumber(value) : "—");
   return (
     <div
@@ -38,6 +57,11 @@ export function ChallengeKindsTable({ rows }: { rows: readonly ChallengeKindRow[
             <TableHead className="text-right">{m.challenges_rate()}</TableHead>
             <TableHead className="text-right">{m.challenges_escalated()}</TableHead>
             <TableHead className="text-right">{m.challenges_fallback()}</TableHead>
+            {columns.map((key) => (
+              <TableHead key={key} className="text-right">
+                {puzzleLabels[key]()}
+              </TableHead>
+            ))}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -58,6 +82,11 @@ export function ChallengeKindsTable({ rows }: { rows: readonly ChallengeKindRow[
               <TableCell className="text-right">
                 {count(row.fallback, PROVIDER_OUTCOME_KINDS.has(row.kind))}
               </TableCell>
+              {columns.map((key) => (
+                <TableCell key={key} className="text-right">
+                  {puzzleValue(row, key)}
+                </TableCell>
+              ))}
             </TableRow>
           ))}
         </TableBody>

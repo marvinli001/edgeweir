@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { PUZZLE_KINDS } from "./protection";
 
 /**
  * Statistics dimensions nodes count per site and minute (MinuteStats 14-24,
@@ -48,6 +49,7 @@ export const CHALLENGE_OUTCOME_KINDS = [
   "pow",
   "managed",
   "captcha",
+  ...PUZZLE_KINDS,
   "turnstile",
   "recaptcha_v2",
   "recaptcha_v3",
@@ -57,9 +59,21 @@ export const CHALLENGE_OUTCOME_KINDS = [
   "geetest",
 ] as const;
 export const CHALLENGE_OUTCOMES = ["issued", "passed", "failed", "escalated", "fallback"] as const;
-export const CHALLENGE_OUTCOME_KEYS: readonly string[] = CHALLENGE_OUTCOME_KINDS.flatMap((kind) =>
-  CHALLENGE_OUTCOMES.map((outcome) => `${kind}:${outcome}`),
-);
+export const PUZZLE_OUTCOMES = [
+  "expired",
+  "used",
+  "unsupported",
+  "overload",
+  "error",
+  "alternative",
+  "solve_ms",
+] as const;
+export const CHALLENGE_OUTCOME_KEYS: readonly string[] = [
+  ...CHALLENGE_OUTCOME_KINDS.flatMap((kind) =>
+    CHALLENGE_OUTCOMES.map((outcome) => `${kind}:${outcome}`),
+  ),
+  ...PUZZLE_KINDS.flatMap((kind) => PUZZLE_OUTCOMES.map((outcome) => `${kind}:${outcome}`)),
+];
 const count = z.number().int();
 const keyed = z.array(z.object({ key: z.string(), requests: count }));
 
@@ -108,6 +122,7 @@ export const statsDimensions = z.object({
         failed: count,
         escalated: count,
         fallback: count,
+        puzzle: z.record(z.enum(PUZZLE_OUTCOMES), count).optional(),
       }),
     ),
   }),

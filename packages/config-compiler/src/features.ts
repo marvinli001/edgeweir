@@ -2,6 +2,7 @@ import { clone } from "@bufbuild/protobuf";
 import {
   API_SECURITY_FEATURE,
   CACHE_ZONE_FEATURE,
+  CHALLENGE_V4_FEATURE,
   CLIENT_IP_FEATURE,
   DEFAULT_HTTP_PORT,
   DEFAULT_HTTPS_PORT,
@@ -291,7 +292,8 @@ export function usesChallenges(input: CompileInput): boolean {
     input.sites.some(
       (site) =>
         site.enabled &&
-        (!!site.protection?.underAttack ||
+        (site.protection?.interactive?.kind === "builtin" ||
+          !!site.protection?.underAttack ||
           !!site.protection?.cc ||
           challengeRule(site.rules) ||
           (!!site.aiCrawl && aiCrawlActive(site.aiCrawl) && aiCrawlChallenges(site.aiCrawl))),
@@ -339,6 +341,9 @@ export function protectionFeatures(config: NodeConfig): string[] {
     ) ||
     rules.some((rule) => rule.action?.kind === "challenge" && rule.action.challenge === "managed")
       ? [CHALLENGE_V3_FEATURE]
+      : []),
+    ...(config.sites.some((site) => site.protection?.interactive?.kind === "builtin")
+      ? [CHALLENGE_V4_FEATURE]
       : []),
     ...(config.sites.some((site) => site.protection?.logJa4) ||
     configExpressions(config).some(readsJa4) ||

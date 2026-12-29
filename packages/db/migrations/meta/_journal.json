@@ -715,6 +715,13 @@
       "when": 1798538200969,
       "tag": "0101_strange_ink",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1798541324168,
+      "tag": "0102_bored_zaran",
+      "breakpoints": true
     }
   ]
 }

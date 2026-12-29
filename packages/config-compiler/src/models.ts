@@ -2,6 +2,9 @@ import type {
   ApiSecuritySettings,
   AuthKind as AuthRuleKind,
   CategoryPolicy,
+  CHALLENGE_ALTERNATIVES,
+  ChallengeProviderKind,
+  PUZZLE_KINDS,
   StreamPolicy,
 } from "@edgeweir/contract";
 import type { CertificateRef, EdgeRule, HttpChallenge, TlsOptions } from "@edgeweir/proto";
@@ -625,22 +628,28 @@ export interface SiteProtectionModel {
   /** Ban after repeated challenge failures; omitted or null: off. */
   failureBan?: { threshold: number; banSeconds: number } | null;
   // challenge-v3; omitted compiles as before.
-  /** Third-party widget of the interactive challenge; omitted or null: the built-in image. */
+  /** Local puzzle or third-party widget; omitted or null: the built-in image. */
   interactive?: ChallengeProviderModelInput | null;
 }
 
 /** A site's interactive provider (SiteProtection.interactive); the secret is an origin credential. */
-export interface ChallengeProviderModelInput {
-  kind: string;
-  siteKey: string;
-  credentialId: string;
-  credentialVersion: number;
-  /** recaptcha_v3 / recaptcha_enterprise, hundredths. */
-  minScore: number;
-  projectId: string;
-  region: string;
-  prefix: string;
-}
+export type ChallengeProviderModelInput =
+  | {
+      kind: "builtin";
+      builtinKind: (typeof PUZZLE_KINDS)[number];
+      alternative: (typeof CHALLENGE_ALTERNATIVES)[number];
+    }
+  | {
+      kind: Exclude<ChallengeProviderKind, "builtin">;
+      siteKey: string;
+      credentialId: string;
+      credentialVersion: number;
+      /** recaptcha_v3 / recaptcha_enterprise, hundredths. */
+      minScore: number;
+      projectId: string;
+      region: string;
+      prefix: string;
+    };
 
 export const DEFAULT_SITE_PROTECTION: SiteProtectionModel = {
   underAttack: false,

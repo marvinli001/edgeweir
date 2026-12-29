@@ -748,7 +748,7 @@
 | `httpVersions` | `array<object>` | `{ key, requests }`，HTTP 版本 |
 | `tlsVersions` | `array<object>` | `{ key, requests }`，TLS 版本 |
 | `blockReasons` | `array<object>` | `{ key, requests }`，拦截原因 |
-| `challenges` | object | `{ issued, passed, byKind }`：发出与通过的挑战数；`byKind` 为 `challenge-v3` 节点按类型（挑战类型或服务商）的 `{ kind, issued, passed, failed, escalated, fallback }` |
+| `challenges` | object | `{ issued, passed, byKind }`：发出与通过的挑战数；`byKind` 为 `challenge-v3` 节点按类型（挑战类型或服务商）的 `{ kind, issued, passed, failed, escalated, fallback }`。`slider`、`click` 和 `rotate` 的 `failed` 只计答错。`puzzle` 另含 `expired`、`used`、`unsupported`、`overload`、`error`、`alternative`（主动切换次数）、`solve_ms`（成功解题总毫秒数） |
 | `ja3` | object 或 null | 仅指定 `siteId` 时返回。`enabled` 为当前设置，`approximate` 为 true。`top`（最多 50）与 `states` 均为 `{key,requests}[]`。`samples` 为状态计数之和，`coverage` 与 `missingRate` 在 0–1 之间，无样本为 null。`unsupportedNodes` 为缺少 `ja3-v1` 的活动节点数 |
 | `unsupportedNodes` | integer | 不支持 `stats-dims-v1` 的已启用节点数（给出 `siteId` 时为该网站所在集群的节点，否则为全部节点）；大于 0 时各维度不完整 |
 

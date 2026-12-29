@@ -12,6 +12,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import * as React from "react";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
+import { ChallengeSettingsButton } from "@/components/challenge-select";
 import { FormSelect, OptionSelect } from "@/components/form-select";
 import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/layout/form";
 import { NumberField } from "@/components/site/fields";
@@ -163,6 +164,7 @@ export function ConfigFields({
             }
             testId="rule-config-ccMaxLevel"
           />
+          {a.ccMaxLevel === "captcha" ? <ChallengeSettingsButton /> : null}
           {timeouts.map(([key, label, max]) => (
             <OptionalNumber
               key={key}

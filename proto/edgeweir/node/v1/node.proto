@@ -562,6 +562,10 @@ message MinuteStats {
   // failed (a wrong or rejected answer), escalated (a managed challenge
   // turned interactive) or fallback (a provider replaced by the built-in
   // image captcha). Added in v1.9.0 (feature challenge-v3).
+  // challenge-v4 adds slider, click and rotate. failed counts wrong answers
+  // only; fallback counts switches to the alternative. Additional outcomes:
+  // expired, used, unsupported, overload, error, alternative (user request),
+  // solve_ms (sum of elapsed milliseconds for successful solutions).
   map<string, uint64> challenge_outcomes = 28;
   // Requests that claimed a crawler of NodeConfig.ai_crawlers, per crawler
   // and verification, at most 256. Added in v1.9.0 (feature ai-crawlers-v1).

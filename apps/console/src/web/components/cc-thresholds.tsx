@@ -1,11 +1,6 @@
-import {
-  CC_PRESETS,
-  type CcThresholds,
-  CHALLENGE_TYPES,
-  type ChallengeType,
-} from "@edgeweir/contract";
+import { CC_PRESETS, type CcThresholds, type ChallengeType } from "@edgeweir/contract";
 import { Input } from "@/components/arc/input/input";
-import { OptionSelect } from "@/components/form-select";
+import { ChallengeSelect, ChallengeSettingsButton } from "@/components/challenge-select";
 import { Field, FieldLabel } from "@/components/layout/form";
 import { PresetSelect, usePreset } from "@/components/preset-select";
 import { SwitchField } from "@/components/site/fields";
@@ -90,7 +85,12 @@ export function CcThresholdFields({
         {preset.choice === "custom" ? (
           <CustomThresholds prefix={prefix} value={value} onChange={onChange} disabled={disabled} />
         ) : (
-          <PresetReadout thresholds={fromCcDraft(value)} />
+          <>
+            <PresetReadout thresholds={fromCcDraft(value)} />
+            {value.maxLevel === "captcha" && !value.highPowInsteadOfCaptcha ? (
+              <ChallengeSettingsButton />
+            ) : null}
+          </>
         )}
       </div>
     </div>
@@ -128,17 +128,16 @@ function CustomThresholds({
   const levelId = `${prefix}-max-level`;
   return (
     <>
-      <Field data-disabled={disabled || undefined} className="col-span-full @2xl/cc:col-span-1">
-        <FieldLabel htmlFor={levelId}>{m.cc_max_level()}</FieldLabel>
-        <OptionSelect
+      <div className="col-span-full @2xl/cc:col-span-1">
+        <ChallengeSelect
+          label={m.cc_max_level()}
           id={levelId}
           value={value.maxLevel}
           disabled={disabled}
           testId={levelId}
-          options={CHALLENGE_TYPES.map((type) => ({ value: type, label: challengeLabel(type) }))}
           onChange={(maxLevel) => onChange({ ...value, maxLevel: maxLevel as ChallengeType })}
         />
-      </Field>
+      </div>
       {NUMBERS.map(([key, label, min, max, id]) => (
         // Inputs sit at the foot of their grid cell, so a row lines up when a label wraps.
         <Field key={key} data-disabled={disabled || undefined} className="justify-end">

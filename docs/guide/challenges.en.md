@@ -9,7 +9,7 @@ Make visitors pass a challenge first: by rule, per site or globally (Under Attac
 | Challenge | A verification page the node returns instead of the origin; passing it returns to the original URL. |
 | Level | Strength of a challenge, from low to high: cookie redirect (1), JavaScript (2), non-interactive challenge (3), interactive challenge (4). A pass of level L satisfies every requirement up to L. |
 | Managed challenge | Asks for interaction only when the node finds the visitor suspicious; otherwise passes as a non-interactive challenge. |
-| CAPTCHA provider | The CAPTCHA of the interactive challenge: the built-in image captcha or a third-party provider, per site or global. |
+| CAPTCHA provider | The CAPTCHA of the interactive challenge: a local challenge or a third-party provider, per site or global. |
 | Pass | Signed cookie issued after a challenge, bound to the site, the level, the client network and the User-Agent. |
 | Under Attack | Every GET/HEAD request without a valid pass is challenged first. Turned on per site, or for every site (global Under Attack). |
 | CC mitigation | Per-site policy that escalates automatically: a trigger that holds raises the level by one step, and the level falls one step after a cool-down. |
@@ -160,7 +160,8 @@ With **Challenge failure bans** on, an address (an IPv4 address, the `/64` of an
 
 | Item | Behavior |
 | --- | --- |
-| Counted as a failure | A wrong answer; a challenge token that is invalid, expired or already used |
+| Nodes with `challenge-v4` | Only confirmed wrong answers count. Invalid, expired or reused tokens, reissues after switching nodes, overload and server errors do not count |
+| Older nodes | Wrong answers and invalid, expired or reused tokens may count |
 | Not counted | Addresses on the global allow lists and the site's allow lists, the cluster's trusted proxies |
 | Node capability | `challenge-v2` |
 
@@ -185,11 +186,27 @@ The CAPTCHA of the interactive challenge. **Security → Interactive challenge**
 | --- | --- |
 | Follow global (default) | Uses **Interactive challenge** under **Protection settings → Protection** |
 | Built-in image | No third-party provider |
-| This site's own | The site's own provider and keys |
+| This site's own | A local mode or third-party provider selected for this site |
+
+### Built-in challenges
+
+Choose **Built-in** under **This site's own** or the global **Interactive challenge** and select a mode. Under Attack, rule challenges, managed escalation and CC share the site's level 4 settings. Platform rules use the matching site's provider. The explicit high-difficulty CC override still applies. Selecting a mode does not turn on Under Attack.
+
+| Mode | Visitor action |
+| --- | --- |
+| Built-in image | Enter the characters in the image. Works without scripts |
+| Slide the puzzle | Move the slider horizontally to align the piece |
+| Select text in order | Select the characters in the requested order |
+| Rotate the image | Turn the image upright |
+
+Nodes generate puzzles locally without asset URLs or provider secrets. The alternative defaults to the built-in image. High-difficulty proof of work is also available. Both require level 4. If a puzzle is unavailable, use a same-level alternative or retry. Answers still go to `POST /.edgeweir/challenge/verify`. Switching modes never lowers the pass level or replays the original POST.
+
+Each affected cluster needs at least one active node. Every active node must report `challenge-v1`, `challenge-v3` and `challenge-v4`. Check the revision and node receipts after saving. Replacing a third-party provider clears its saved secret. To force the image on one site while keeping its provider, select **Built-in image** directly. Before downgrading, switch site and global puzzles back to the image, confirm application on every node and check that no candidate still requires the feature. Valid passes retain their original lifetime. Request a new puzzle when an old one expires.
+
+### Third-party verification
 
 | Provider | Site parameters | Secrets | Verification |
 | --- | --- | --- | --- |
-| Built-in image captcha | — | — | On the node |
 | Cloudflare Turnstile | Site key | Secret key | `challenges.cloudflare.com/turnstile/v0/siteverify` |
 | reCAPTCHA v2 | Site key | Secret key | `www.google.com/recaptcha/api/siteverify` |
 | reCAPTCHA v3 | Site key, minimum score (1–100, 50 by default) | Secret key | Same; the action must be `edgeweir_challenge` |

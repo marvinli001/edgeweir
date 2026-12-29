@@ -1526,6 +1526,7 @@ Each field is `{ available, reason }`: `available` is a boolean; when an active 
 | `accessLogsV2` | `access-logs-v2` | Access log options: always logging blocked requests, the query string, request headers and the peer address |
 | `imageConvert` | `image-convert-v1` | Image format conversion |
 | `challengeV3` | `challenge-v3` | The managed challenge and third-party interactive challenges |
+| `challengeV4` | `challenge-v1`, `challenge-v3`, `challenge-v4` | Slide, ordered text selection and rotation. Requires at least one active node, all supporting the three capabilities |
 | `markdown` | `markdown-v1` | Markdown for Agents |
 | `aiCrawl` | `ai-crawlers-v1` | AI crawl control: crawler actions, the managed robots.txt and pay per crawl |
 

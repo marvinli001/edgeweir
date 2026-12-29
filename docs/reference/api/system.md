@@ -683,7 +683,7 @@ bootstrap 在同一数据库事务内创建无密码的内部运营身份、默�
 
 无参数。
 
-响应：`{ underAttack, underAttackChallenge, eventRetentionDays }`，字段见 [`settings.setProtection`](#settingssetprotection)；从未保存时为 `false`、`js`、`30`。
+响应：`{ underAttack, underAttackChallenge, eventRetentionDays, provider, challengeV4Available }`，字段见 [`settings.setProtection`](#settingssetprotection)；从未保存时为 `false`、`js`、`30`。
 
 ### `settings.setProtection`
 
@@ -692,7 +692,8 @@ bootstrap 在同一数据库事务内创建无密码的内部运营身份、默�
 | 参数 | 位置 | 类型 | 必填 | 约束与默认值 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `underAttack` | body | boolean | 是 | — | 所有集群的所有网站开启 Under Attack |
-| `underAttackChallenge` | body | enum | 是 | `cookie302` / `js` / `pow` / `captcha` | 全局 Under Attack 的挑战类型 |
+| `underAttackChallenge` | body | enum | 是 | `cookie302` / `js` / `pow` / `captcha` / `managed` | 全局 Under Attack 的挑战类型 |
+| `interactive` | body | object | 否 | 省略时不变，与 `provider` 互斥 | [节点内置交互验证](security.md#节点内置交互验证) |
 | `eventRetentionDays` | body | integer | 是 | 7–365 | 安全事件保留天数 |
 
 `underAttack` 改变，或 `underAttack` 为 `true` 时 `underAttackChallenge` 改变，为所有集群发布配置版本。

@@ -750,6 +750,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `0099_numerous_polaris` | `origin_pool.stream_policies` 保存按主机、路径与方法匹配的流式策略，默认空数组 |
 | `0100_spotty_switch` | 新增 `key_network_policy`，不修改旧密钥和 Better Auth 表结构 |
 | `0101_strange_ink` | 网站 JA3 记录与统计开关、访问日志的可空指纹与状态、按站点保留的有界指纹排名和状态计数 |
+| `0102_bored_zaran` | `challenge_provider` 新增 `builtin_kind` 和 `alternative`。本地新题型要求 `challenge-v4`，仅用 `ChallengeProvider` 字段 9 和 10 指定题型与备用方式，不带凭据。默认图片仍省略 `SiteProtection.interactive` |
 
 ## 构建产物
 

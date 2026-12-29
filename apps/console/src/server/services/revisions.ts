@@ -12,6 +12,8 @@ import {
   usesChallengeKeys,
 } from "@edgeweir/config-compiler";
 import {
+  BUILTIN_CHALLENGE_FEATURES,
+  CHALLENGE_V4_FEATURE,
   JA3_FEATURE,
   type ReasonParams,
   type Revision,
@@ -28,7 +30,12 @@ import { and, desc, eq, getTableColumns, inArray, lt, ne, notInArray, or, sql } 
 import { fail } from "../lib/errors";
 import { CONFIG_CHANNEL } from "../lib/events";
 import { lockClusterPublish } from "../lib/locks";
-import { assertNodeFeatures, assertStreamSupport, wafCategoryModes } from "../lib/node-features";
+import {
+  assertNodeFeatures,
+  assertStreamSupport,
+  puzzleSupport,
+  wafCategoryModes,
+} from "../lib/node-features";
 import { isOnline } from "../lib/node-online";
 import { deleteInBatches } from "../lib/retention";
 import { type Actor, recordAudit, systemActor } from "./audit";
@@ -200,6 +207,19 @@ export async function insertRevision(
   }
   const previous = latest && decodeNodeConfig(latest.ir);
   const previousFeatures = new Set(previous ? nodeRequirements(previous) : []);
+  if (config.requiredFeatures.includes(CHALLENGE_V4_FEATURE)) {
+    const puzzles = (c: NodeConfig | undefined) =>
+      new Map(
+        c?.sites
+          .filter((s) => s.protection?.interactive?.kind === "builtin")
+          .map((s) => [s.id, s.protection?.interactive]),
+      );
+    const old = puzzles(previous);
+    const next = puzzles(config);
+    // Recovery after capability loss may take one save per site.
+    if (next.size >= old.size || [...next].some(([id, p]) => !isDeepStrictEqual(p, old.get(id))))
+      await puzzleSupport(tx, [clusterId], true);
+  }
   if (config.requiredFeatures.includes(JA3_FEATURE) && !onlyRemovesJa3(previous, config))
     await assertNodeFeatures(tx, [clusterId], [JA3_FEATURE], "Active nodes lack JA3 support");
   if (config.requiredFeatures.includes(STREAM_POLICIES_FEATURE)) {
@@ -429,14 +449,22 @@ export async function missingAdmissionFeature(
   clusterId: string,
   supported: readonly string[],
 ) {
-  const missing = [STREAM_POLICIES_FEATURE, JA3_FEATURE].filter((f) => !supported.includes(f));
+  const missing = [STREAM_POLICIES_FEATURE, JA3_FEATURE, ...BUILTIN_CHALLENGE_FEATURES].filter(
+    (f) => !supported.includes(f),
+  );
   if (!missing.length) return;
   await lockClusterPublish(tx, clusterId);
   const { stable, candidate } = await rolloutTargets(tx, clusterId);
   for (const row of [stable, candidate]) {
     if (!row) continue;
     const required = decodeNodeConfig(row.ir).requiredFeatures;
-    const feature = missing.find((f) => required.includes(f));
+    const feature = missing.find(
+      (f) =>
+        required.includes(f) &&
+        (f === STREAM_POLICIES_FEATURE ||
+          f === JA3_FEATURE ||
+          required.includes(CHALLENGE_V4_FEATURE)),
+    );
     if (feature) return feature;
   }
 }

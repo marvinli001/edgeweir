@@ -1526,6 +1526,7 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `accessLogsV2` | `access-logs-v2` | 访问日志选项：总记录被拦截的请求、查询串、请求头与对端地址 |
 | `imageConvert` | `image-convert-v1` | 图片格式转换 |
 | `challengeV3` | `challenge-v3` | 托管挑战与第三方交互式挑战 |
+| `challengeV4` | `challenge-v1`, `challenge-v3`, `challenge-v4` | 滑块拼合、文字顺序点选、图片旋转。须有活动节点且全部支持这三项能力 |
 | `markdown` | `markdown-v1` | 面向代理的 Markdown |
 | `aiCrawl` | `ai-crawlers-v1` | AI 爬虫管理：爬虫动作、托管 robots.txt 与按抓取付费 |
 

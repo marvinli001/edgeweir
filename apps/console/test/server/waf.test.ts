@@ -72,6 +72,7 @@ const ALL_FEATURES = [
   "markdown-v1",
   "ai-crawlers-v1",
   "challenge-v3",
+  "challenge-v4",
 ];
 
 /** A change without the operator behind it (service accounts, background jobs). */
@@ -192,6 +193,7 @@ describe("Brotli, Zstandard and OWASP CRS on the console side", async () => {
       rulesBody: available,
       challengeV2: available,
       challengeV3: available,
+      challengeV4: available,
       accessLogsV2: available,
       imageConvert: available,
       markdown: available,
@@ -378,6 +380,7 @@ describe("Brotli, Zstandard and OWASP CRS on the console side", async () => {
       rulesBody: unavailable,
       challengeV2: unavailable,
       challengeV3: unavailable,
+      challengeV4: unavailable,
       accessLogsV2: unavailable,
       imageConvert: unavailable,
       markdown: unavailable,

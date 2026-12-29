@@ -4,6 +4,7 @@ import {
   type CcThresholds,
   CHALLENGE_PROVIDER_SECRETS,
   CHALLENGE_TEXT_DEFAULTS,
+  type ChallengeProviderInput,
   type ChallengeText,
   ccTemplate,
   challengeText,
@@ -26,6 +27,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { MasterKey } from "../lib/envelope";
 import { fail } from "../lib/errors";
 import { lockCcTemplate, lockProtectionSettings } from "../lib/locks";
+import { puzzleSupport } from "../lib/node-features";
 import type { Actor } from "./audit";
 import { noteOperatorUnderAttack } from "./auto-mitigation";
 import {
@@ -245,11 +247,15 @@ export async function updateSiteProtection(
   ctx: { actor: Actor; masterKey?: MasterKey },
 ): Promise<SiteProtection> {
   return db.transaction(async (tx) => {
+    if (input.interactive || input.interactiveProvider) await lockProtectionSettings(tx, "shared");
     const site = await findSite(tx, input.id, true);
     const template = await getCcTemplate(tx);
     const row = await protectionRow(tx, site.id, true);
     const providersBefore = await providerViews(tx, site.id);
     const before = toDto(site.id, row, template, PROTECTION_SETTINGS_DEFAULTS, providersBefore);
+    const providerInput: ChallengeProviderInput | undefined = input.interactive
+      ? { kind: "builtin", interactive: input.interactive }
+      : input.provider;
     const next = {
       underAttack: input.underAttack ?? before.underAttack,
       underAttackChallenge: input.underAttackChallenge ?? before.underAttackChallenge,
@@ -263,15 +269,28 @@ export async function updateSiteProtection(
       failureBanEnabled: (input.failureBan ?? before.failureBan).enabled,
       failureThreshold: (input.failureBan ?? before.failureBan).threshold,
       failureBanSeconds: (input.failureBan ?? before.failureBan).banSeconds,
-      interactiveProvider: input.interactiveProvider ?? before.interactiveProvider,
+      interactiveProvider: input.interactive
+        ? "site"
+        : (input.interactiveProvider ?? before.interactiveProvider),
     };
-    const provider = input.provider
-      ? await saveProvider(tx, ctx.masterKey, site.id, input.provider)
+    const provider = providerInput
+      ? await saveProvider(tx, ctx.masterKey, site.id, providerInput)
       : providersBefore.provider;
     if (next.interactiveProvider === "site" && provider.kind !== "builtin" && !provider.secretSet)
       fail("CHALLENGE_PROVIDER_SECRET_REQUIRED", "the site's provider has no secret", {
         fields: CHALLENGE_PROVIDER_SECRETS[provider.kind].join(", "),
       });
+    // Disabled sites and dormant overrides may be absent from the compiled revision.
+    if (input.interactiveProvider || providerInput) {
+      const local =
+        providerInput?.interactive ??
+        (next.interactiveProvider === "global"
+          ? providersBefore.globalProvider.interactive
+          : next.interactiveProvider === "site"
+            ? provider.interactive
+            : undefined);
+      if (local && local.kind !== "image") await puzzleSupport(tx, [site.clusterId], true);
+    }
     if (next.powHighDifficulty < next.powDifficulty)
       fail(
         "PROTECTION_POW_DIFFICULTY",
@@ -311,11 +330,22 @@ export async function updateSiteProtection(
   });
 }
 
+const globalProviderClusters = (db: Executor) =>
+  db
+    .selectDistinct({ id: schema.site.clusterId })
+    .from(schema.site)
+    .leftJoin(schema.siteProtection, eq(schema.siteProtection.siteId, schema.site.id))
+    .where(sql`coalesce(${schema.siteProtection.interactiveProvider}, 'global') = 'global'`);
+
 /** The platform protection with the global interactive provider. */
 export async function getProtectionSettingsView(db: Executor): Promise<ProtectionSettingsView> {
   return {
     ...(await getProtectionSettings(db)),
     provider: providerView(await providerRow(db, null)),
+    challengeV4Available: await puzzleSupport(
+      db,
+      (await globalProviderClusters(db)).map((c) => c.id),
+    ),
   };
 }
 
@@ -334,7 +364,10 @@ export async function setProtectionSettings(
   return db.transaction(async (tx) => {
     await lockProtectionSettings(tx);
     const before = await getProtectionSettings(tx);
-    const { provider: providerInput, ...settings } = input;
+    const { provider: widget, interactive, ...settings } = input;
+    const providerInput: ChallengeProviderInput | undefined = interactive
+      ? { kind: "builtin", interactive }
+      : widget;
     const providerBefore = providerView(await providerRow(tx, null, true));
     const provider = providerInput
       ? await saveProvider(tx, masterKey, null, providerInput)
@@ -343,6 +376,12 @@ export async function setProtectionSettings(
       JSON.stringify(auditedProvider(provider)) !==
         JSON.stringify(auditedProvider(providerBefore)) ||
       provider.updatedAt !== providerBefore.updatedAt;
+    const followers = await globalProviderClusters(tx);
+    const challengeV4Available = await puzzleSupport(
+      tx,
+      followers.map((c) => c.id),
+      providerChanged && !!provider.interactive && provider.interactive.kind !== "image",
+    );
     const saved = await protectionSetting.write(tx, actor, settings as ProtectionSettings, {
       before,
       afterWrite: async () => {
@@ -352,13 +391,7 @@ export async function setProtectionSettings(
         const clusters = all
           ? await tx.select({ id: schema.cluster.id }).from(schema.cluster)
           : providerChanged
-            ? await tx
-                .selectDistinct({ id: schema.site.clusterId })
-                .from(schema.site)
-                .leftJoin(schema.siteProtection, eq(schema.siteProtection.siteId, schema.site.id))
-                .where(
-                  sql`coalesce(${schema.siteProtection.interactiveProvider}, 'global') = 'global'`,
-                )
+            ? followers
             : [];
         if (clusters.length)
           await publishClusters(
@@ -374,7 +407,7 @@ export async function setProtectionSettings(
           : {};
       },
     });
-    return { ...saved, provider };
+    return { ...saved, provider, challengeV4Available };
   });
 }
 

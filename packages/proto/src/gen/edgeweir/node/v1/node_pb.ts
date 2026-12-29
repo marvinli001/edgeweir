@@ -1419,6 +1419,10 @@ export type MinuteStats = Message<"edgeweir.node.v1.MinuteStats"> & {
    * failed (a wrong or rejected answer), escalated (a managed challenge
    * turned interactive) or fallback (a provider replaced by the built-in
    * image captcha). Added in v1.9.0 (feature challenge-v3).
+   * challenge-v4 adds slider, click and rotate. failed counts wrong answers
+   * only; fallback counts switches to the alternative. Additional outcomes:
+   * expired, used, unsupported, overload, error, alternative (user request),
+   * solve_ms (sum of elapsed milliseconds for successful solutions).
    *
    * @generated from field: map<string, uint64> challenge_outcomes = 28;
    */

@@ -550,7 +550,8 @@
 | --- | --- | --- | --- | --- | --- |
 | `id` | path | uuid | 是 | — | 网站 ID |
 | `underAttack` | body | boolean | 否 | 省略时不变 | 网站的 Under Attack |
-| `underAttackChallenge` | body | enum | 否 | `cookie302` / `js` / `pow` / `captcha`；省略时不变 | Under Attack 的挑战类型 |
+| `underAttackChallenge` | body | enum | 否 | `cookie302` / `js` / `pow` / `captcha` / `managed`；省略时不变 | Under Attack 的挑战类型 |
+| `interactive` | body | object | 否 | 与 `provider` 互斥 | [节点内置交互验证](#节点内置交互验证) |
 | `passTtlSeconds` | body | integer | 否 | 300–86400；省略时不变 | 通行凭证有效期（秒） |
 | `powDifficulty` | body | integer | 否 | 8–24；省略时不变 | 工作量证明难度（前导零位数） |
 | `powHighDifficulty` | body | integer | 否 | 8–26，合并后不低于 `powDifficulty`；省略时不变 | 高难度工作量证明 |
@@ -614,6 +615,19 @@
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | 网站不存在 |
 
+### 节点内置交互验证
+
+以下请求体用于 `PATCH /sites/{id}/protection`。`PUT /settings/protection` 还须提供三个必填平台字段。
+
+```json
+{"interactive":{"provider":"builtin","kind":"rotate","alternative":"image"}}
+```
+
+- `interactive` 替换服务商。站点自动选择 `interactiveProvider: "site"`，可省略选择器或显式传 `site`。不能同时传同级 `provider`。服务商表单也可使用 `provider.kind: "builtin"` 和同结构的 `provider.interactive`。
+- `interactive` 内的 `provider` 固定为 `builtin`，`kind` 必填，取 `image`、`slider`、`click`、`rotate`。`alternative` 可选，取 `image`（新题型默认）或 `pow_high`（级别 4，图片的唯一备用方式和默认值）。额外字段、URL、密钥、低等级备用方式返回 400。整体省略保持原服务商。只传 `{"provider":{"kind":"builtin"}}` 恢复原图片。
+- 从 `provider.interactive` 或 `globalProvider.interactive` 读取规范化后的内置设置。`interactiveProvider: "builtin"` 始终强制使用原图片。替换服务商会清除被替换的密钥。仅更改选择器会保留本站原服务商。
+- 网站查 `sites.features` 的 `challengeV4.available`，全局查 `settings.protection` 的 `challengeV4Available`。每个受影响集群须有活动节点，且均支持 `challenge-v1`、`challenge-v3` 和 `challenge-v4`。能力不足返回 409 `NODE_CAPABILITY_REQUIRED`，设置不生效。相同设置不产生新修订，鉴权与审计沿用原接口。
+
 ### 托管挑战与验证码服务商
 
 | 字段 | 说明 |
@@ -621,7 +635,7 @@
 | `underAttackChallenge` | 网站与全局另可取 `managed`（托管挑战）；CC 级别与灰名单不接受 |
 | `interactiveProvider` | `PATCH /sites/{id}/protection`：`global`（默认，跟随全局）、`builtin`（内置图片验证码）、`site`（本站的 `provider`） |
 | `provider` | `PATCH /sites/{id}/protection` 为本站服务商，`PUT /settings/protection` 为全局服务商：`kind`（`builtin`、`turnstile`、`recaptcha_v2`、`recaptcha_v3`、`recaptcha_enterprise`、`tencent`、`aliyun`、`geetest`）、`siteKey`（1–128 个字母、数字、`_.-`，`builtin` 以外必填）、`minScore`（1–100，默认 50，`recaptcha_v3` 与 `recaptcha_enterprise`）、`projectId`（`recaptcha_enterprise` 必填）、`region`（`cn` / `sgp`）与 `prefix`（`aliyun`，`prefix` 必填）、`secret`（见下表；省略的字段保留同类服务商已保存的值） |
-| 响应 | `protection.*` 另有 `interactiveProvider`、`provider`、`globalProvider`，`settings.protection` 另有 `provider`：`{ kind, siteKey, minScore, projectId, region, prefix, secretSet, updatedAt }`，从不返回密钥 |
+| 响应 | `protection.*` 另有 `interactiveProvider`、`provider`、`globalProvider`，`settings.protection` 另有 `provider`：`{ kind, siteKey, minScore, projectId, region, prefix, interactive?, secretSet, updatedAt }`，从不返回密钥 |
 
 | `kind` | `secret` 字段 |
 | --- | --- |

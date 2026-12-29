@@ -5,6 +5,8 @@ import {
   MAX_STATS_COUNTRIES,
   MAX_STATS_TOP,
   nodeSupportsFeature,
+  PUZZLE_KINDS,
+  PUZZLE_OUTCOMES,
   STATS_DIMS_FEATURE,
   type StatsDimensions,
   type StatsDimensionsInput,
@@ -139,8 +141,7 @@ export async function statsDimensions(
 /** Each challenge kind's outcomes (challenge_outcomes keys `<kind>:<outcome>`), kinds with none left out. */
 function challengeOutcomesByKind(counts: Counts | undefined) {
   return CHALLENGE_OUTCOME_KINDS.flatMap((kind) => {
-    const at = (outcome: (typeof CHALLENGE_OUTCOMES)[number]) =>
-      counts?.get(`${kind}:${outcome}`) ?? 0;
+    const at = (outcome: string) => counts?.get(`${kind}:${outcome}`) ?? 0;
     const row = {
       kind,
       issued: at("issued"),
@@ -149,6 +150,15 @@ function challengeOutcomesByKind(counts: Counts | undefined) {
       escalated: at("escalated"),
       fallback: at("fallback"),
     };
-    return CHALLENGE_OUTCOMES.some((outcome) => row[outcome] > 0) ? [row] : [];
+    const puzzle = PUZZLE_KINDS.some((k) => k === kind)
+      ? (Object.fromEntries(PUZZLE_OUTCOMES.map((key) => [key, at(key)])) as Record<
+          (typeof PUZZLE_OUTCOMES)[number],
+          number
+        >)
+      : undefined;
+    return CHALLENGE_OUTCOMES.some((outcome) => row[outcome] > 0) ||
+      (puzzle && Object.values(puzzle).some(Boolean))
+      ? [{ ...row, puzzle }]
+      : [];
   });
 }

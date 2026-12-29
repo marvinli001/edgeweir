@@ -821,6 +821,7 @@ function protectionOf(site: Site): SiteProtection {
         interactiveProvider: "site",
         provider: {
           ...CHALLENGE_PROVIDER_DEFAULTS,
+          interactive: undefined,
           kind: "turnstile",
           siteKey: "0x4AAAAAAABkMYinukE8nzY",
           secretSet: true,

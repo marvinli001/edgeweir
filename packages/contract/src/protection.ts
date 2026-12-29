@@ -17,8 +17,8 @@ const challengeType = z.enum(challengeTypes);
 const challengeKind = z.enum(challengeKinds);
 
 /**
- * Widgets of the interactive challenge (the captcha level). builtin is the node's own image
- * captcha; the others are verified by the node agent with the provider, and when the provider
+ * Widgets of the interactive challenge (the captcha level). The builtin modes run locally.
+ * Other providers are verified by the node agent. When a provider
  * cannot be reached the node serves the built-in image instead (challenge-v3).
  */
 export const CHALLENGE_PROVIDER_KINDS = [
@@ -61,10 +61,28 @@ const secretValue = z
   .max(512)
   .refine((v) => /^[\x21-\x7e]+$/.test(v), "printable characters without blanks");
 
+export const PUZZLE_KINDS = ["slider", "click", "rotate"] as const;
+export const BUILTIN_CHALLENGE_KINDS = ["image", ...PUZZLE_KINDS] as const;
+export const CHALLENGE_ALTERNATIVES = ["image", "pow_high"] as const;
+
+/** Both alternatives issue level 4 passes. Image retains its existing high PoW path. */
+export const builtinChallenge = z
+  .strictObject({
+    provider: z.literal("builtin"),
+    kind: z.enum(BUILTIN_CHALLENGE_KINDS),
+    alternative: z.enum(CHALLENGE_ALTERNATIVES).optional(),
+  })
+  .refine((v) => v.kind !== "image" || v.alternative !== "image", {
+    path: ["alternative"],
+    message: "choose a different challenge",
+  });
+export type BuiltinChallenge = z.infer<typeof builtinChallenge>;
+
 /** Settings of an interactive provider; secret fields are only written. */
 export const challengeProviderInput = z
   .object({
     kind: challengeProviderKind,
+    interactive: builtinChallenge.optional(),
     siteKey: z.string().trim().max(128).default(""),
     /** recaptcha_v3 and recaptcha_enterprise. */
     minScore: z.number().int().min(MIN_SCORE_RANGE.min).max(MIN_SCORE_RANGE.max).optional(),
@@ -85,7 +103,13 @@ export const challengeProviderInput = z
     secret: z.record(z.string(), secretValue).optional(),
   })
   .superRefine((p, ctx) => {
-    if (p.kind === "builtin") return;
+    if (p.kind === "builtin") {
+      if (p.secret || p.siteKey)
+        ctx.addIssue({ code: "custom", message: "builtin has no credentials", path: ["secret"] });
+      return;
+    }
+    if (p.interactive)
+      ctx.addIssue({ code: "custom", message: "builtin only", path: ["interactive"] });
     if (!providerKey.safeParse(p.siteKey).success)
       ctx.addIssue({ code: "custom", message: "a site key is required", path: ["siteKey"] });
     if (p.kind === "recaptcha_enterprise" && !p.projectId)
@@ -100,6 +124,7 @@ export const challengeProviderInput = z
 
 /** An interactive provider as read: public settings and whether the secret is saved. */
 const challengeProvider = z.object({
+  interactive: builtinChallenge.optional(),
   kind: challengeProviderKind,
   siteKey: z.string(),
   minScore: z.number().int(),
@@ -112,6 +137,7 @@ const challengeProvider = z.object({
 });
 export const CHALLENGE_PROVIDER_DEFAULTS: ChallengeProvider = {
   kind: "builtin",
+  interactive: { provider: "builtin", kind: "image", alternative: "pow_high" },
   siteKey: "",
   minScore: MIN_SCORE_DEFAULT,
   projectId: "",
@@ -331,34 +357,45 @@ const siteProtection = z.object({
 });
 
 /** Changes only the fields given; `cc` fields merge into the saved policy. */
-export const siteProtectionUpdateInput = z.object({
-  id: uuid,
-  underAttack: z.boolean().optional(),
-  underAttackChallenge: challengeKind.optional(),
-  passTtlSeconds: z.number().int().min(PASS_TTL_RANGE.min).max(PASS_TTL_RANGE.max).optional(),
-  powDifficulty: z
-    .number()
-    .int()
-    .min(POW_DIFFICULTY_RANGE.min)
-    .max(POW_DIFFICULTY_RANGE.max)
-    .optional(),
-  /** At least powDifficulty. */
-  powHighDifficulty: z
-    .number()
-    .int()
-    .min(POW_HIGH_DIFFICULTY_RANGE.min)
-    .max(POW_HIGH_DIFFICULTY_RANGE.max)
-    .optional(),
-  cc: siteCcPolicy.partial().optional(),
-  logJa4: z.boolean().optional(),
-  allowVerifiedBots: z.boolean().optional(),
-  /** Replaces the texts. */
-  challengeText: challengeText.optional(),
-  failureBan: failureBan.optional(),
-  interactiveProvider: interactiveProviderChoice.optional(),
-  /** Replaces the site's own provider; secret fields left out keep the saved ones of the same kind. */
-  provider: challengeProviderInput.optional(),
-});
+export const siteProtectionUpdateInput = z
+  .object({
+    id: uuid,
+    underAttack: z.boolean().optional(),
+    underAttackChallenge: challengeKind.optional(),
+    passTtlSeconds: z.number().int().min(PASS_TTL_RANGE.min).max(PASS_TTL_RANGE.max).optional(),
+    powDifficulty: z
+      .number()
+      .int()
+      .min(POW_DIFFICULTY_RANGE.min)
+      .max(POW_DIFFICULTY_RANGE.max)
+      .optional(),
+    /** At least powDifficulty. */
+    powHighDifficulty: z
+      .number()
+      .int()
+      .min(POW_HIGH_DIFFICULTY_RANGE.min)
+      .max(POW_HIGH_DIFFICULTY_RANGE.max)
+      .optional(),
+    cc: siteCcPolicy.partial().optional(),
+    logJa4: z.boolean().optional(),
+    allowVerifiedBots: z.boolean().optional(),
+    /** Replaces the texts. */
+    challengeText: challengeText.optional(),
+    failureBan: failureBan.optional(),
+    interactiveProvider: interactiveProviderChoice.optional(),
+    /** Replaces the site's own provider; secret fields left out keep the saved ones of the same kind. */
+    provider: challengeProviderInput.optional(),
+    interactive: builtinChallenge.optional(),
+  })
+  .refine(
+    (v) =>
+      !v.interactive ||
+      (!v.provider && (!v.interactiveProvider || v.interactiveProvider === "site")),
+    {
+      path: ["interactive"],
+      message: "use one site provider",
+    },
+  );
 
 /** Platform protection (system setting `protection_settings`). */
 export const protectionSettings = z.object({
@@ -372,11 +409,20 @@ export const protectionSettings = z.object({
     .max(EVENT_RETENTION_RANGE.max),
 });
 /** The platform protection with the global interactive provider, as read. */
-export const protectionSettingsView = protectionSettings.extend({ provider: challengeProvider });
-/** Platform protection changes; `provider` replaces the global interactive provider. */
-export const protectionSettingsInput = protectionSettings.extend({
-  provider: challengeProviderInput.optional(),
+export const protectionSettingsView = protectionSettings.extend({
+  provider: challengeProvider,
+  challengeV4Available: z.boolean(),
 });
+/** Platform protection changes; `provider` replaces the global interactive provider. */
+export const protectionSettingsInput = protectionSettings
+  .extend({
+    provider: challengeProviderInput.optional(),
+    interactive: builtinChallenge.optional(),
+  })
+  .refine((v) => !v.interactive || !v.provider, {
+    path: ["interactive"],
+    message: "use one global provider",
+  });
 export const PROTECTION_SETTINGS_DEFAULTS: ProtectionSettings = {
   underAttack: false,
   underAttackChallenge: "js",

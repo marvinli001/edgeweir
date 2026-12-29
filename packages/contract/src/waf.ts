@@ -298,6 +298,7 @@ export const siteFeatures = z.object({
   challengeV2: featureAvailability,
   /** The managed challenge and third-party interactive providers. */
   challengeV3: featureAvailability,
+  challengeV4: featureAvailability,
   /**
    * The site's access log options: always logging blocked requests, the query string, request
    * headers and the peer address (access-logs-v2).

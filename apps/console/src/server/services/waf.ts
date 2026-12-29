@@ -31,6 +31,7 @@ import {
 import {
   type AnalyticsRange,
   API_SECURITY_FEATURE,
+  BUILTIN_CHALLENGE_FEATURES,
   CLIENT_IP_FEATURE,
   CRS_EVALUATION_FILES,
   CRS_LEVELS,
@@ -311,6 +312,9 @@ export async function siteFeatures(db: Executor, siteId: string): Promise<SiteFe
     rulesBody: byNodes(RULES_BODY_FEATURE),
     challengeV2: byNodes(CHALLENGE_V2_FEATURE),
     challengeV3: byNodes(CHALLENGE_V3_FEATURE),
+    challengeV4: nodes.length
+      ? byNodes(...BUILTIN_CHALLENGE_FEATURES)
+      : { available: false, reason: "nodes" },
     accessLogsV2: byNodes(ACCESS_LOGS_V2_FEATURE),
     imageConvert: byNodes(IMAGE_CONVERT_FEATURE),
     markdown: byNodes(MARKDOWN_FEATURE),

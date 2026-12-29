@@ -1,4 +1,5 @@
 import {
+  BUILTIN_CHALLENGE_FEATURES,
   nodeSupportsFeature,
   STREAM_POLICIES_FEATURE,
   WAF_CATEGORY_FEATURE,
@@ -21,6 +22,38 @@ export async function wafCategoryModes(
   const all = (feature: string) => nodes.every((n) => nodeSupportsFeature(n.features, feature));
   if (!nodes.length || !all("modsecurity-v1") || !all(WAF_CATEGORY_FEATURE)) return [];
   return all(WAF_OBSERVE_FEATURE) ? ["standard", "strict", "observe"] : ["standard", "strict"];
+}
+
+/** A new puzzle needs a positive capability report in every affected cluster. */
+export async function puzzleSupport(db: Executor, clusterIds: string[], required = false) {
+  const nodes = await db
+    .select({
+      name: schema.node.name,
+      cluster: schema.node.clusterId,
+      features: schema.node.supportedFeatures,
+    })
+    .from(schema.node)
+    .where(
+      and(
+        eq(schema.node.status, "active"),
+        clusterIds.length ? inArray(schema.node.clusterId, clusterIds) : undefined,
+      ),
+    );
+  const covered = new Set(nodes.map((node) => node.cluster));
+  const missing = nodes.filter((node) =>
+    BUILTIN_CHALLENGE_FEATURES.some((f) => !nodeSupportsFeature(node.features, f)),
+  );
+  const available =
+    nodes.length > 0 && !missing.length && clusterIds.every((id) => covered.has(id));
+  if (required && !available)
+    fail("NODE_CAPABILITY_REQUIRED", "Active nodes must support local interactive challenges", {
+      features: BUILTIN_CHALLENGE_FEATURES.join(", "),
+      nodes: missing
+        .slice(0, 5)
+        .map((node) => node.name)
+        .join(", "),
+    });
+  return available;
 }
 
 export function assertGeoFeatures(tx: Executor, clusterIds: string[], features: string[]) {

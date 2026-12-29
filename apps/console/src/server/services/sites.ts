@@ -44,7 +44,7 @@ import { readCacheKey } from "../lib/cache-key";
 import type { MasterKey } from "../lib/envelope";
 import { fail } from "../lib/errors";
 import { assertHostHeader } from "../lib/host-header";
-import { lockClusterPublish, lockDomains, lockStats } from "../lib/locks";
+import { lockClusterPublish, lockDomains, lockProtectionSettings, lockStats } from "../lib/locks";
 import { assertStreamSupport } from "../lib/node-features";
 import { readActiveHealthCheck, readSessionAffinity } from "../lib/pool-settings";
 import { readContentSettings } from "../lib/site-content";
@@ -815,6 +815,7 @@ export async function createSite(
   // Without a name the site is called after its first domain.
   const name = input.name ?? (input.domains[0] ?? "").slice(0, 100);
   return db.transaction(async (tx) => {
+    await lockProtectionSettings(tx, "shared");
     const clusterId = input.clusterId ?? (await defaultClusterId(tx));
     const [clusterRow] = await tx
       .select({ id: schema.cluster.id })

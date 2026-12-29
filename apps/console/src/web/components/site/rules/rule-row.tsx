@@ -6,6 +6,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import * as React from "react";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
+import { ChallengeSelect, ChallengeSettingsButton } from "@/components/challenge-select";
 import { FormSelect } from "@/components/form-select";
 import { ExpressionEditor, GeoLocks } from "@/components/site/expression-editor";
 import { SwitchField } from "@/components/site/fields";
@@ -28,7 +29,6 @@ import { actionLabel, kinds, LocksContext, v2Kinds } from "@/components/site/rul
 import { useSortableRow } from "@/components/sortable-list";
 import { geoRuleLocked } from "@/lib/geoip";
 import { m } from "@/lib/i18n";
-import { challengeKindOptions } from "@/lib/protection";
 import {
   type Action,
   CHALLENGE_V3_KINDS,
@@ -219,13 +219,14 @@ function ActionFields({
       return <RespondFields id={id} action={a} onChange={onChange} />;
     case "skip":
       return <SkipFields id={id} action={a} onChange={onChange} />;
+    case "managed_challenge":
+      return <ChallengeSettingsButton />;
     case "challenge":
       return (
-        <FormSelect
+        <ChallengeSelect
           id={`challenge-${id}`}
           label={m.rules_challenge_type()}
           value={a.type}
-          options={challengeKindOptions(false)}
           onChange={(type) => onChange({ ...a, type: type as ChallengeType })}
         />
       );

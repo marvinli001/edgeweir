@@ -539,7 +539,12 @@ async function restoreProtection(
   const challenges =
     platform.underAttack ||
     rules.some((rule) => rule.action?.kind === "challenge" || rule.action?.underAttack === true) ||
-    restored.sites.some((site) => site.protection?.underAttack || site.protection?.cc?.enabled);
+    restored.sites.some(
+      (site) =>
+        site.protection?.underAttack ||
+        site.protection?.cc?.enabled ||
+        site.protection?.interactive?.kind === "builtin",
+    );
   const affinity = restored.sites.some((site) => site.originPool?.sessionAffinity);
   const keys = challenges || affinity ? await ensureChallengeKeys(tx, clusterId) : [];
   restored.challengeKeys = keys.map((key) => create(ChallengeKeyRefSchema, key));

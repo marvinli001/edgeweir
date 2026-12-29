@@ -365,6 +365,38 @@ describe("challenges and CC mitigation", () => {
     expect(unused.contentHash).toBe(plain.contentHash);
   });
 
+  it.each(["slider", "click", "rotate"] as const)(
+    "round-trips %s and clears it in a delta",
+    (builtinKind) => {
+      const interactive = { kind: "builtin", builtinKind, alternative: "image" } as const;
+      const input = { clusterId: "c", challengeKeys: keys };
+      const plain = compileNodeConfig({ ...input, sites: [site("a")] }, 1n);
+      const puzzle = compileNodeConfig(
+        {
+          ...input,
+          sites: [site("a", { protection: { ...DEFAULT_SITE_PROTECTION, interactive } })],
+        },
+        2n,
+      );
+      expect(puzzle.requiredFeatures).toEqual(
+        expect.arrayContaining(["challenge-v1", "challenge-v3", "challenge-v4"]),
+      );
+      expect(
+        decodeNodeConfig(encodeNodeConfig(puzzle)).sites[0]?.protection?.interactive,
+      ).toMatchObject({
+        ...interactive,
+        credentialId: "",
+        credentialVersion: 0n,
+        siteKey: "",
+      });
+      expect(applyNodeConfigDiff(plain, diffNodeConfig(plain, puzzle))).toEqual(puzzle);
+      const reset = compileNodeConfig({ ...input, sites: [site("a")] }, 3n);
+      expect(applyNodeConfigDiff(puzzle, diffNodeConfig(puzzle, reset))).toEqual(reset);
+      expect(reset.contentHash).toBe(plain.contentHash);
+      expect(refreshDerived(puzzle).requiredFeatures).toContain("challenge-v4");
+    },
+  );
+
   it("compiles Under Attack with the keys sorted by id and every site's protection", () => {
     const input = {
       clusterId: "c",

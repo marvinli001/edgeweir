@@ -1,5 +1,8 @@
 import {
   ALIYUN_REGIONS,
+  BUILTIN_CHALLENGE_KINDS,
+  type BuiltinChallenge,
+  CHALLENGE_ALTERNATIVES,
   CHALLENGE_PROVIDER_KINDS,
   CHALLENGE_PROVIDER_SECRETS,
   type ChallengeProvider,
@@ -12,15 +15,18 @@ import { Badge } from "@/components/arc/badge/badge";
 import { Input } from "@/components/arc/input/input";
 import { FormSelect } from "@/components/form-select";
 import { Field, FieldLabel } from "@/components/layout/form";
+import { SafetyNote } from "@/components/safety-note";
 import { NumberField } from "@/components/site/fields";
 import { m } from "@/lib/i18n";
-import { providerKindLabel } from "@/lib/protection";
+import { builtinLabel, providerKindLabel } from "@/lib/protection";
 
 type Region = (typeof ALIYUN_REGIONS)[number];
 
 /** An interactive provider being edited: numbers stay text, secrets start empty (write-only). */
 export interface ProviderDraft {
   kind: ChallengeProviderKind;
+  builtinKind: BuiltinChallenge["kind"];
+  alternative: (typeof CHALLENGE_ALTERNATIVES)[number];
   siteKey: string;
   minScore: string;
   projectId: string;
@@ -31,6 +37,8 @@ export interface ProviderDraft {
 
 export const toProviderDraft = (p: ChallengeProvider): ProviderDraft => ({
   kind: p.kind,
+  builtinKind: p.interactive?.kind ?? "image",
+  alternative: p.interactive?.alternative ?? "pow_high",
   siteKey: p.siteKey,
   minScore: String(p.minScore || MIN_SCORE_DEFAULT),
   projectId: p.projectId,
@@ -47,7 +55,12 @@ export function fromProviderDraft(
   d: ProviderDraft,
 ): ChallengeProviderInput & { siteKey: string; projectId: string; prefix: string } {
   const empty = { siteKey: "", projectId: "", prefix: "" };
-  if (d.kind === "builtin") return { kind: "builtin", ...empty };
+  if (d.kind === "builtin")
+    return {
+      kind: "builtin",
+      ...empty,
+      interactive: { provider: "builtin", kind: d.builtinKind, alternative: d.alternative },
+    };
   const secret = Object.fromEntries(
     CHALLENGE_PROVIDER_SECRETS[d.kind]
       .map((key) => [key, d.secret[key]?.trim() ?? ""] as const)
@@ -112,6 +125,7 @@ export function ChallengeProviderFields({
   id,
   draft,
   saved,
+  puzzles,
   disabled,
   onChange,
 }: {
@@ -119,6 +133,7 @@ export function ChallengeProviderFields({
   id: string;
   draft: ProviderDraft;
   saved: ChallengeProvider;
+  puzzles: boolean;
   disabled?: boolean;
   onChange: (draft: ProviderDraft) => void;
 }) {
@@ -140,7 +155,38 @@ export function ChallengeProviderFields({
         // Secrets belong to one kind: switching drops what was typed.
         onChange={(next) => set({ kind: next, secret: {} })}
       />
-      {kind === "builtin" ? null : (
+      {kind === "builtin" ? (
+        <>
+          <FormSelect
+            id={`${id}-mode`}
+            label={m.challenge_builtin_mode()}
+            value={draft.builtinKind}
+            disabled={disabled}
+            testId={`${id}-mode`}
+            options={BUILTIN_CHALLENGE_KINDS.filter(
+              (mode) => puzzles || mode === "image" || mode === saved.interactive?.kind,
+            ).map((value) => ({ value, label: builtinLabel(value) }))}
+            onChange={(builtinKind) =>
+              set({ builtinKind, alternative: builtinKind === "image" ? "pow_high" : "image" })
+            }
+          />
+          {draft.builtinKind !== "image" ? (
+            <FormSelect
+              id={`${id}-alternative`}
+              label={m.challenge_builtin_alternative()}
+              value={draft.alternative}
+              disabled={disabled || !puzzles}
+              testId={`${id}-alternative`}
+              options={CHALLENGE_ALTERNATIVES.map((value) => ({
+                value,
+                label: value === "image" ? builtinLabel(value) : m.challenge_builtin_pow_high(),
+              }))}
+              onChange={(alternative) => set({ alternative })}
+            />
+          ) : null}
+          {!puzzles ? <SafetyNote>{m.challenge_builtin_unavailable()}</SafetyNote> : null}
+        </>
+      ) : (
         <>
           <Field>
             <FieldLabel htmlFor={`${id}-site-key`}>{siteKeyLabel(kind)}</FieldLabel>

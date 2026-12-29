@@ -676,7 +676,7 @@ Response: as [`settings.bans`](#settingsbans).
 
 No parameters.
 
-Response: `{ underAttack, underAttackChallenge, eventRetentionDays }`, fields as in [`settings.setProtection`](#settingssetprotection); `false`, `js` and `30` until first saved.
+Response: `{ underAttack, underAttackChallenge, eventRetentionDays, provider, challengeV4Available }`, fields as in [`settings.setProtection`](#settingssetprotection); `false`, `js` and `30` until first saved.
 
 ### `settings.setProtection`
 
@@ -685,7 +685,8 @@ Response: `{ underAttack, underAttackChallenge, eventRetentionDays }`, fields as
 | Parameter | In | Type | Required | Constraints and default | Description |
 | --- | --- | --- | --- | --- | --- |
 | `underAttack` | body | boolean | yes | — | Under Attack for every site of every cluster |
-| `underAttackChallenge` | body | enum | yes | `cookie302` / `js` / `pow` / `captcha` | Challenge type of platform Under Attack |
+| `underAttackChallenge` | body | enum | yes | `cookie302` / `js` / `pow` / `captcha` / `managed` | Challenge type of platform Under Attack |
+| `interactive` | body | object | no | Omit to keep, mutually exclusive with `provider` | [Local interactive challenge](security.en.md#local-interactive-challenge) |
 | `eventRetentionDays` | body | integer | yes | 7–365 | Days security events are kept |
 
 When `underAttack` changes, or `underAttackChallenge` changes while `underAttack` is `true`, every cluster gets a configuration revision.

@@ -1218,14 +1218,14 @@ message SiteProtection {
   // answers within 600 seconds; 0 off, else 3-100.
   uint32 failure_threshold = 10;
   uint32 failure_ban_seconds = 11;
-  // Third-party widget of the interactive challenge (level 4); unset means
+  // Provider of the interactive challenge (level 4); unset means
   // the built-in image captcha. Added in v1.9.0 (feature
   // challenge-v3).
   ChallengeProvider interactive = 12;
 }
 
-// ChallengeProvider is a third-party CAPTCHA widget of a site's interactive
-// challenge. The secret travels as an OriginCredential (access_key_id
+// ChallengeProvider configures an interactive challenge. For third-party
+// widgets the secret travels as an OriginCredential (access_key_id
 // empty, secret_access_key a JSON document of the kind's secret fields) and
 // never in NodeConfig; the agent verifies answers with the provider. When
 // the provider cannot be reached (timeout, network or server error) or the
@@ -1233,7 +1233,7 @@ message SiteProtection {
 // instead, so that visitors are never locked out.
 message ChallengeProvider {
   // turnstile, recaptcha_v2, recaptcha_v3, recaptcha_enterprise, tencent,
-  // aliyun or geetest; anything else rejects the configuration.
+  // aliyun, geetest or builtin (challenge-v4); reject any other kind.
   string kind = 1;
   // Public key of the widget: the Turnstile or reCAPTCHA site key, the
   // Tencent CaptchaAppId, the Alibaba Cloud SceneId or the GeeTest
@@ -1251,6 +1251,12 @@ message ChallengeProvider {
   // (ap-southeast-1); and the identity prefix of the account.
   string region = 7;
   string prefix = 8;
+  // Only for builtin (challenge-v4): slider, click or rotate. Fields 2-8
+  // must be empty. The original image captcha still omits interactive.
+  string builtin_kind = 9;
+  // Only for builtin: image or pow_high, both level 4. Never substitute a
+  // weaker challenge. Invalid combinations reject the configuration.
+  string alternative = 10;
 }
 
 // ChallengeText is plain text (no control characters, at most 200

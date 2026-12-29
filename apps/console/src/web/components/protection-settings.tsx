@@ -1,5 +1,4 @@
 import {
-  type ChallengeKind,
   EVENT_RETENTION_RANGE,
   type ProtectionSettings,
   type ProtectionSettingsView,
@@ -14,14 +13,13 @@ import {
   fromProviderDraft,
   toProviderDraft,
 } from "@/components/challenge-provider-form";
+import { ChallengeSelect } from "@/components/challenge-select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { OptionSelect } from "@/components/form-select";
 import { FieldLabel } from "@/components/layout/form";
 import { SafetyNote } from "@/components/safety-note";
 import { SettingsCard } from "@/components/settings-card";
 import { m } from "@/lib/i18n";
 import { orpc } from "@/lib/orpc";
-import { challengeKindOptions } from "@/lib/protection";
 
 /** Labels stay with their controls as the card gains or loses field columns. */
 export function SettingRows({ children }: { children: React.ReactNode }) {
@@ -87,8 +85,11 @@ export function SettingNumber({
 }
 
 /** The platform protection without the provider, which only its own card saves. */
-const withoutProvider = ({ provider: _provider, ...rest }: ProtectionSettingsView) =>
-  rest satisfies ProtectionSettings;
+const withoutProvider = ({
+  provider: _provider,
+  challengeV4Available: _available,
+  ...rest
+}: ProtectionSettingsView) => rest satisfies ProtectionSettings;
 
 /** Platform Under Attack (switched right away, after a confirmation) and event retention. */
 export function ProtectionSettingsCard({
@@ -158,15 +159,15 @@ export function ProtectionSettingsCard({
                 }
               />
             </SettingRow>
-            <SettingRow htmlFor="platform-under-attack-type" label={m.rules_challenge_type()}>
-              <OptionSelect
-                id="platform-under-attack-type"
-                value={draft.underAttackChallenge}
-                testId="platform-under-attack-type"
-                options={challengeKindOptions(true)}
-                onChange={(type) => set({ underAttackChallenge: type as ChallengeKind })}
-              />
-            </SettingRow>
+            <ChallengeSelect
+              label={m.rules_challenge_type()}
+              id="platform-under-attack-type"
+              value={draft.underAttackChallenge}
+              testId="platform-under-attack-type"
+              managed
+              disabled={pending}
+              onChange={(underAttackChallenge) => set({ underAttackChallenge })}
+            />
             <SettingRow htmlFor="protection-retention" label={m.protection_retention()}>
               <SettingNumber
                 id="protection-retention"
@@ -205,11 +206,13 @@ export function InteractiveProviderCard({
       layout="grid"
       saveTestId="interactive-provider-save"
     >
-      {({ value, draft, set }) => (
+      {({ value, draft, set, pending }) => (
         <ChallengeProviderFields
           id="global-provider"
           draft={draft}
           saved={value.provider}
+          disabled={pending}
+          puzzles={value.challengeV4Available}
           onChange={set}
         />
       )}

@@ -748,7 +748,7 @@ Elements of `items`:
 | `httpVersions` | `array<object>` | `{ key, requests }`: HTTP versions |
 | `tlsVersions` | `array<object>` | `{ key, requests }`: TLS versions |
 | `blockReasons` | `array<object>` | `{ key, requests }`: block reasons |
-| `challenges` | object | `{ issued, passed, byKind }`: challenges issued and passed; `byKind` holds, from `challenge-v3` nodes, `{ kind, issued, passed, failed, escalated, fallback }` per type (challenge type or provider) |
+| `challenges` | object | `{ issued, passed, byKind }`: challenges issued and passed; `byKind` holds, from `challenge-v3` nodes, `{ kind, issued, passed, failed, escalated, fallback }` per type (challenge type or provider). For `slider`, `click` and `rotate`, `failed` counts wrong answers. `puzzle` adds `expired`, `used`, `unsupported`, `overload`, `error`, `alternative` (user switches) and `solve_ms` (total successful solve time in milliseconds) |
 | `ja3` | object or null | Site only. `enabled` is the current setting, `approximate` is true. `top` (up to 50) and `states` are `{key,requests}[]`. `samples` sums all states. `coverage` and `missingRate` are fractions or null without samples. `unsupportedNodes` counts active nodes without `ja3-v1` |
 | `unsupportedNodes` | integer | Enabled nodes without `stats-dims-v1` (those of the site's cluster with `siteId`, otherwise every node); above 0 the dimensions are partial |
 

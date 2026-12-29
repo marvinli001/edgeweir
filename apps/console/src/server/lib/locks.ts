@@ -95,9 +95,9 @@ export const lockPurgeMethod = (tx: Executor, siteId: string) =>
  */
 export const lockNodeChannel = (tx: Executor) => xactLock(tx, "edgeweir.node-channel");
 
-/** Serializes saves of the platform protection settings. */
-export const lockProtectionSettings = (tx: Executor) =>
-  xactLock(tx, "edgeweir.protection-settings");
+/** Keep the set of clusters inheriting the global provider stable until publication. */
+export const lockProtectionSettings = (tx: Executor, mode: "shared" | "exclusive" = "exclusive") =>
+  xactLock(tx, "edgeweir.protection-settings", mode);
 
 /** Serializes saves of the CC template. */
 export const lockCcTemplate = (tx: Executor) => xactLock(tx, "edgeweir.cc-template");

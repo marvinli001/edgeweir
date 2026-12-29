@@ -550,7 +550,8 @@ Response: [Site protection](#site-protection-object). A site never saved returns
 | --- | --- | --- | --- | --- | --- |
 | `id` | path | uuid | yes | — | Site ID |
 | `underAttack` | body | boolean | no | Unchanged when omitted | The site's Under Attack |
-| `underAttackChallenge` | body | enum | no | `cookie302` / `js` / `pow` / `captcha`; unchanged when omitted | Challenge type of Under Attack |
+| `underAttackChallenge` | body | enum | no | `cookie302` / `js` / `pow` / `captcha` / `managed`; unchanged when omitted | Challenge type of Under Attack |
+| `interactive` | body | object | no | Mutually exclusive with `provider` | [Local interactive challenge](#local-interactive-challenge) |
 | `passTtlSeconds` | body | integer | no | 300–86400; unchanged when omitted | Pass lifetime in seconds |
 | `powDifficulty` | body | integer | no | 8–24; unchanged when omitted | Proof-of-work difficulty (leading zero bits) |
 | `powHighDifficulty` | body | integer | no | 8–26, at least `powDifficulty` after merging; unchanged when omitted | High-difficulty proof of work |
@@ -614,6 +615,19 @@ Response: `{ items: [Security event](#security-event-object)[], total }`, newest
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | The site does not exist |
 
+### Local interactive challenge
+
+Use this body for `PATCH /sites/{id}/protection`. For `PUT /settings/protection` also include the three required platform fields.
+
+```json
+{"interactive":{"provider":"builtin","kind":"rotate","alternative":"image"}}
+```
+
+- `interactive` replaces the provider. A site switches to `interactiveProvider: "site"`. Omit the selector or specify `site`. Do not send a sibling `provider`. The provider form can instead send `provider.kind: "builtin"` with the same object in `provider.interactive`.
+- `provider` inside `interactive` must be `builtin`. Required `kind` is `image`, `slider`, `click` or `rotate`. Optional `alternative` is `image` (default for puzzles) or `pow_high` (level 4, the only alternative for `image` and its default). Unknown fields, URLs, secrets and lower levels fail with 400. Omitting the whole setting keeps the provider. Sending only `{"provider":{"kind":"builtin"}}` restores the original image.
+- Read the normalized local choice from `provider.interactive` or `globalProvider.interactive`. `interactiveProvider: "builtin"` always forces the original image. Switching providers clears the replaced secret. Changing only the selector keeps the site's stored provider.
+- Check `sites.features` → `challengeV4.available` for the site and `settings.protection` → `challengeV4Available` for the global default. Each affected cluster needs active nodes with `challenge-v1`, `challenge-v3` and `challenge-v4`. A failed capability check returns 409 `NODE_CAPABILITY_REQUIRED` without committing the change. Identical settings do not create a new revision. The existing authentication and audit rules apply.
+
 ### Managed challenge and CAPTCHA providers
 
 | Field | Notes |
@@ -621,7 +635,7 @@ Response: `{ items: [Security event](#security-event-object)[], total }`, newest
 | `underAttackChallenge` | Site and global also accept `managed` (managed challenge); CC levels and the greylist do not |
 | `interactiveProvider` | `PATCH /sites/{id}/protection`: `global` (default, follows the global provider), `builtin` (built-in image captcha), `site` (the site's `provider`) |
 | `provider` | The site's provider in `PATCH /sites/{id}/protection`, the global one in `PUT /settings/protection`: `kind` (`builtin`, `turnstile`, `recaptcha_v2`, `recaptcha_v3`, `recaptcha_enterprise`, `tencent`, `aliyun`, `geetest`), `siteKey` (1–128 letters, digits, `_.-`; required except for `builtin`), `minScore` (1–100, default 50; `recaptcha_v3` and `recaptcha_enterprise`), `projectId` (required for `recaptcha_enterprise`), `region` (`cn` / `sgp`) and `prefix` (`aliyun`, `prefix` required), `secret` (see below; fields left out keep the saved values of the same kind) |
-| Responses | `protection.*` add `interactiveProvider`, `provider`, `globalProvider`; `settings.protection` adds `provider`: `{ kind, siteKey, minScore, projectId, region, prefix, secretSet, updatedAt }`, never the secrets |
+| Responses | `protection.*` add `interactiveProvider`, `provider`, `globalProvider`; `settings.protection` adds `provider`: `{ kind, siteKey, minScore, projectId, region, prefix, interactive?, secretSet, updatedAt }`, never the secrets |
 
 | `kind` | `secret` fields |
 | --- | --- |

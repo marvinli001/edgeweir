@@ -5,13 +5,13 @@ import type {
   RolloutPolicy,
   RolloutState,
 } from "@edgeweir/contract";
-import { JA3_FEATURE, STREAM_POLICIES_FEATURE } from "@edgeweir/contract";
+import { CHALLENGE_V4_FEATURE, JA3_FEATURE, STREAM_POLICIES_FEATURE } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
 import { and, asc, eq, gt, inArray, lte, notInArray, or, sql } from "drizzle-orm";
 import type { AppContext } from "../lib/context";
 import { fail } from "../lib/errors";
 import { lockClusterPublish } from "../lib/locks";
-import { assertNodeFeatures, assertStreamSupport } from "../lib/node-features";
+import { assertNodeFeatures, assertStreamSupport, puzzleSupport } from "../lib/node-features";
 import { isOnline } from "../lib/node-online";
 import { assertUpdatedAt } from "../lib/updated-at";
 import { type Actor, recordAudit, systemActor } from "./audit";
@@ -53,6 +53,7 @@ async function promote(tx: Tx, row: RolloutRow, outcome: RolloutOutcome, actor: 
     const candidate = await getRevision(tx, row.clusterId, row.candidateRevision);
     const features = candidate && decodeNodeConfig(candidate.ir).requiredFeatures;
     if (features?.includes(STREAM_POLICIES_FEATURE)) await assertStreamSupport(tx, row.clusterId);
+    if (features?.includes(CHALLENGE_V4_FEATURE)) await puzzleSupport(tx, [row.clusterId], true);
     if (features?.includes(JA3_FEATURE))
       await assertNodeFeatures(tx, [row.clusterId], [JA3_FEATURE], "Active nodes lack JA3 support");
   }

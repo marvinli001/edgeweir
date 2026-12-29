@@ -1,8 +1,10 @@
 import {
+  type BuiltinChallenge,
   type CcLevel,
   type CHALLENGE_OUTCOME_KINDS,
   CHALLENGE_PROVIDER_KINDS,
   type ChallengeKind,
+  type ChallengeProvider,
   type ChallengeProviderKind,
   type ChallengeType,
   type SecurityEventKind,
@@ -39,7 +41,7 @@ export const challengeKindOptions = (managed: boolean) =>
 /** Widgets of the interactive challenge. */
 export const providerKindLabel = (kind: ChallengeProviderKind) =>
   ({
-    builtin: m.challenge_provider_builtin,
+    builtin: m.challenge_builtin_local,
     turnstile: m.challenge_provider_turnstile,
     recaptcha_v2: m.challenge_provider_recaptcha_v2,
     recaptcha_v3: m.challenge_provider_recaptcha_v3,
@@ -49,13 +51,28 @@ export const providerKindLabel = (kind: ChallengeProviderKind) =>
     geetest: m.challenge_provider_geetest,
   })[kind]();
 
+export const builtinLabel = (kind: BuiltinChallenge["kind"]) =>
+  ({
+    image: m.challenge_provider_builtin,
+    slider: m.challenge_builtin_slider,
+    click: m.challenge_builtin_click,
+    rotate: m.challenge_builtin_rotate,
+  })[kind]();
+
+export const providerLabel = (provider: ChallengeProvider) =>
+  provider.kind === "builtin"
+    ? builtinLabel(provider.interactive?.kind ?? "image")
+    : providerKindLabel(provider.kind);
+
 /** A kind of the challenge outcome stats: `captcha` there is the built-in image. */
 export const outcomeKindLabel = (kind: (typeof CHALLENGE_OUTCOME_KINDS)[number]) =>
-  kind === "captcha"
-    ? m.challenge_provider_builtin()
-    : (CHALLENGE_PROVIDER_KINDS as readonly string[]).includes(kind)
-      ? providerKindLabel(kind as ChallengeProviderKind)
-      : challengeLabel(kind as ChallengeKind);
+  kind === "slider" || kind === "click" || kind === "rotate"
+    ? builtinLabel(kind)
+    : kind === "captcha"
+      ? m.challenge_provider_builtin()
+      : (CHALLENGE_PROVIDER_KINDS as readonly string[]).includes(kind)
+        ? providerKindLabel(kind as ChallengeProviderKind)
+        : challengeLabel(kind as ChallengeKind);
 
 export const levelLabel = (level: CcLevel | string) =>
   level === "normal" || !level

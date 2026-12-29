@@ -31,6 +31,7 @@ import { readCacheKey } from "../lib/cache-key";
 import type { MasterKey } from "../lib/envelope";
 import { fail } from "../lib/errors";
 import { readImageConvert } from "../lib/image-convert";
+import { lockProtectionSettings } from "../lib/locks";
 import { readMarkdown } from "../lib/markdown";
 import { assertGeoFeatures } from "../lib/node-features";
 import { readActiveHealthCheck, readSessionAffinity } from "../lib/pool-settings";
@@ -1003,6 +1004,7 @@ export async function cloneSite(
   const domains = normalizeDomains(input.domains);
   const name = input.name ?? (input.domains[0] ?? "").slice(0, 100);
   return db.transaction(async (tx) => {
+    await lockProtectionSettings(tx, "shared");
     // The source stays until the clone is written.
     if (!(await shareSites(tx, [input.id])).has(input.id)) fail("SITE_NOT_FOUND", "site not found");
     const source = await findSite(tx, input.id);

@@ -136,3 +136,11 @@ export const WAF_OBSERVE_FEATURE = "waf-observe-crs-4.29.0-v1";
 
 export const STREAM_POLICIES_FEATURE = "stream-policies-v1";
 export const JA3_FEATURE = "ja3-v1";
+
+/** All three local puzzles, same-level alternatives and wrong-answer-only penalties. */
+export const CHALLENGE_V4_FEATURE = "challenge-v4";
+export const BUILTIN_CHALLENGE_FEATURES = [
+  "challenge-v1",
+  "challenge-v3",
+  CHALLENGE_V4_FEATURE,
+] as const;

@@ -742,6 +742,7 @@ The view `traffic_hour_stats` combines hourly rollups with minute data not rolle
 | `0099_numerous_polaris` | `origin_pool.stream_policies` stores streaming policies by host, path and method, defaulting to an empty array |
 | `0100_spotty_switch` | Adds `key_network_policy` without changing existing keys or the Better Auth schema |
 | `0101_strange_ink` | Independent site JA3 recording and aggregation flags, nullable digest and state on access logs, bounded per-site rankings and state counts |
+| `0102_bored_zaran` | Adds `builtin_kind` and `alternative` to `challenge_provider`. Local puzzles require `challenge-v4` and use `ChallengeProvider` fields 9 and 10 without credentials. The default image still omits `SiteProtection.interactive` |
 
 ## Build output
 
