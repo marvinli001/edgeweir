@@ -188,7 +188,7 @@ Choose 1–100 targets, bind each dependency per site and preview. Expand a chan
 | `cacheKey` | Query policy, selected parameter names, device, Host isolation and slicing. Target header and cookie settings stay. |
 | `cacheTag` | Forwarding switch. |
 | `compression` | Codings, levels, sizes and approved MIME types. |
-| `https` | HTTPS options and HSTS. Bind the current target certificate when required. Keep client certificate settings and excluded domains. |
+| `https` | HTTPS options and HSTS. When certificates are required, preview and application both check that the target's certificates are current, loadable and cover its domains. Client certificate settings and excluded domains stay unchanged. |
 | `rules` | Site rules and body limit. Simple conditions with block, allow, close or origin selection. Lists and groups become slots. Custom headers, managed rules and other actions are excluded. |
 | `bulkRedirects` | Simple local paths only. No domains, external URLs or query parameters. |
 | `errorPages` | Interception, status, limited fixed text and placeholders or local redirects. No arbitrary HTML, scripts or external URLs. |

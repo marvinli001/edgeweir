@@ -16,12 +16,14 @@ import {
 } from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
 import { asc, eq, inArray } from "drizzle-orm";
+import { uncoveredByAll } from "../lib/certificate-names";
 import type { AppContext } from "../lib/context";
 import { fail } from "../lib/errors";
 import { lockIpLists, lockProtectionSettings } from "../lib/locks";
 import { assertNodeFeatures, assertStreamSupport } from "../lib/node-features";
 import { nextUpdatedAt } from "../lib/updated-at";
 import type { Actor } from "./audit";
+import { additionalCertificateIds, usableCertificates } from "./certificates";
 import { providerRow } from "./challenge-providers";
 import type { Tx } from "./revisions";
 import { applyParts, COPY_PARTS, stableJson } from "./site-copy";
@@ -323,7 +325,13 @@ export async function exportSnapshot(
   });
 }
 
-async function resolve(tx: Tx, site: Site, snapshot: SiteSnapshot, bindings: Bindings) {
+async function resolve(
+  tx: Tx,
+  app: AppContext,
+  site: Site,
+  snapshot: SiteSnapshot,
+  bindings: Bindings,
+) {
   const expected = slots(snapshot);
   const values = new Map(bindings.map((b) => [b.key, b.value]));
   if (bindings.length !== expected.length || expected.some((s) => !values.has(s.key))) missing();
@@ -359,7 +367,26 @@ async function resolve(tx: Tx, site: Site, snapshot: SiteSnapshot, bindings: Bin
       policy.push(host);
     } else if (kind === "certificate") {
       if (id !== "current" || !site.certificateId) missing();
-      policy.push(site.certificateId);
+      const certs = await usableCertificates(tx, app, [
+        site.certificateId,
+        ...(await additionalCertificateIds(tx, site.id)),
+      ]);
+      const names = await tx
+        .select({ name: schema.siteDomain.name, kind: schema.siteDomain.kind })
+        .from(schema.siteDomain)
+        .where(eq(schema.siteDomain.siteId, site.id))
+        .orderBy(asc(schema.siteDomain.id));
+      if (
+        uncoveredByAll(
+          certs.map((c) => c.chainPem),
+          names,
+        ).length
+      )
+        missing();
+      policy.push(
+        names,
+        certs.map((c) => [c.id, c.fingerprint]),
+      );
     } else {
       if (id !== "current") missing();
       const [row] = await tx
@@ -499,10 +526,52 @@ function view(image: Image, part: TemplatePart) {
   return { value, resources };
 }
 
-function clearsArray(a: unknown, b: unknown): boolean {
-  if (Array.isArray(a)) return a.length > 0 && Array.isArray(b) && b.length === 0;
+function removesEntries(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a)) return Array.isArray(b) && b.length < a.length;
+  if (a && typeof a === "object" && b === null) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
-  return Object.entries(a).some(([k, v]) => clearsArray(v, (b as Fields)[k]));
+  return Object.entries(a).some(([k, v]) => !(k in b) || removesEntries(v, (b as Fields)[k]));
+}
+
+// A replacement can remove entries even when the new list has the same length.
+function entries(image: Image, part: TemplatePart) {
+  const p = image.snapshot.parts;
+  const rows = new Map<string, string>();
+  const bindings = new Map(image.bindings.map(({ key, value }) => [key, value]));
+  const add = (key: unknown, value: unknown) => rows.set(stableJson(key), stableJson(value));
+  if (part === "bulkRedirects") {
+    for (const r of p.bulkRedirects ?? []) add(r.source, r);
+  } else if (part === "errorPages") {
+    for (const r of p.errorPages?.pages ?? []) add(r.status, r);
+  } else if (part === "accessControl" && p.accessControl) {
+    for (const [side, keys] of Object.entries(p.accessControl.siteLists))
+      for (const key of keys) add([side, bindings.get(key)], true);
+  } else if (part === "cacheRules" || part === "rules") {
+    const counts = new Map<string, number>();
+    const rules = part === "cacheRules" ? p.cacheRules : p.rules?.rules;
+    for (const r of rules ?? []) {
+      const expression = r.expression.replace(
+        /\$(list\d+)$/,
+        (_, k: string) => "$" + bindings.get(k),
+      );
+      if ("priority" in r) add(r.priority, { ...r, expression });
+      else {
+        const key = stableJson([r.phase, r.name]);
+        const index = counts.get(key) ?? 0;
+        counts.set(key, index + 1);
+        const action =
+          r.action.kind === "origin"
+            ? { ...r.action, originGroup: bindings.get(r.action.originGroup) }
+            : r.action;
+        add([key, index], { ...r, expression, action });
+      }
+    }
+  } else if (part === "originSettings") {
+    for (const { host, path, pathPrefix, methods, ...settings } of p.originSettings
+      ?.streamPolicies ?? [])
+      add([bindings.get(host), path, pathPrefix, methods.toSorted()], settings);
+  }
+  return rows;
 }
 
 function diff(before: Image, after: Image, changed: TemplatePart[]) {
@@ -511,23 +580,12 @@ function diff(before: Image, after: Image, changed: TemplatePart[]) {
   for (const part of changed) {
     const a = view(before, part),
       b = view(after, part);
-    const items = (v: typeof a.value) =>
-      Array.isArray(v)
-        ? v
-        : v && "rules" in v
-          ? v.rules
-          : v && "pages" in v
-            ? v.pages
-            : v && "siteLists" in v
-              ? [...v.siteLists.blockListIds, ...v.siteLists.allowListIds]
-              : [v];
-    const left = items(a.value),
-      right = items(b.value);
-    const modified = left
-      .slice(0, right.length)
-      .filter((v, i) => stableJson(v) !== stableJson(right[i])).length;
-    const added = Math.max(0, right.length - left.length),
-      removed = Math.max(0, left.length - right.length);
+    const left = entries(before, part),
+      right = entries(after, part);
+    const common = [...left.keys()].filter((k) => right.has(k));
+    const modified = common.filter((k) => left.get(k) !== right.get(k)).length;
+    const added = right.size - common.length,
+      removed = left.size - common.length;
     changes.push({
       part,
       before: stableJson(a),
@@ -536,7 +594,7 @@ function diff(before: Image, after: Image, changed: TemplatePart[]) {
       removed,
       modified: modified || (!added && !removed ? 1 : 0),
     });
-    if (removed || clearsArray(a.value, b.value)) risks.add("clear");
+    if (removed || removesEntries(a.value, b.value)) risks.add("clear");
     if (part === "https" && after.snapshot.parts.https?.hstsMaxAge) risks.add("hsts");
     if (part === "cacheKey" && !after.snapshot.parts.cacheKey?.cacheKey.includeHost)
       risks.add("host");
@@ -592,7 +650,7 @@ export async function stage(
   const policy = snapshot.parts.waf?.categoryPolicy;
   if (policy && policy.catalogVersion !== WAF_CATALOG_VERSION)
     fail("WAF_CATALOG_MISMATCH", "Reload the WAF catalog");
-  const resolved = await resolve(tx, site, snapshot, target.bindings);
+  const resolved = await resolve(tx, app, site, snapshot, target.bindings);
   const revision = digest([site.clusterId, site.updatedAt, before, resolved.policy]);
   if (expected && expected !== revision) conflict();
   await assertNodeFeatures(

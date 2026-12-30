@@ -865,6 +865,19 @@ export async function getHttps(app: AppContext, id: string) {
   const site = await tlsSite(app.db, id);
   return siteTlsSettings(app.db, site);
 }
+
+export async function usableCertificates(tx: Executor, app: AppContext, ids: string[]) {
+  const certs = [];
+  for (const id of ids) {
+    const cert = await findCertificate(tx, id);
+    if (!cert.chainPem || !cert.notAfter || cert.notAfter.getTime() <= Date.now())
+      fail("CERTIFICATE_UNAVAILABLE", "certificate is not issued yet or expired");
+    assertLoadable(app, cert);
+    certs.push(cert);
+  }
+  return certs;
+}
+
 export async function updateHttps(
   app: AppContext,
   id: string,
@@ -894,15 +907,7 @@ export async function updateHttps(
     const site = await tlsSite(tx, id, true);
     const ids = siteCertificateIds(settings);
     if (ids.length) {
-      const certs = [];
-      for (const certificateId of ids) {
-        const cert = await findCertificate(tx, certificateId);
-        if (!cert.chainPem || !cert.notAfter || cert.notAfter.getTime() <= Date.now())
-          fail("CERTIFICATE_UNAVAILABLE", "certificate is not issued yet or expired");
-        // Also when the site has it already: no revision nodes cannot apply.
-        assertLoadable(app, cert);
-        certs.push(cert);
-      }
+      const certs = await usableCertificates(tx, app, ids);
       const domains = await tx
         .select()
         .from(schema.siteDomain)

@@ -33,6 +33,10 @@
 
 ### 可移植快照
 
+名称、备注和路径禁止含凭据标识，规则名称还排除域名和 IPv4 地址。输入校验失败返回 400，不回显未知字段名。不要把秘密写入任何自由文本。
+
+预览按条目统计列表变化。重定向以来源路径、错误页以状态码、缓存规则以优先级、网站规则以阶段和名称匹配。IP 名单和流式策略按目标绑定比较。等量替换也可能同时有新增和删除，删除须确认 `clear`。证书槽使用当前站点绑定，过期返回 `CERTIFICATE_UNAVAILABLE`，预览后替换证书需重新预览。
+
 1. 用 `{siteId, parts:["cacheTag","rules"]}` 导出，检查 `excluded` 中的凭据、代管规则和不安全内容。返回 `snapshot`、`digest`、`requiredFeatures` 和 `slots`，范围见[站点模板](../../guide/site-management.md#站点模板)。两端均无需创建目录条目。
 2. 用目标站点 UUID 查询可绑定资源。每个槽传一次 `{key,value}`。IP 名单使用名单 UUID，源站组使用 `groups` 中该组代表源站的 UUID。流式主机槽（如 `domain1.invalid`）绑定 `domains` 中的 UUID。证书和挑战服务商传 `"current"`，使用该站当前配置。不同实例间不要复用资源 ID。
 3. 用 `{snapshot, targets:[{siteId, bindings:[]}]}` 预览，每个实例每次 1–100 个不同站点。使用本机模板时，预览和应用均附 `library:{id, version}`。每项返回 `changes`、`error`、有效期 10 分钟的 `ticket`。票据绑定调用方、快照、目标、依赖和原设置。阻塞项没有票据，缩小范围前要求用户重新选择。

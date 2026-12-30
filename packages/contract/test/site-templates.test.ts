@@ -11,6 +11,8 @@ describe("portable site settings", () => {
     });
   });
   it.each([
+    { markdown: { enabled: true, includePrefixes: ["/api-key/value"], excludePrefixes: [] } },
+    { markdown: { enabled: true, includePrefixes: ["/bearer/value"], excludePrefixes: [] } },
     { authRules: [] },
     { certificateId: "private" },
     { originSettings: { origins: [] } },
@@ -56,6 +58,13 @@ describe("portable site settings", () => {
     const snapshot = { schemaVersion: 1, parts: { cacheTag: { keepCacheTag: true } } };
     expect(schema.safeParse({ snapshot, targets }).success).toBe(false);
     expect(schema.safeParse({ snapshot, targets: [targets[0], targets[0]] }).success).toBe(false);
+    const id = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+    expect(
+      schema.safeParse({
+        snapshot,
+        targets: [id, id.toUpperCase()].map((siteId) => ({ siteId, bindings: [] })),
+      }).success,
+    ).toBe(false);
     expect(schema.safeParse({ snapshot, targets: targets.slice(1) }).success).toBe(true);
   });
 });

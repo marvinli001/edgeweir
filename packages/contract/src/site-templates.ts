@@ -15,22 +15,19 @@ import { siteWafUpdateInput, wafCategoryPolicy } from "./waf";
 
 // Only the reviewed wire fields cross the site boundary. Never accept a generic copy value.
 const part = z.enum(SITE_COPY_PARTS);
-const label = z
+const sensitive =
+  /secret|authorization|cookie|password|bearer|(?:private|api|access|signing|session)[._ -]?key|token|credential|signature|密钥|密码|口令|令牌|凭据|[a-z0-9_-]{32}/i;
+export const templateLabel = z
   .string()
   .trim()
   .max(100)
   .regex(/^[\p{L}\p{N} _().-]+$/u)
-  .refine(
-    (s) =>
-      !/(?:secret|authorization|cookie|password|bearer|private.key|api.key|token|credential|[a-z0-9_-]{32})/i.test(
-        s,
-      ),
-  );
+  .refine((s) => !sensitive.test(s));
 const path = z
   .string()
   .max(128)
   .regex(/^\/[a-z0-9./-]*$/)
-  .refine((s) => !/(?:\/\/|\.\.|secret|password|token|cookie|[a-z0-9]{17})/i.test(s));
+  .refine((s) => !sensitive.test(s) && !/(?:\/\/|\.\.|[a-z0-9]{17})/i.test(s));
 const listSlot = z.string().regex(/^list[1-9][0-9]{0,2}$/);
 const domainSlot = z.string().regex(/^domain[1-9][0-9]?\.invalid$/);
 const groupSlot = z.string().regex(/^group[1-9][0-9]?$/);
@@ -52,7 +49,9 @@ const expression = z
   });
 const rule = z
   .strictObject({
-    name: label,
+    name: templateLabel.refine(
+      (name) => !/\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b|\b(?:\d{1,3}\.){3}\d{1,3}\b/i.test(name),
+    ),
     enabled: z.boolean(),
     phase: siteRuleInput.shape.phase,
     expression,
@@ -288,7 +287,11 @@ const version = snapshotInfo.extend({
 });
 const details = header.extend({ versions: z.array(version) });
 export type TemplateDetails = z.infer<typeof details>;
-const edit = { name: label, description: z.union([label, z.literal("")]), snapshot: siteSnapshot };
+const edit = {
+  name: templateLabel,
+  description: z.union([templateLabel, z.literal("")]),
+  snapshot: siteSnapshot,
+};
 const ref = z.strictObject({ id: uuid, version: z.int().positive() });
 export const templateSource = z.strictObject({ library: ref.optional(), snapshot: siteSnapshot });
 export type TemplateSource = z.infer<typeof templateSource>;
@@ -333,7 +336,7 @@ const batch = <T extends z.ZodType<{ siteId: string }>>(schema: T) =>
     .array(schema)
     .min(1)
     .max(MAX_BATCH_SITES)
-    .refine((rows) => new Set(rows.map((r) => r.siteId)).size === rows.length);
+    .refine((rows) => new Set(rows.map((r) => r.siteId.toLowerCase())).size === rows.length);
 const preview = templateSource.extend({ targets: batch(target) });
 const apply = templateSource.extend({ requestId: uuid, targets: batch(templateSubmission) });
 export type TemplateApply = z.infer<typeof apply>;

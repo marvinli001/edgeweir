@@ -9,6 +9,7 @@ import {
   type TemplateSource,
   type TemplateTarget,
   type TemplateTicket,
+  templateLabel,
 } from "@edgeweir/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
@@ -209,8 +210,11 @@ function Editor({ item, go }: { item?: TemplateDetails; go: Go }) {
   const { work, pending, feedback } = useWork();
   const sourceId = [...source.keys()][0];
   const dirty = !!sourceId && !captured;
+  const invalid =
+    (!!name && !templateLabel.safeParse(name).success) ||
+    (!!description && !templateLabel.safeParse(description).success);
   return (
-    <div className="grid min-w-0 gap-4 animate-enter">
+    <div className="grid min-w-0 gap-4 animate-enter" inert={pending}>
       <Field>
         <FieldLabel htmlFor="tpl-name">{m.templates_name()}</FieldLabel>
         <Input
@@ -236,6 +240,7 @@ function Editor({ item, go }: { item?: TemplateDetails; go: Go }) {
         selected={source}
         onChange={(next) => {
           setSource(new Map([...next].slice(-1)));
+          setSnapshot(item?.versions[0]?.snapshot ?? blank);
           setCaptured(false);
           setExcluded([]);
         }}
@@ -256,6 +261,8 @@ function Editor({ item, go }: { item?: TemplateDetails; go: Go }) {
                       SITE_COPY_PARTS.filter((k) => (k === part ? checked : parts.includes(k))),
                     );
                     setCaptured(false);
+                    setExcluded([]);
+                    setSnapshot(item?.versions[0]?.snapshot ?? blank);
                   }}
                 />
                 {copyPartLabel(part)}
@@ -299,10 +306,11 @@ function Editor({ item, go }: { item?: TemplateDetails; go: Go }) {
       ) : null}
       <SafetyNote>{m.templates_safe()}</SafetyNote>
       <Parts snapshot={snapshot} />
+      {invalid ? <FieldError role="alert">{m.templates_invalid()}</FieldError> : null}
       {feedback}
       <Button
         data-testid="template-save"
-        disabled={!name.trim() || dirty || pending}
+        disabled={!name.trim() || invalid || dirty || pending}
         onClick={() =>
           work(async () => {
             const data = { name, description, snapshot };
@@ -511,7 +519,7 @@ function Apply({
   const blocked = preview.some((row) => !row.ticket);
   const cache = useQueryClient();
   return (
-    <div className="grid min-w-0 gap-3 animate-enter">
+    <div className="grid min-w-0 gap-3 animate-enter" inert={pending}>
       {!preview.length ? (
         <>
           {retry ? (
@@ -560,6 +568,9 @@ function Apply({
           {preview.map((row) => (
             <div key={row.siteId} className="min-w-0 rounded-lg p-3 text-sm faint-well">
               <strong className="break-all">{sites.get(row.siteId)}</strong>
+              {row.ticket?.risks.length && preview.length > 1 ? (
+                <SafetyNote>{row.ticket.risks.map((r) => risks[r]()).join(" · ")}</SafetyNote>
+              ) : null}
               {row.error ? (
                 <FieldError>{errorMessage({ code: row.error })}</FieldError>
               ) : !row.changes.length ? (

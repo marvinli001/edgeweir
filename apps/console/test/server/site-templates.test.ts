@@ -305,6 +305,53 @@ describe("site templates", async () => {
     expect((await api.sites.get({ id: d.id })).cacheRules).toHaveLength(0);
     await lib.restore({ id: changed.id, siteId: d.id, confirm: true });
     expect((await api.sites.get({ id: d.id })).cacheRules).toHaveLength(1);
+    const [fresh] = await lib.preview({ snapshot, targets: [t] });
+    await ctx.db
+      .update(schema.certificate)
+      .set({ notAfter: new Date(0) })
+      .where(eq(schema.certificate.id, cert.id));
+    const failed = await lib.apply({
+      requestId: randomUUID(),
+      snapshot,
+      targets: [submit(t, fresh)],
+    });
+    expect(failed.items[0]).toMatchObject({ status: "failed", error: "CERTIFICATE_UNAVAILABLE" });
+    expect((await lib.preview({ snapshot, targets: [t] }))[0]?.ticket).toBeNull();
+    expect((await api.sites.get({ id: d.id })).cacheRules).toHaveLength(1);
+  });
+
+  it("08a counts equal-size list replacements as removals and requires confirmation", async () => {
+    const s = await site("replace08");
+    await api.bulkRedirects.save({
+      id: s.id,
+      redirects: [
+        { source: "/old", target: "/a" },
+        { source: "/keep", target: "/b" },
+        { source: "/change", target: "/c" },
+      ],
+    });
+    const snapshot: SiteSnapshot = {
+      schemaVersion: 1,
+      parts: {
+        bulkRedirects: [
+          { source: "/keep", target: "/b", statusCode: 301, preserveQuery: false },
+          { source: "/new", target: "/a", statusCode: 301, preserveQuery: false },
+          { source: "/change", target: "/d", statusCode: 301, preserveQuery: false },
+        ],
+      },
+    };
+    const t = target(s.id);
+    const [row] = await api.siteTemplates.preview({ snapshot, targets: [t] });
+    expect(row?.changes).toMatchObject([{ added: 1, modified: 1, removed: 1 }]);
+    expect(row?.ticket?.risks).toContain("clear");
+    const refused = await rpcError(
+      api.siteTemplates.apply({
+        requestId: randomUUID(),
+        snapshot,
+        targets: [{ ...submit(t, row), confirm: [] }],
+      }),
+    );
+    expect(refused.code).toBe("TEMPLATE_CONFIRM");
   });
 
   it("08b resumes 100 queued targets after reconnect, rejects drift, retries only one failure", async () => {
@@ -554,6 +601,12 @@ describe("site templates", async () => {
     });
     expect(bad.status).toBe(400);
     expect(await bad.text()).not.toContain(marker);
+    const unknownKey = await post(writer, "", {
+      ...body,
+      snapshot: { schemaVersion: 1, parts: { [marker]: true } },
+    });
+    expect(unknownKey.status).toBe(400);
+    expect(await unknownKey.text()).not.toContain(marker);
     for (const table of [
       schema.siteTemplate,
       schema.siteTemplateVersion,

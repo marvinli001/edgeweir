@@ -33,6 +33,10 @@ Create with `{name, description, snapshot}`. Names are unique. Use short labels 
 
 ### Portable snapshots
 
+Names, notes and paths reject credential markers. Rule names also exclude domain names and IPv4 addresses. Invalid input returns 400 without echoing unknown field names. Keep secrets out of all free text.
+
+Preview counts list changes by entry. It matches redirects by source path, error pages by status, cache rules by priority and site rules by phase and name. IP lists and streaming policies use the target bindings. A replacement can add and remove entries even if the total stays the same. Removals require `clear`. An expired target certificate gives `CERTIFICATE_UNAVAILABLE`. Preview again after a certificate replacement.
+
 1. Send `{siteId, parts:["cacheTag","rules"]}` to export. Check `excluded` for credentials, managed rules and unsafe fields. The response contains `snapshot`, `digest`, `requiredFeatures` and `slots`. See [portable settings](../../guide/site-management.en.md#site-templates). No library entry is needed on either instance.
 2. For each target, look up resources using its site UUID. Bind each slot once with `{key,value}`. IP lists take a list UUID, origin groups take the representative origin UUID in `groups`. Streaming hosts such as `domain1.invalid` take a UUID from `domains`. Certificate and provider slots take `"current"` to use that site's existing configuration. Do not reuse resource IDs across instances.
 3. Preview `{snapshot, targets:[{siteId, bindings:[]}]}` for 1–100 distinct sites per instance. For a local template include `library:{id, version}` in both preview and application. Each result has `changes`, `error` and a ten-minute `ticket` bound to the caller, snapshot, target, resources and current settings. Blocked targets have no ticket. Require explicit reselection before omitting them.
