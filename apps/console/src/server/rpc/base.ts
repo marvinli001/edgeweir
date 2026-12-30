@@ -203,7 +203,14 @@ export const authed = os.use(async ({ context, next, procedure, path }) => {
     ip: context.ip,
     userAgent: context.userAgent,
   };
-  return next({ context: { user, actor, demo } });
+  try {
+    return await next({ context: { user, actor, demo } });
+  } catch (error) {
+    // Template validation issues may echo private input in unknown keys and record paths.
+    if (path[0] === "siteTemplates" && error instanceof ORPCError && error.code === "BAD_REQUEST")
+      throw new ORPCError("BAD_REQUEST", { message: "invalid template input" });
+    throw error;
+  }
 });
 
 /** The caller as the login allow list sees it. */

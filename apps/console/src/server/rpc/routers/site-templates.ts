@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import {
   archiveTemplate,
   enqueueTemplates,
@@ -15,16 +14,7 @@ import {
 import { exportSnapshot, templateResources } from "../../services/template-snapshot";
 import { authed } from "../base";
 
-const api = authed.siteTemplates.use(async ({ next }) => {
-  try {
-    return await next();
-  } catch (error) {
-    // Unknown property names and record keys can themselves contain private input.
-    if (error instanceof ORPCError && error.code === "BAD_REQUEST")
-      throw new ORPCError("BAD_REQUEST", { message: "invalid template input" });
-    throw error;
-  }
-});
+const api = authed.siteTemplates;
 export const siteTemplatesRouter = {
   list: api.list.handler(({ context }) => listTemplates(context.app.db)),
   get: api.get.handler(({ context, input }) => getTemplate(context.app.db, input.id)),
