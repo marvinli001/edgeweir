@@ -1,6 +1,6 @@
 {
-  "id": "0e52dfe0-2b51-4ec7-b7aa-07f790d7a789",
-  "prevId": "62559410-8c9d-4cac-b148-1e604bf5d523",
+  "id": "525d215a-8a8b-4249-a8bd-9f075e7f6240",
+  "prevId": "0e52dfe0-2b51-4ec7-b7aa-07f790d7a789",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5222,6 +5222,13 @@
           "notNull": true,
           "default": "''"
         },
+        "tier_probes": {
+          "name": "tier_probes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
         "data_plane_healthy": {
           "name": "data_plane_healthy",
           "type": "boolean",
@@ -7819,6 +7826,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "samples": {
+          "name": "samples",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "family": {
+          "name": "family",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "rtt_ms": {
           "name": "rtt_ms",
           "type": "integer",
@@ -7883,6 +7902,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "path_state": {
+          "name": "path_state",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "hops": {
           "name": "hops",

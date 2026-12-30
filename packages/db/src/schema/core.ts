@@ -925,6 +925,10 @@ export const nodeConfigStatus = pgTable("node_config_status", {
   /** applying | applied | failed */
   state: text("state").notNull().default("applying"),
   message: text("message").notNull().default(""),
+  tierProbes: jsonb("tier_probes")
+    .$type<{ id: string; host: string; port: number; upperNodeId: string; planVersion: string }[]>()
+    .notNull()
+    .default([]),
   dataPlaneHealthy: boolean("data_plane_healthy").notNull().default(false),
   appliedAt: timestamp("applied_at", { withTimezone: true }),
   reportedAt: timestamp("reported_at", { withTimezone: true }).defaultNow().notNull(),
@@ -1252,6 +1256,8 @@ export const tierLatency = pgTable(
       .notNull()
       .references(() => node.id, { onDelete: "cascade" }),
     targetId: text("target_id").notNull(),
+    samples: jsonb("samples").$type<{ at: number; rttMs: number }[]>(),
+    family: integer("family"),
     /** 0 when no attempt connected. */
     rttMs: integer("rtt_ms").notNull(),
     ok: boolean("ok").notNull(),
@@ -1277,6 +1283,7 @@ export const tierSelection = pgTable("tier_selection", {
     .references(() => site.id, { onDelete: "cascade" }),
   /** off | smart | generic | regional | custom, as effective when chosen. */
   topology: text("topology").notNull(),
+  pathState: jsonb("path_state").$type<Record<string, unknown>>(),
   hops: jsonb("hops").$type<TierHopData[]>().notNull().default([]),
   /** The latency target the choice is for; "" for topologies without one. */
   targetId: text("target_id").notNull().default(""),

@@ -747,6 +747,7 @@ The view `traffic_hour_stats` combines hourly rollups with minute data not rolle
 | `0102_bored_zaran` | Adds `builtin_kind` and `alternative` to `challenge_provider`. Local puzzles require `challenge-v4` and use `ChallengeProvider` fields 9 and 10 without credentials. The default image still omits `SiteProtection.interactive` |
 | `0103_rapid_doctor_octopus` | Add the site template library, immutable versions, runs and site receipts. Existing site rows stay unchanged. |
 | `0104_slippery_pet_avengers` | Add nullable `origin.obs` metadata and `origin.obs_secret_envelope`. Bind AK, SK and optional token to the origin row, site and endpoint. `Origin.obs` uses field 12 and `OriginCredential.security_token` field 5. |
+| `0105_chilly_lily_hollister` | Directed tier probes, sample windows per address family and per-site routing decisions |
 
 ## Build output
 

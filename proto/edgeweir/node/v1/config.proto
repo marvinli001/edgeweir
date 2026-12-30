@@ -2002,13 +2002,17 @@ message TierHop {
   repeated string upper_node_ids = 2;
 }
 
-// TierLatencyTarget is an origin address and port the nodes measure.
+// TierLatencyTarget names a TCP endpoint. Directed targets are leased via ReportStatus only.
 message TierLatencyTarget {
   // [A-Za-z0-9_-]{1,64}.
   string id = 1;
   // Host name or IP literal (the origin's address).
   string host = 2;
   uint32 port = 3;
+  // Empty for an origin. Otherwise the upper node at the tier mTLS port.
+  string upper_node_id = 4;
+  // Opaque measurement scope, echoed by tier-path-v1 agents.
+  string plan_version = 5;
 }
 
 // Extension is one installed node extension (format

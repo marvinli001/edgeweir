@@ -14,6 +14,7 @@ import {
   type SiteTieredCacheSettings,
   siteTieredCacheSettings,
   TIER_HIT_STATUSES,
+  TIER_PATH_FEATURE,
   TIER_UPPER_FEATURE,
   TIERED_CACHE_DEFAULTS,
   TIERED_CACHE_FEATURE,
@@ -25,13 +26,19 @@ import {
   tieredCacheSettings,
 } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
-import { and, asc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
 import { fail } from "../lib/errors";
 import { lockClusterPublish, lockListenerPorts } from "../lib/locks";
+import { isOnline } from "../lib/node-online";
 import { rangeWindow, sourceFor } from "./analytics";
-import { type Actor, systemActor } from "./audit";
+import { type Actor, recordAudit, systemActor } from "./audit";
 import { assertNoNodeListenerConflict } from "./extension-node-settings";
-import { nodeIpRows, schedulingAddressesOf } from "./node-addresses";
+import {
+  downAddresses,
+  effectiveAddresses,
+  nodeIpRows,
+  schedulingAddressesOf,
+} from "./node-addresses";
 import {
   type Executor,
   latestRevision,
@@ -42,6 +49,7 @@ import {
 import { defineSetting } from "./settings";
 import { publishSiteChange } from "./site-change";
 import { findSite } from "./sites";
+import { decidePath, type PathState, pathTarget, structure } from "./tier-path";
 
 /**
  * Tiered cache (ADR-0073): the console-wide topology and each site's, the
@@ -76,6 +84,7 @@ export function readSiteTieredCache(stored: unknown): SiteTieredCacheSettings {
 }
 
 interface Effective {
+  mode: "off" | "observe" | "auto";
   topology: TierTopology;
   inherited: boolean;
   upperNodeIds: readonly string[];
@@ -85,12 +94,14 @@ interface Effective {
 function effective(site: SiteTieredCacheSettings, global: TieredCacheSettings): Effective {
   if (site.topology === "inherit")
     return {
+      mode: site.pathQuality?.mode ?? "off",
       topology: global.topology,
       inherited: true,
       upperNodeIds: global.upperNodeIds,
       upperNodeGroupIds: global.upperNodeGroupIds,
     };
   return {
+    mode: site.pathQuality?.mode ?? "off",
     topology: site.topology,
     inherited: false,
     upperNodeIds: site.upperNodeIds,
@@ -98,10 +109,13 @@ function effective(site: SiteTieredCacheSettings, global: TieredCacheSettings): 
   };
 }
 
-/** The address lower tiers reach a node at: its first primary scheduling address, IPv4 first. */
-export function tierAddressOf(rows: Parameters<typeof schedulingAddressesOf>[0]): string {
-  const primary = schedulingAddressesOf(rows).filter((a) => a.level === 0);
-  return (primary.find((a) => !a.address.includes(":")) ?? primary[0])?.address ?? "";
+/** Lowest reachable scheduling level, IPv4 first within the level. */
+export function tierAddressOf(
+  rows: Parameters<typeof schedulingAddressesOf>[0],
+  down: ReadonlySet<string> = new Set(),
+): string {
+  const { addresses } = effectiveAddresses(schedulingAddressesOf(rows), down);
+  return addresses.find((a) => !a.includes(":")) ?? addresses[0] ?? "";
 }
 
 interface TierNodeRow {
@@ -112,6 +126,11 @@ interface TierNodeRow {
   nodeGroupId: string | null;
   features: string[];
   lastSeenAt: Date | null;
+  healthy: boolean | null;
+  state: string | null;
+  retiring: Date | null;
+  expires: Date | null;
+  probes: (typeof schema.nodeConfigStatus.$inferSelect)["tierProbes"] | null;
 }
 
 /** A cluster's active nodes, the ones taking part as candidates, their addresses and latencies. */
@@ -125,8 +144,14 @@ async function loadTierNodes(db: Executor, clusterId: string, now: number) {
       nodeGroupId: schema.node.nodeGroupId,
       features: schema.node.supportedFeatures,
       lastSeenAt: schema.node.lastSeenAt,
+      healthy: schema.nodeConfigStatus.dataPlaneHealthy,
+      state: schema.nodeConfigStatus.state,
+      retiring: schema.node.decommissionRequestedAt,
+      expires: schema.node.certNotAfter,
+      probes: schema.nodeConfigStatus.tierProbes,
     })
     .from(schema.node)
+    .leftJoin(schema.nodeConfigStatus, eq(schema.nodeConfigStatus.nodeId, schema.node.id))
     .leftJoin(schema.nodeGroup, eq(schema.nodeGroup.id, schema.node.nodeGroupId))
     .leftJoin(schema.region, eq(schema.region.id, schema.nodeGroup.regionId))
     .where(and(eq(schema.node.clusterId, clusterId), eq(schema.node.status, "active")))
@@ -141,12 +166,23 @@ async function loadTierNodes(db: Executor, clusterId: string, now: number) {
     db,
     participants.map((n) => n.id),
   );
+  const down = await downAddresses(
+    db,
+    participants.map((n) => n.id),
+  );
   const addresses: Record<string, string> = {};
-  for (const n of participants) addresses[n.id] = tierAddressOf(ips.get(n.id) ?? []);
+  for (const n of participants)
+    addresses[n.id] = tierAddressOf(ips.get(n.id) ?? [], down.get(n.id));
   const candidates: TierCandidate[] = participants.map((n) => ({
     id: n.id,
     regionId: n.regionId,
-    upper: nodeSupportsFeature(n.features, TIER_UPPER_FEATURE) && addresses[n.id] !== "",
+    upper:
+      nodeSupportsFeature(n.features, TIER_UPPER_FEATURE) &&
+      addresses[n.id] !== "" &&
+      !n.retiring &&
+      n.healthy !== false &&
+      n.state !== "failed" &&
+      (!n.expires || n.expires.getTime() > now),
     groupIds: n.nodeGroupId ? [n.nodeGroupId] : [],
   }));
   // A silent lower can keep its route. Never send another node to it as an upper.
@@ -166,16 +202,32 @@ async function loadTierNodes(db: Executor, clusterId: string, now: number) {
               schema.tierLatency.nodeId,
               participants.map((n) => n.id),
             ),
-            eq(schema.tierLatency.ok, true),
             gt(schema.tierLatency.measuredAt, new Date(now - TIER_LATENCY_MAX_AGE_MS)),
           ),
         )
     : [];
   const latency = new Map<string, number>();
-  for (const row of latencyRows) latency.set(`${row.nodeId}|${row.targetId}`, row.rttMs);
+  const measurements = new Map(
+    latencyRows.filter((row) => row.samples).map((row) => [row.nodeId + "|" + row.targetId, row]),
+  );
+  for (const row of latencyRows)
+    if (row.ok && !row.samples) latency.set(`${row.nodeId}|${row.targetId}`, row.rttMs);
   const rttFor = (targetId: string) => (nodeId: string) =>
     targetId ? (latency.get(`${nodeId}|${targetId}`) ?? null) : null;
-  return { nodes, candidates, silent, addresses, rttFor };
+  const online = new Set(
+    participants
+      .filter(
+        (n) =>
+          isOnline(n.lastSeenAt, now) && !n.retiring && n.healthy !== false && n.state !== "failed",
+      )
+      .map((n) => n.id),
+  );
+  const supported = new Set(
+    participants
+      .filter((n) => online.has(n.id) && n.features.includes(TIER_PATH_FEATURE))
+      .map((n) => n.id),
+  );
+  return { nodes, candidates, silent, addresses, rttFor, measurements, online, supported };
 }
 
 interface TierSite {
@@ -183,6 +235,7 @@ interface TierSite {
   name: string;
   enabled: boolean;
   settings: Effective;
+  scope: string;
   /** The default origin group's first primary origin; null without one. */
   target: { id: string; host: string; port: number } | null;
 }
@@ -205,6 +258,9 @@ async function loadTierSites(db: Executor, clusterId: string): Promise<TierSite[
     ? await db
         .select({
           siteId: schema.originPool.siteId,
+          poolId: schema.origin.poolId,
+          scheme: schema.origin.scheme,
+          protocol: schema.originPool.protocol,
           address: schema.origin.address,
           port: schema.origin.port,
         })
@@ -219,15 +275,20 @@ async function loadTierSites(db: Executor, clusterId: string): Promise<TierSite[
         )
         .orderBy(asc(schema.origin.createdAt), asc(schema.origin.id))
     : [];
+  const scopes = new Map<string, string>();
   const first = new Map<string, { host: string; port: number }>();
   for (const o of origins)
-    if (!first.has(o.siteId)) first.set(o.siteId, { host: o.address.toLowerCase(), port: o.port });
+    if (!first.has(o.siteId)) {
+      scopes.set(o.siteId, [o.poolId, o.scheme, o.protocol].join("|"));
+      first.set(o.siteId, { host: o.address.toLowerCase(), port: o.port });
+    }
   return sites.map((s) => {
     const origin = first.get(s.id);
     return {
       id: s.id,
       name: s.name,
       enabled: s.enabled,
+      scope: scopes.get(s.id) ?? "",
       settings: effective(readSiteTieredCache(s.tieredCache), global),
       target: origin ? { id: tierTargetId(origin.host, origin.port), ...origin } : null,
     };
@@ -235,10 +296,6 @@ async function loadTierSites(db: Executor, clusterId: string): Promise<TierSite[
 }
 
 const tiered = (site: TierSite) => site.enabled && site.settings.topology !== "off";
-
-/** The structure the nodes see: which node uses which upper tiers, in order. */
-const structure = (hops: readonly TierHopModel[]) =>
-  JSON.stringify(hops.map((h) => [h.nodeId, h.uppers.map((u) => u.nodeId)]));
 
 /**
  * Chooses the upper tiers of the cluster's sites again and stores the
@@ -252,7 +309,7 @@ export async function syncTierSelections(
   now = Date.now(),
 ): Promise<number> {
   const sites = await loadTierSites(tx, clusterId);
-  if (sites.length === 0) return 0;
+
   const previous = new Map(
     (
       await tx
@@ -266,7 +323,10 @@ export async function syncTierSelections(
         )
     ).map((row) => [row.siteId, row]),
   );
+  if ([...previous.values()].some((row) => Number(row.pathState?.at) > now)) return 0;
   const cluster = sites.some(tiered) ? await loadTierNodes(tx, clusterId, now) : null;
+  const { port } = await getTieredCache(tx);
+  const leases = new Map<string, Map<string, ReturnType<typeof pathTarget>>>();
   let changed = 0;
   for (const site of sites) {
     const before = previous.get(site.id);
@@ -291,26 +351,68 @@ export async function syncTierSelections(
         if (participants.has(n.id))
           candidates.push({ id: n.id, regionId: n.regionId, upper: false, groupIds: [] });
     }
+    const mode = site.settings.mode;
+    const enabled = mode !== "off" && !!site.target;
+    if (enabled)
+      candidates = candidates.map((n) => ({ ...n, upper: n.upper && cluster.online.has(n.id) }));
+    const prior = before?.pathState as PathState | null;
+
     const choice = chooseTiers({
       topology,
       candidates,
       rtt: cluster.rttFor(targetId),
       upperNodeIds: site.settings.upperNodeIds,
       upperNodeGroupIds: site.settings.upperNodeGroupIds,
-      previous: previousHops,
-      hold: comparable && now - before.chosenAt.getTime() < TIER_MIN_RESIDENCE_MS,
+      previous: !enabled && prior ? null : previousHops,
+      hold:
+        comparable &&
+        (enabled || (!prior && now - before.chosenAt.getTime() < TIER_MIN_RESIDENCE_MS)),
     });
-    const moved = structure(choice.hops) !== structure((before?.hops ?? []) as TierHopModel[]);
+    let pathState: PathState | null = null;
+    if (enabled && site.target) {
+      const peers = new Map(
+        candidates
+          .filter((n) => n.upper)
+          .map((n) => [n.id, pathTarget(cluster.addresses[n.id] as string, port, n.id, clusterId)]),
+      );
+      const decision = decidePath({
+        now,
+        mode,
+        settings: { ...site.settings, topology },
+        nodes: candidates,
+        previous: previousHops,
+        base: choice.hops,
+        prior,
+        origin: pathTarget(site.target.host, site.target.port, "", site.scope),
+        peers,
+        supported: cluster.supported,
+        measurements: cluster.measurements,
+        rtt: cluster.rttFor(targetId),
+      });
+      choice.hops = decision.hops;
+      pathState = decision.state;
+      for (const [id, targets] of decision.targets) {
+        const merged = leases.get(id) ?? new Map<string, ReturnType<typeof pathTarget>>();
+        for (const t of targets) merged.set(t.id, t);
+        leases.set(id, merged);
+      }
+    }
+    const moved =
+      structure(choice.hops) !== structure((before?.hops ?? []) as TierHopModel[]) ||
+      !!(prior && pathState && prior.addresses !== pathState.addresses);
     if (moved) changed++;
     if (
       before &&
       !moved &&
+      !pathState &&
+      !prior &&
       comparable &&
       JSON.stringify(before.hops) === JSON.stringify(choice.hops)
     )
       continue;
     const values = {
       topology,
+      pathState,
       hops: choice.hops,
       targetId,
       ...(moved || !comparable ? { chosenAt: new Date(now) } : {}),
@@ -320,6 +422,36 @@ export async function syncTierSelections(
       .values({ siteId: site.id, ...values })
       .onConflictDoUpdate({ target: schema.tierSelection.siteId, set: values });
   }
+  if (cluster)
+    for (const n of cluster.nodes) {
+      const all = [...(leases.get(n.id)?.values() ?? [])];
+      const upper = all.filter((t) => t.upperNodeId);
+      const start = upper.length > 3 ? (Math.floor(now / 600000) * 3) % upper.length : 0;
+      const tierProbes = [...upper.slice(start), ...upper.slice(0, start)]
+        .slice(0, 3)
+        .concat(all.filter((t) => !t.upperNodeId).slice(0, 61));
+      if (tierProbes.map((t) => t.id).join() !== (n.probes ?? []).map((t) => t.id).join())
+        await tx
+          .update(schema.nodeConfigStatus)
+          .set({ tierProbes })
+          .where(eq(schema.nodeConfigStatus.nodeId, n.id));
+    }
+  if (!cluster)
+    await tx
+      .update(schema.nodeConfigStatus)
+      .set({ tierProbes: [] })
+      .where(
+        and(
+          inArray(
+            schema.nodeConfigStatus.nodeId,
+            tx
+              .select({ id: schema.node.id })
+              .from(schema.node)
+              .where(eq(schema.node.clusterId, clusterId)),
+          ),
+          sql`jsonb_array_length(${schema.nodeConfigStatus.tierProbes})>0`,
+        ),
+      );
   return changed;
 }
 
@@ -457,20 +589,66 @@ export async function updateSiteTieredCache(
   return db.transaction(async (tx) => {
     const site = await findSite(tx, id, true);
     const before = readSiteTieredCache(site.tieredCache);
+    const mode = settings.pathQuality?.mode ?? "off";
+    const oldMode = before.pathQuality?.mode ?? "off";
+    await lockClusterPublish(tx, site.clusterId);
+    const topologyChanged =
+      before.topology !== settings.topology ||
+      before.upperNodeIds.join() !== settings.upperNodeIds.join() ||
+      before.upperNodeGroupIds.join() !== settings.upperNodeGroupIds.join();
+    if (mode === "auto" && (oldMode === "off" || topologyChanged))
+      fail("TIER_OBSERVATION_REQUIRED", "Observe the topology before enabling automatic routing");
+    if (mode === "auto" && oldMode === "observe") {
+      const [row] = await tx
+        .select()
+        .from(schema.tierSelection)
+        .where(eq(schema.tierSelection.siteId, site.id));
+      const state = row?.pathState as PathState | null;
+      if (
+        state?.mode !== "observe" ||
+        Date.now() - state.at > 90_000 ||
+        !state.candidates.some(
+          (p) =>
+            !p.current &&
+            freshPath(p, Date.now()) &&
+            state.candidates.some(
+              (c) => c.from === p.from && c.current && freshPath(c, Date.now()),
+            ),
+        )
+      )
+        fail("TIER_OBSERVATION_REQUIRED", "No recent comparable paths");
+    }
     await tx
       .update(schema.site)
       .set({
-        tieredCache: settings.topology === "inherit" ? null : settings,
+        tieredCache: settings.topology === "inherit" && mode === "off" ? null : settings,
         updatedAt: new Date(),
       })
       .where(eq(schema.site.id, site.id));
+    if (!topologyChanged && mode !== "off") {
+      await recordAudit(tx, ctx.actor, {
+        action: "site.tiered_cache_update",
+        targetType: "site",
+        targetId: id,
+        targetName: site.name,
+        metadata: { from: oldMode, to: mode },
+      });
+      return settings;
+    }
     await publishSiteChange(tx, ctx.actor, site, {
       reason: "site_updated",
       action: "site.tiered_cache_update",
-      metadata: { from: before.topology, to: settings.topology },
+      metadata: { from: before.topology, to: settings.topology, mode },
     });
     return settings;
   });
+}
+
+function freshPath(path: PathState["candidates"][number], now: number) {
+  return (
+    path.costMs !== null &&
+    path.segments.every((s) => s.measuredAt && now - Date.parse(s.measuredAt) <= 90_000)
+  );
 }
 
 /** Which node is an upper tier of which for the site, and why. */
@@ -499,7 +677,68 @@ export async function tierSelection(
       upperNodeGroupIds: tierSite.settings.upperNodeGroupIds,
     }).idleReason;
   }
+  const state = row?.pathState as PathState | null;
+  const logs =
+    tierSite.settings.mode === "off"
+      ? []
+      : await db
+          .select({
+            from: schema.accessLog.nodeId,
+            tier: schema.accessLog.tier,
+            time: schema.accessLog.time,
+          })
+          .from(schema.accessLog)
+          .where(
+            and(
+              eq(schema.accessLog.siteId, id),
+              ne(schema.accessLog.tier, ""),
+              gt(schema.accessLog.time, new Date(now - 300_000)),
+            ),
+          )
+          .orderBy(desc(schema.accessLog.time))
+          .limit(32);
   return {
+    pathQuality: {
+      mode: tierSite.settings.mode,
+      policyVersion: 1,
+      probeBudget: 3,
+      unsupportedNodes: cluster.nodes.filter((n) => !n.features.includes(TIER_PATH_FEATURE)).length,
+      evaluatedAt: state ? new Date(state.at).toISOString() : null,
+      inputVersion: state?.version ?? null,
+      candidates:
+        tierSite.settings.mode === "off"
+          ? []
+          : (state?.candidates.map((p) => ({
+              ...p,
+              ...(p.costMs !== null && !freshPath(p, now)
+                ? {
+                    costMs: null,
+                    reason: "unknown" as const,
+                    segments: p.segments.map((s) =>
+                      s.measuredAt && now - Date.parse(s.measuredAt) > 90_000
+                        ? { ...s, costMs: null, missing: "stale" as const }
+                        : s,
+                    ),
+                  }
+                : {}),
+              cooldownSeconds: Math.max(0, p.cooldownSeconds - Math.floor((now - state.at) / 1000)),
+            })) ?? []),
+      observed: logs.flatMap((r) => {
+        if (r.tier === "origin")
+          return [
+            {
+              from: r.from,
+              next: null as string | null,
+              status: "origin",
+              at: r.time.toISOString(),
+            },
+          ];
+        const [next, status] = r.tier.split(" ");
+        return next && status && names.has(next)
+          ? [{ from: r.from, next, status, at: r.time.toISOString() }]
+          : [];
+      }),
+    },
     topology: tierSite.settings.topology,
     inherited: tierSite.settings.inherited,
     target: tierSite.target ? `${tierSite.target.host}:${tierSite.target.port}` : "",

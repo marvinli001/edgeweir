@@ -121,4 +121,5 @@ export {
   type TieredCacheModel,
   type TierHopModel,
   tierTargetId,
+  validTierGraph,
 } from "./tiers";
