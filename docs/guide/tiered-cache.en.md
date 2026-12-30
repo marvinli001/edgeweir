@@ -33,13 +33,21 @@ With Tiered Cache a node (lower tier) that misses its cache first fetches from a
 3. The "Upper tiers" card lists each node of the cluster with its upper tiers, why they were chosen and their round trip times, or why there are none.
 4. The "Tiered Cache" card of the "Analytics" view shows the upper tier hit ratio, upper tier fetches, origin fallbacks and requests served to lower tiers.
 
+## Path quality
+
+Keep the site's topology and select **Observe** in Cache. Nodes with `tier-path-v1` probe the configured origin and up to three peer tier ports every 30 seconds using TCP connections. The shortlist keeps the current hop and rotates alternatives. Regional paths include the regional hop. Custom routes only use named nodes or groups. Older nodes keep serving traffic with unknown segments.
+
+Expand a path for measurement times and success counts. Each segment needs five attempts and two successes in five minutes, with the newest attempt at most 90 seconds old. Jitter is the median absolute difference between adjacent successful RTTs. Failed connections affect the probe failure ratio only. Cache hits supply no RTT. Policy 1 sums `smoothed RTT + 2 × jitter + 500 × failure ratio` in milliseconds across segments. The ratio ranges from 0 to 1 and does not measure packet loss. Missing data and mismatched origin address families cannot trigger a switch.
+
+Observation never publishes recommendations. Once comparable paths are available, select **Automatic**. Every minute the console compares mean costs over common entries for shared plans. The current cost must exceed 135% of the alternative plus 10 ms for three consecutive rounds after a minimum residence of ten minutes. Ineligible peers leave immediately and cool down for ten minutes on return. Without comparable samples a healthy route stays in place and a first route uses the original algorithm. Actual next hops and origin fallbacks come from sampled access logs over five minutes and can be empty. **Legacy routing** stops optimization without changing cache keys or purge behavior. Restore it and verify node application before downgrading.
+
 ## Node requirements
 
 | Requirement | Notes |
 | --- | --- |
 | `tiered-cache-v1` | The node takes part. Nodes without it fetch from the origin and count as unsupported in the "Upper tiers" card. |
 | `tier-upper-v1` | The node can be an upper tier: its node certificate serves TLS. Nodes with an older certificate renew it once within a day. |
-| Scheduling address | An upper tier accepts lower tiers on its first primary scheduling address (IPv4 first); nodes without one are not upper tiers. |
+| Scheduling address | An upper tier accepts lower tiers on the lowest reachable scheduling level (IPv4 first within the level); nodes without one are not upper tiers. |
 | Port | Lower tiers must reach the upper tiers on the "Upper tier port" (TCP). It cannot be a listener port. |
 | Online | Upper tiers need a heartbeat in the last 10 minutes. Automatic selection retains existing routes for temporarily offline lower tiers. Measurements expire after 10 minutes. |
 

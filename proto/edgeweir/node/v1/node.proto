@@ -490,6 +490,9 @@ message ReportStatusResponse {
   // Empty when it has no public address. The node reports where it is in
   // the next ReportStatusRequest.location.
   string locate_address = 8;
+  // tier-path-v1: private to this node, expires after 90s without a heartbeat.
+  // At most three upper tiers, plus configured origin targets.
+  repeated TierLatencyTarget tier_probes = 9;
 }
 
 // MinuteStats is traffic of one site during one minute on one node.
@@ -1240,6 +1243,23 @@ message TierLatency {
   uint32 rtt_ms = 2;
   bool ok = 3;
   google.protobuf.Timestamp measured_at = 4;
+  // Empty for legacy measurements. TCP samples are oldest first over five minutes.
+  string plan_version = 5;
+  string upper_node_id = 6;
+  uint32 address_family = 7;
+  uint32 attempts = 8;
+  uint32 successes = 9;
+  uint32 latency_p50_ms = 10;
+  double jitter_ms = 11;
+  double failure_ratio = 12;
+  repeated TierProbeSample samples = 13;
+}
+
+// TierProbeSample is one TCP connection attempt, never a cache response.
+message TierProbeSample {
+  google.protobuf.Timestamp measured_at = 1;
+  // Zero denotes failure, never a timed sample.
+  uint32 rtt_ms = 2;
 }
 
 // GetExtensionPackageRequest names a package by digest.

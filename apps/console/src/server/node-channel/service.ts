@@ -25,6 +25,7 @@ import {
   networkCounters,
   nodeSupportsFeature,
   parseIp,
+  TIER_PATH_FEATURE,
   TIER_UPPER_FEATURE,
   TIERED_CACHE_FEATURE,
 } from "@edgeweir/contract";
@@ -115,6 +116,7 @@ import {
 import { sessionTicketKeySecrets } from "../services/session-ticket-keys";
 import { s3SecretBinding } from "../services/sites";
 import { ingestStatsBatch, MAX_STATS_PER_REPORT } from "../services/stats";
+import { recordPathSamples } from "../services/tier-path";
 import { recordTierLatencies } from "../services/tiered-cache";
 import {
   hasUpgradeTasks,
@@ -1031,6 +1033,7 @@ export function createNodeService(
     },
 
     async reportStatus(req, ctx) {
+      let tierProbes: (typeof schema.nodeConfigStatus.$inferSelect)["tierProbes"] = [];
       const node = await requireNode(ctx, { accounting: true });
       const peer = ctx.values.get(peerKey);
       const now = new Date();
@@ -1188,7 +1191,10 @@ export function createNodeService(
           req.certificateFailures,
         );
         const [previous] = await tx
-          .select({ certificateFailures: schema.nodeConfigStatus.certificateFailures })
+          .select({
+            certificateFailures: schema.nodeConfigStatus.certificateFailures,
+            tierProbes: schema.nodeConfigStatus.tierProbes,
+          })
           .from(schema.nodeConfigStatus)
           .where(eq(schema.nodeConfigStatus.nodeId, node.id));
         const values = {
@@ -1238,19 +1244,31 @@ export function createNodeService(
           })),
           now,
         );
+        if (info?.supportedFeatures.includes(TIER_PATH_FEATURE) && !node.decommissionRequestedAt) {
+          tierProbes = previous?.tierProbes ?? [];
+          await recordPathSamples(
+            tx,
+            node.id,
+            tierProbes,
+            req.tierLatencies.filter((l) => l.planVersion),
+            now.getTime(),
+          );
+        }
         await recordTierLatencies(
           tx,
           node.id,
-          req.tierLatencies.map((l) => {
-            const at = l.measuredAt ? timestampDate(l.measuredAt) : now;
-            // A node clock ahead of the console's never makes a measurement fresher.
-            return {
-              targetId: l.targetId,
-              rttMs: l.rttMs,
-              ok: l.ok,
-              measuredAt: at > now ? now : at,
-            };
-          }),
+          req.tierLatencies
+            .filter((l) => !l.planVersion && !l.targetId.startsWith("q"))
+            .map((l) => {
+              const at = l.measuredAt ? timestampDate(l.measuredAt) : now;
+              // A node clock ahead of the console's never makes a measurement fresher.
+              return {
+                targetId: l.targetId,
+                rttMs: l.rttMs,
+                ok: l.ok,
+                measuredAt: at > now ? now : at,
+              };
+            }),
         );
       });
       const latest = await currentTarget(node.id);
@@ -1285,6 +1303,7 @@ export function createNodeService(
         consoleTime: timestampFromDate(new Date()),
         // The node answers with where this is in its next heartbeat (location).
         locateAddress,
+        tierProbes,
       };
     },
 

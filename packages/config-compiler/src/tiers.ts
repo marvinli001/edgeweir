@@ -62,6 +62,8 @@ interface ChooseTiersInput {
   previous?: readonly TierHopModel[] | null;
   /** Keep eligible automatic choices during the site's minimum residence time. */
   hold?: boolean;
+  /** Evaluate the graph rooted here without changing any measured RTT. */
+  preferredUpperId?: string;
 }
 
 /**
@@ -191,12 +193,14 @@ export function chooseTiers(input: ChooseTiersInput): TierChoice {
     for (const [region, members] of regions) {
       const prev = previousUpper(previous, ["region_upper"], new Set(members.map((m) => m.id)));
       const prevInRegion = members.some((m) => m.id === prev) ? prev : undefined;
-      const u = pick(
-        members.filter((m) => m.upper),
-        rtt,
-        prevInRegion,
-        hold,
-      );
+      const u =
+        members.find((n) => n.upper && n.id === input.preferredUpperId) ??
+        pick(
+          members.filter((m) => m.upper),
+          rtt,
+          prevInRegion,
+          hold,
+        );
       if (u) chosen.set(region, u);
     }
     const withoutUpper = new Set(
@@ -216,14 +220,16 @@ export function chooseTiers(input: ChooseTiersInput): TierChoice {
   }
 
   // smart and regional need the round trip times to the origin.
-  const measured = capable.filter((n) => rtt(n.id) !== null);
+  const measured = capable.filter((n) => n.id === input.preferredUpperId || rtt(n.id) !== null);
   if (measured.length === 0) return idle("no_latency");
-  const primary = pick(
-    measured,
-    rtt,
-    previousUpper(previous, ["lowest_latency", "global_upper"]),
-    hold,
-  ) as TierCandidate;
+  const primary =
+    measured.find((n) => n.id === input.preferredUpperId) ??
+    (pick(
+      measured,
+      rtt,
+      previousUpper(previous, ["lowest_latency", "global_upper"]),
+      hold,
+    ) as TierCandidate);
   const others = measured.filter((n) => n.id !== primary.id);
   const elsewhere =
     primary.regionId === null
@@ -285,6 +291,25 @@ export function chooseTiers(input: ChooseTiersInput): TierChoice {
   return done();
 }
 
+/** Check every fallback too: no request can traverse more than two tier links. */
+export function validTierGraph(hops: readonly TierHopModel[]): boolean {
+  const graph = new Map(hops.map((h) => [h.nodeId, h.uppers]));
+  if (graph.size !== hops.length) return false;
+  for (const { nodeId, uppers } of hops) {
+    if (
+      uppers.length > MAX_TIER_UPPERS ||
+      new Set(uppers.map((u) => u.nodeId)).size !== uppers.length
+    )
+      return false;
+    for (const u of uppers) {
+      if (u.nodeId === nodeId) return false;
+      for (const next of graph.get(u.nodeId) ?? [])
+        if (next.nodeId === nodeId || graph.get(next.nodeId)?.length) return false;
+    }
+  }
+  return true;
+}
+
 /** The tiered cache of a cluster as the console chose it. */
 export interface TieredCacheModel {
   /** TLS port of the upper tiers' listener. */
@@ -319,6 +344,7 @@ export function compileTieredCache(
   const used = new Set<string>();
   for (const { siteId, hops } of model.sites) {
     const site = served.get(siteId);
+    if (site && !validTierGraph(hops)) throw new Error("Invalid tier plan");
     const active = hops
       .filter((h) => h.uppers.length > 0)
       .sort(byString((h) => h.nodeId))

@@ -743,6 +743,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `0095_natural_squirrel_girl` | `site_api_endpoint`；`site.api_security` 保存网站策略，`access_log.api_security` 保存有界检查结果 |
 | `0096_careful_gabe_jones` | `node_minute_stats.ext_counters` 保存节点按分钟上报的扩展计数 |
 | `0097_marvelous_puck` | 新增 `cache_guard`，约束同一网站的请求头和标记组合唯一 |
+| `0098_demonic_fenris` | 分层有向探测任务、分族窗口样本与站点决策状态 |
 
 ## 构建产物
 

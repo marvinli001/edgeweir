@@ -197,6 +197,17 @@ function TieredCacheEditor({
               onChange={(topology) => set({ topology })}
             />
           </div>
+          <FormSelect
+            id="tier-path-mode"
+            label={m.tier_path_mode()}
+            value={draft.pathQuality?.mode ?? "off"}
+            options={[
+              { value: "off" as const, label: m.tier_path_off() },
+              { value: "observe" as const, label: m.tier_path_observe() },
+              { value: "auto" as const, label: m.tier_path_auto() },
+            ]}
+            onChange={(mode) => set({ pathQuality: { mode } })}
+          />
           {draft.topology === "custom" ? (
             <TierUpperPicker
               idPrefix="tiered-cache-site"
@@ -219,6 +230,7 @@ export function TierSelectionCard({ siteId }: { siteId: string }) {
   const selection = useQuery({
     ...orpc.tieredCache.site.selection.queryOptions({ input: { id: siteId } }),
     refetchInterval: 60_000,
+    meta: { background: true },
   });
   return (
     <Panel className="animate-enter" data-testid="tier-selection-card">
@@ -317,11 +329,99 @@ function SelectionView({ data }: { data: TierSelection }) {
           ))}
         </ul>
       </div>
+      {data.pathQuality.mode !== "off" ? <PathDetails data={data} /> : null}
       {data.unsupportedNodes > 0 ? (
         <SafetyNote data-testid="tier-selection-unsupported">
           {m.tiered_cache_unsupported({ count: data.unsupportedNodes })}
         </SafetyNote>
       ) : null}
+    </>
+  );
+}
+
+function PathDetails({ data }: { data: TierSelection }) {
+  const report = data.pathQuality;
+  const names = new Map(data.nodes.map((n) => [n.nodeId, n.nodeName]));
+  const name = (id: string | null) => (id ? (names.get(id) ?? id) : m.tiered_cache_origin());
+  const ms = (v: number | null) =>
+    v === null ? "—" : m.tiered_cache_ms({ value: formatNumber(Math.round(v * 10) / 10) });
+  return (
+    <>
+      <div className="flex flex-wrap gap-3 text-sm">
+        <span>{m.tier_path_paths()}</span>
+        <span>{m.tier_path_budget({ count: report.probeBudget })}</span>
+        {report.unsupportedNodes ? (
+          <span>{m.tier_path_unsupported({ count: report.unsupportedNodes })}</span>
+        ) : null}
+      </div>
+      {report.candidates.length === 0 ? <EmptyState compact title={m.tier_path_unknown()} /> : null}
+      <ul className="divide-y rounded-lg faint-well">
+        {report.candidates.map((p) => {
+          const reason = {
+            current: m.tier_path_current,
+            legacy: m.tier_path_legacy,
+            unknown: m.tier_path_unknown,
+            advantage: m.tier_path_advantage,
+            residence: m.tier_path_residence,
+            cooldown: () => m.tier_path_cooldown({ seconds: p.cooldownSeconds }),
+            windows: () => m.tier_path_windows({ count: p.windows }),
+            suggest: m.tier_path_suggest,
+            switch: m.tier_path_switch,
+            invalid: m.tier_path_invalid,
+            unavailable: m.tier_path_unavailable,
+          }[p.reason];
+          return (
+            <li className="px-3 py-2 text-sm break-words" key={[p.from, ...p.via].join("/")}>
+              <details>
+                <summary className="cursor-pointer">
+                  {[p.from, ...p.via, null].map(name).join(" → ")} · {ms(p.costMs)} ·{" "}
+                  {p.current && p.reason !== "current" ? m.tier_path_current() + " · " : ""}
+                  {reason()}
+                </summary>
+                {p.segments.map((s) => (
+                  <div className="mt-2 text-xs text-muted-foreground" key={s.from}>
+                    {name(s.from)} → {name(s.to)} ·{" "}
+                    {s.measuredAt ? formatDateTime(s.measuredAt) : "—"} ·{" "}
+                    {m.tier_path_sample({
+                      successes: s.successes,
+                      attempts: s.attempts,
+                      rtt: ms(s.smoothedRttMs),
+                      jitter: ms(s.jitterMs),
+                      ratio:
+                        s.failureRatio === null
+                          ? "—"
+                          : formatPercent(Math.round(s.failureRatio * 1000) / 10),
+                    })}
+                    {s.missing
+                      ? " · " +
+                        {
+                          unknown: m.tier_path_unknown,
+                          stale: m.tier_path_stale,
+                          family: m.tier_path_family,
+                          unsupported: m.tier_path_no_support,
+                          insufficient: m.tier_path_unknown,
+                        }[s.missing]()
+                      : null}
+                  </div>
+                ))}
+              </details>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="text-sm">{m.tier_path_actual()}</div>
+      {report.observed.length ? (
+        <ul>
+          {report.observed.map((r) => (
+            <li className="text-xs break-words" key={r.at + r.from + r.next}>
+              {formatDateTime(r.at)} · {name(r.from)} →{" "}
+              {r.next ? name(r.next) + " · " + r.status : m.tier_path_fallback()}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState compact title={m.tier_path_unknown()} />
+      )}
     </>
   );
 }

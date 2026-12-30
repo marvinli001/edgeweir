@@ -364,6 +364,70 @@ describe("tiered cache", async () => {
     });
   });
 
+  it("leases directed probes only to capable nodes and serializes a failed upper across workers", async () => {
+    const id = siteId;
+    const input = {
+      id,
+      topology: "custom" as const,
+      upperNodeIds: [nodes.e1 as string, nodes.e2 as string],
+      upperNodeGroupIds: [],
+    };
+    await admin.tieredCache.site.update(input);
+    const revision = (await config()).revision;
+    expect(
+      await rpcError(admin.tieredCache.site.update({ ...input, pathQuality: { mode: "auto" } })),
+    ).toMatchObject({ code: "TIER_OBSERVATION_REQUIRED" });
+    await admin.tieredCache.site.update({ ...input, pathQuality: { mode: "observe" } });
+    const now = Date.now();
+    for (const name of ["e1", "e2", "u1"]) {
+      const nodeId = nodes[name] as string;
+      await ctx.db
+        .update(schema.node)
+        .set({
+          lastSeenAt: new Date(now),
+          supportedFeatures: [
+            "tls-v1",
+            "http01-v1",
+            "rules-v1",
+            TIERED_CACHE_FEATURE,
+            TIER_UPPER_FEATURE,
+            "tier-path-v1",
+          ],
+        })
+        .where(eq(schema.node.id, nodeId));
+      await ctx.db
+        .insert(schema.nodeConfigStatus)
+        .values({ nodeId, dataPlaneHealthy: true, state: "applied" });
+    }
+    expect(await selectTiers(ctx.db, now)).toEqual([]);
+    const [entry] = await ctx.db
+      .select()
+      .from(schema.nodeConfigStatus)
+      .where(eq(schema.nodeConfigStatus.nodeId, nodes.u1 as string));
+    expect(entry?.tierProbes.filter((t) => t.upperNodeId)).toHaveLength(2);
+    expect((await config()).revision).toBe(revision);
+    const primary = (await admin.tieredCache.site.selection({ id })).nodes.find(
+      (n) => n.nodeId === nodes.u1,
+    )?.uppers[0]?.nodeId as string;
+    await ctx.db
+      .update(schema.nodeConfigStatus)
+      .set({ dataPlaneHealthy: false })
+      .where(eq(schema.nodeConfigStatus.nodeId, primary));
+    const results = await Promise.all([selectTiers(ctx.db), selectTiers(ctx.db)]);
+    expect(results.flat()).toEqual([clusterId]);
+    expect((await config()).revision).toBe(revision + 1n);
+    await ctx.db
+      .update(schema.nodeConfigStatus)
+      .set({ dataPlaneHealthy: true })
+      .where(eq(schema.nodeConfigStatus.nodeId, primary));
+    await selectTiers(ctx.db);
+    const selection = await admin.tieredCache.site.selection({ id });
+    expect(selection.nodes.find((n) => n.nodeId === nodes.u1)?.uppers[0]?.nodeId).not.toBe(primary);
+    expect(selection.pathQuality.candidates.some((p) => p.cooldownSeconds > 0)).toBe(true);
+    await admin.tieredCache.site.update(input);
+    expect((await admin.tieredCache.site.selection({ id })).pathQuality.mode).toBe("off");
+  });
+
   it("counts tier fetches and the upper tiers' hit ratio", async () => {
     const node = nodes.e1 as string;
     await ctx.db.insert(schema.nodeMinuteStats).values({
@@ -405,6 +469,9 @@ describe("tiered cache helpers", () => {
     );
     expect(tierAddressOf([row("2001:db8::1")])).toBe("2001:db8::1");
     expect(tierAddressOf([])).toBe("");
+    expect(tierAddressOf([row("10.0.0.9"), row("10.0.0.2", 2)], new Set(["10.0.0.9"]))).toBe(
+      "10.0.0.2",
+    );
   });
 
   it("asks nodes without a TLS-capable certificate to renew once a day", () => {
