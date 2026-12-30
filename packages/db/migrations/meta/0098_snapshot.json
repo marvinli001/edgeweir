@@ -1,6 +1,6 @@
 {
-  "id": "87040524-1b7d-43b6-ac98-328b0697a909",
-  "prevId": "d3f0f76f-19cb-41a6-b58a-19fcb512cd70",
+  "id": "d9e60088-d876-4c5e-9329-51ce6910fe2c",
+  "prevId": "87040524-1b7d-43b6-ac98-328b0697a909",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3987,6 +3987,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "''"
+        },
+        "l4_relay_pool": {
+          "name": "l4_relay_pool",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "extra_http_ports": {
           "name": "extra_http_ports",
@@ -8965,6 +8971,24 @@
       "name": "l4_app",
       "schema": "",
       "columns": {
+        "access": {
+          "name": "access",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bandwidth": {
+          "name": "bandwidth",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "relay": {
+          "name": "relay",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -9202,6 +9226,83 @@
       "name": "l4_minute_stats",
       "schema": "",
       "columns": {
+        "source_refused": {
+          "name": "source_refused",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "list_refused": {
+          "name": "list_refused",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "geo_refused": {
+          "name": "geo_refused",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "node_refused": {
+          "name": "node_refused",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "ip_refused": {
+          "name": "ip_refused",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "capacity_refused": {
+          "name": "capacity_refused",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "wait_ms": {
+          "name": "wait_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "udp_drops": {
+          "name": "udp_drops",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "relay_failures": {
+          "name": "relay_failures",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "direct_fallbacks": {
+          "name": "direct_fallbacks",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "relay_bytes": {
+          "name": "relay_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "minute": {
           "name": "minute",
           "type": "timestamp with time zone",

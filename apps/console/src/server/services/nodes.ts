@@ -307,18 +307,23 @@ export async function setNodeStatus(
         "NODE_TRAFFIC_LIMIT_REACHED",
         "reset usage or raise the node traffic limit before enabling",
       );
-    if (status === "active" && !row.supportedFeatures.includes(EXTENSIONS_CACHE_ONLY_FEATURE)) {
+    if (status === "active") {
       const head = await latestRevision(tx, row.clusterId);
-      if (
-        head &&
-        nodeRequirements(decodeNodeConfig(head.ir)).includes(EXTENSIONS_CACHE_ONLY_FEATURE)
-      )
-        fail("NODE_CAPABILITY_REQUIRED", "node lacks local cache constraints", {
-          features: EXTENSIONS_CACHE_ONLY_FEATURE,
+      const missing = head
+        ? nodeRequirements(decodeNodeConfig(head.ir)).filter(
+            (f) =>
+              (f === EXTENSIONS_CACHE_ONLY_FEATURE || /^l4-(access|relay|bandwidth)-/.test(f)) &&
+              !row.supportedFeatures.includes(f),
+          )
+        : [];
+      if (missing.length)
+        fail("NODE_CAPABILITY_REQUIRED", "node lacks required features", {
+          features: missing.join(", "),
           nodes: row.name,
         });
     }
     await tx.update(schema.node).set({ status }).where(eq(schema.node.id, id));
+    if (status !== row.status) await refreshRelayMembers(tx, row, actor);
     const skippedTasks = status === "disabled" ? await skipNodeTasks(tx, id) : 0;
     if (status === "disabled") await discardNodeUpgrades(tx, id);
     await recordAudit(tx, actor, {
@@ -376,6 +381,7 @@ export async function deleteNode(
       .from(schema.nodeConfigStatus)
       .where(eq(schema.nodeConfigStatus.nodeId, id));
     await tx.delete(schema.node).where(eq(schema.node.id, id));
+    await refreshRelayMembers(tx, row, actor);
     await syncCertificateFailureAlerts(
       tx,
       (status?.certificateFailures ?? []).map((f) => f.certificateId),
@@ -550,4 +556,21 @@ export async function isSerialRevoked(db: Executor, serial: string | undefined):
     .from(schema.nodeCertificateRevocation)
     .where(eq(schema.nodeCertificateRevocation.serial, key));
   return !!row;
+}
+
+export async function refreshRelayMembers(
+  tx: Parameters<typeof publishRevision>[0],
+  row: { clusterId: string; name: string },
+  actor: Actor,
+) {
+  const [cluster] = await tx
+    .select({ pool: schema.cluster.l4RelayPool })
+    .from(schema.cluster)
+    .where(eq(schema.cluster.id, row.clusterId));
+  if (cluster?.pool)
+    await publishRevision(tx, {
+      clusterId: row.clusterId,
+      reason: { code: "node_addresses_updated", params: { node: row.name } },
+      actor,
+    });
 }

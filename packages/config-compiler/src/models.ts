@@ -1,4 +1,9 @@
-import type { ApiSecuritySettings, AuthKind as AuthRuleKind } from "@edgeweir/contract";
+import type {
+  ApiSecuritySettings,
+  AuthKind as AuthRuleKind,
+  L4Access,
+  L4Bandwidth,
+} from "@edgeweir/contract";
 import type { CertificateRef, EdgeRule, HttpChallenge, TlsOptions } from "@edgeweir/proto";
 import type { Expression } from "@edgeweir/rule-engine";
 import type { TieredCacheModel } from "./tiers";
@@ -748,6 +753,14 @@ interface L4OriginModel {
 
 /** A layer-4 application (config.proto L4App); only enabled ones are compiled. */
 export interface L4AppModel {
+  access?: L4Access | null;
+  bandwidth?: L4Bandwidth | null;
+  relay?: {
+    port: number;
+    directAllowed: boolean;
+    clientIds: string[];
+    peers: { id: string; address: string }[];
+  };
   id: string;
   enabled: boolean;
   protocol: "tcp" | "udp";

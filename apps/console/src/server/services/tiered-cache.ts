@@ -63,7 +63,7 @@ export const getTieredCache = tieredCacheSetting.read;
 /** Measurements older than this do not count (a node measures every minute). */
 const TIER_LATENCY_MAX_AGE_MS = 10 * 60_000;
 /** Nodes not seen for this long cannot serve as upper tiers. */
-const TIER_NODE_MAX_SILENCE_MS = 10 * 60_000;
+export const TIER_NODE_MAX_SILENCE_MS = 10 * 60_000;
 const TIER_MIN_RESIDENCE_MS = 10 * 60_000;
 
 export function readSiteTieredCache(stored: unknown): SiteTieredCacheSettings {
@@ -402,6 +402,8 @@ export async function updateTieredCache(
     await lockListenerPorts(tx);
     await assertNoNodeListenerConflict(tx, undefined, [{ start: input.port, end: input.port }]);
     const clusters = await clustersUsingPort(tx, input.port);
+    for (const row of await tx.select().from(schema.cluster))
+      if (row.l4RelayPool?.port === input.port) clusters.push(row.name);
     if (clusters.length)
       fail("TIER_PORT_IN_USE", `port ${input.port} is a listener or TCP application port`, {
         port: input.port,

@@ -315,6 +315,9 @@ export const errorDefs = {
   /** Turning the PURGE method on needs a key (cacheSettings.purgeMethod.key). */
   PURGE_KEY_REQUIRED: { status: 400, params: [] },
   API_KEY_RATE_LIMITED: { status: 429, params: ["retryAfterSeconds"] },
+  L4_FEATURE_REQUIRED: { status: 409, params: ["feature"] },
+  L4_RELAY_INVALID: { status: 400, params: [] },
+  L4_PROXY_TRUST_REQUIRED: { status: 400, params: [] },
   L4_APP_NOT_FOUND: { status: 404, params: [] },
   /** A cluster has at most MAX_L4_APPS_PER_CLUSTER applications. */
   L4_APP_LIMIT: { status: 409, params: ["limit"] },

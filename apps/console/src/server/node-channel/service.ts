@@ -101,7 +101,12 @@ import {
 } from "../services/node-decommission";
 import { ingestNodeLogs, nodeLogCursor } from "../services/node-logs";
 import { accountNodeTraffic } from "../services/node-traffic-limit";
-import { acceptedCertificate, isSerialRevoked, replaceReportedAddresses } from "../services/nodes";
+import {
+  acceptedCertificate,
+  isSerialRevoked,
+  refreshRelayMembers,
+  replaceReportedAddresses,
+} from "../services/nodes";
 import { replaceOriginHealth } from "../services/origin-health";
 import { nodeOriginClientCertificates } from "../services/origin-pki";
 import { mintRevisionReceipt, verifyRevisionReceipt } from "../services/revision-receipts";
@@ -753,6 +758,18 @@ export function createNodeService(
                 connections: Number(s.connections),
                 refused: Number(s.refused),
                 peakConcurrent: Number(s.peakConcurrent),
+                sourceRefused: Number(s.sourceRefused),
+                listRefused: Number(s.listRefused),
+                geoRefused: Number(s.geoRefused),
+                nodeRefused: Number(s.nodeRefused),
+                ipRefused: Number(s.ipRefused),
+                capacityRefused: Number(s.capacityRefused),
+                waitMs: Number(s.waitMs),
+                udpDrops: Number(s.udpDrops),
+                relayFailures: Number(s.relayFailures),
+                directFallbacks: Number(s.directFallbacks),
+                relayBytes: Number(s.relayBytes),
+
                 bytesReceived: Number(s.bytesReceived),
                 bytesSent: Number(s.bytesSent),
               },
@@ -866,6 +883,11 @@ export function createNodeService(
               )
           : [];
         await replaceReportedAddresses(tx, nodeRow.id, info?.ipAddresses ?? []);
+        await refreshRelayMembers(tx, nodeRow, {
+          type: "node",
+          id: nodeRow.id,
+          name: nodeRow.name,
+        });
         await tx
           .update(schema.enrollmentToken)
           .set({ usedAt: new Date(), usedByNodeId: nodeRow.id })

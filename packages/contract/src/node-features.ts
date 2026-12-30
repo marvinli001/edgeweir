@@ -53,6 +53,9 @@ export const ORIGIN_STATS_FEATURE = "origin-stats-v1";
  * (ReportStatsV2Request.l4_stats).
  */
 export const L4_FEATURE = "l4-v1";
+export const L4_ACCESS = "l4-access-v1";
+export const L4_BANDWIDTH = { tcp: "l4-bandwidth-tcp-v1", udp: "l4-bandwidth-udp-v1" } as const;
+export const L4_RELAY = { tcp: "l4-relay-tcp-v1", udp: "l4-relay-udp-v1" } as const;
 /**
  * cache-zone-v1: per-node cache zone sizes (CacheZone.node_sizes, required
  * by configurations where a node has its own size) and the cache usage in

@@ -4,6 +4,7 @@ import {
   boolean,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -45,6 +46,28 @@ export const clusterPortPool = pgTable(
 export const l4App = pgTable(
   "l4_app",
   {
+    access: jsonb("access").$type<{
+      maxConnections: number;
+      newConnectionsPerSecond: number;
+      trustedProxyCidrs: string[];
+      geo?: {
+        mode: "allow" | "deny";
+        countries: string[];
+        unknown: "allow" | "deny";
+        missingDatabase: "allow" | "deny";
+      };
+    }>(),
+    bandwidth: jsonb("bandwidth").$type<{
+      uploadBytesPerSecond: number;
+      uploadBurst: number;
+      downloadBytesPerSecond: number;
+      downloadBurst: number;
+    }>(),
+    relay: jsonb("relay").$type<{
+      mode: "auto" | "fixed";
+      nodeId?: string;
+      fallback: "directAllowed" | "relayRequired";
+    }>(),
     id: uuid("id").primaryKey().defaultRandom(),
     clusterId: uuid("cluster_id")
       .notNull()
@@ -125,6 +148,18 @@ export const l4Origin = pgTable(
 export const l4MinuteStats = pgTable(
   "l4_minute_stats",
   {
+    sourceRefused: bigint("source_refused", { mode: "number" }).notNull().default(0),
+    listRefused: bigint("list_refused", { mode: "number" }).notNull().default(0),
+    geoRefused: bigint("geo_refused", { mode: "number" }).notNull().default(0),
+    nodeRefused: bigint("node_refused", { mode: "number" }).notNull().default(0),
+    ipRefused: bigint("ip_refused", { mode: "number" }).notNull().default(0),
+    capacityRefused: bigint("capacity_refused", { mode: "number" }).notNull().default(0),
+    waitMs: bigint("wait_ms", { mode: "number" }).notNull().default(0),
+    udpDrops: bigint("udp_drops", { mode: "number" }).notNull().default(0),
+    relayFailures: bigint("relay_failures", { mode: "number" }).notNull().default(0),
+    directFallbacks: bigint("direct_fallbacks", { mode: "number" }).notNull().default(0),
+    relayBytes: bigint("relay_bytes", { mode: "number" }).notNull().default(0),
+
     minute: timestamp("minute", { withTimezone: true }).notNull(),
     nodeId: uuid("node_id").notNull(),
     appId: uuid("app_id")

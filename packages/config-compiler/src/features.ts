@@ -13,7 +13,10 @@ import {
   EXTENSIONS_NODE_FEATURE,
   GEO_SUBDIVISION,
   geoExpressionRequirements,
+  L4_ACCESS,
+  L4_BANDWIDTH,
   L4_FEATURE,
+  L4_RELAY,
   L4_V2_FEATURE,
   UNKNOWN_HOST_FEATURE,
 } from "@edgeweir/contract";
@@ -22,6 +25,7 @@ import {
   CacheKeyQuery,
   DomainMatch,
   type EdgeRule,
+  L4Protocol,
   type NodeConfig,
   NodeConfigSchema,
   OriginProtocol,
@@ -500,6 +504,14 @@ export function derivedFeatures(config: NodeConfig): string[] {
     ...contentFeatures(config),
     // Without applications the configuration encodes exactly as before.
     ...(config.l4Apps.length ? [L4_FEATURE] : []),
+    ...config.l4Apps.flatMap((app) => {
+      const protocol = app.protocol === L4Protocol.TCP ? "tcp" : "udp";
+      return [
+        ...(app.access ? [L4_ACCESS] : []),
+        ...(app.bandwidth ? [L4_BANDWIDTH[protocol]] : []),
+        ...(app.relay ? [L4_RELAY[protocol]] : []),
+      ];
+    }),
     ...edgeFeatures(config),
     ...domainFeatures(config),
     ...certificateFeatures(config),

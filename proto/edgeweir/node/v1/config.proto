@@ -393,6 +393,45 @@ message L4App {
   string certificate_id = 16;
   // With certificate_id: "1.2" (TLS 1.2 and 1.3) or "1.3".
   string tls_minimum_version = 17;
+  // Presence requires the corresponding feature, independently per transport.
+  L4Access access = 18;
+  L4Bandwidth bandwidth = 19;
+  L4Relay relay = 20;
+}
+
+// L4Access gates new sessions by trusted address on this node across the entire port range.
+message L4Access {
+  uint32 max_connections = 1;
+  uint32 new_connections_per_second = 2;
+  repeated string trusted_proxy_cidrs = 3;
+  // Empty disables geo. Otherwise "allow" or "deny", ISO alpha-2.
+  string geo_mode = 4;
+  repeated string countries = 5;
+  bool allow_unknown = 6;
+  bool allow_missing_database = 7;
+}
+
+// L4Bandwidth shares one bucket per application, source and direction. Zero rate disables it. Zero burst uses one second.
+message L4Bandwidth {
+  uint32 upload_bytes_per_second = 1;
+  uint32 upload_burst = 2;
+  uint32 download_bytes_per_second = 3;
+  uint32 download_burst = 4;
+}
+
+// L4Relay authorizes one mutually authenticated hop for this revision and application.
+message L4Relay {
+  uint32 port = 1;
+  bool direct_allowed = 2;
+  repeated string client_ids = 3;
+  // Only these nodes may accept one hop. Empty during drain.
+  repeated L4RelayPeer peers = 4;
+}
+
+// L4RelayPeer names an eligible node and its primary scheduling address.
+message L4RelayPeer {
+  string id = 1;
+  string address = 2;
 }
 
 // L4Origin is one upstream of a layer-4 application.

@@ -80,6 +80,7 @@ export const cluster = pgTable("cluster", {
   name: text("name").notNull().unique(),
   description: text("description").notNull().default(""),
   /** HTTP and HTTPS ports the nodes listen on besides 80 and 443, sorted. */
+  l4RelayPool: jsonb("l4_relay_pool").$type<{ port: number; nodeIds: string[] }>(),
   extraHttpPorts: integer("extra_http_ports").array().notNull().default(sql`'{}'::integer[]`),
   extraHttpsPorts: integer("extra_https_ports").array().notNull().default(sql`'{}'::integer[]`),
   /** The client address setting; null is direct. */

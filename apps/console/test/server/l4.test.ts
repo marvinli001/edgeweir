@@ -694,6 +694,16 @@ describe("port pools and layer-4 applications", async () => {
       port: 9000,
       origins: [tcp],
     });
+    await expect(
+      createL4App(
+        ctx,
+        {
+          ...input,
+          access: { maxConnections: 2, newConnectionsPerSecond: 0, trustedProxyCidrs: [] },
+        },
+        service,
+      ),
+    ).rejects.toMatchObject({ code: "L4_FEATURE_REQUIRED" });
     const before = (await config(cluster.id)).row.revision;
     await expect(createL4App(ctx, input, service)).rejects.toMatchObject({
       code: "NODE_CAPABILITY_REQUIRED",

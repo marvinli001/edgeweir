@@ -158,8 +158,22 @@ describe("layer-4 statistics", async () => {
       ],
     });
     expect(stats).toMatchObject({ accepted: 3, batchSequence: 1n });
+    const emptyDiagnostics = {
+      sourceRefused: 0,
+      listRefused: 0,
+      geoRefused: 0,
+      nodeRefused: 0,
+      ipRefused: 0,
+      capacityRefused: 0,
+      waitMs: 0,
+      udpDrops: 0,
+      relayFailures: 0,
+      directFallbacks: 0,
+      relayBytes: 0,
+    };
     const expected = [
       {
+        ...emptyDiagnostics,
         minute: new Date(bucketStart),
         nodeId,
         appId,
@@ -170,6 +184,7 @@ describe("layer-4 statistics", async () => {
         bytesSent: 225,
       },
       {
+        ...emptyDiagnostics,
         minute: new Date(bucketStart + MINUTE),
         nodeId,
         appId,
@@ -229,13 +244,17 @@ describe("layer-4 statistics", async () => {
     expect(
       await ingestL4MinuteStats(ctx.db, node, [
         bucket,
-        { ...bucket, peakConcurrent: 1 },
+        { ...bucket, peakConcurrent: 1, relayBytes: 1024, geoRefused: 2 },
         { ...bucket, connections: Number.MAX_SAFE_INTEGER + 2 },
         { ...bucket, refused: -1 },
       ]),
     ).toBe(2);
     expect((await rows()).find((r) => r.minute.getTime() === minute.getTime())).toMatchObject({
       connections: 2,
+      relayBytes: 1024,
+      geoRefused: 2,
+      bytesReceived: 0,
+      bytesSent: 0,
       peakConcurrent: 3,
     });
     await ctx.db.delete(schema.l4MinuteStats).where(eq(schema.l4MinuteStats.minute, minute));

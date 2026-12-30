@@ -1,8 +1,11 @@
 import { decodeNodeConfig, MAX_L4_APPS_PER_CLUSTER } from "@edgeweir/config-compiler";
 import {
   type ClusterPortPools,
+  L4_ACCESS,
   L4_APP_DEFAULTS,
+  L4_BANDWIDTH,
   L4_FEATURE,
+  L4_RELAY,
   L4_V2_FEATURE,
   type L4App,
   type L4AppCreateInput,
@@ -28,7 +31,7 @@ import { assertLoadable } from "./certificates";
 import { newCnamePrefix, retiredPrefixesOf } from "./cname-prefixes";
 import { cnameTargets } from "./dns";
 import { assertNoNodeListenerConflict } from "./extension-node-settings";
-import { loadPortPools, poolCovers, poolsCoverRange } from "./l4-config";
+import { loadPortPools, poolCovers, poolsCoverRange, relayMembers } from "./l4-config";
 import { assertOriginsAllowed } from "./origin-allow-list";
 import {
   type Executor,
@@ -38,6 +41,7 @@ import {
   toRevisionDto,
 } from "./revisions";
 import { addTrafficCounter } from "./stats-counter";
+import { getTieredCache } from "./tiered-cache";
 
 type AppRow = typeof schema.l4App.$inferSelect;
 type Pool = { protocol: string; from: number; to: number };
@@ -84,7 +88,7 @@ async function reservedPorts(db: Executor, clusterId: string): Promise<number[]>
 }
 
 export async function getPortPools(db: Executor, clusterId: string): Promise<ClusterPortPools> {
-  await findCluster(db, clusterId);
+  const cluster = await findCluster(db, clusterId);
   const pools = await loadPortPools(db, clusterId);
   const nodes = await db
     .select({
@@ -103,6 +107,16 @@ export async function getPortPools(db: Executor, clusterId: string): Promise<Clu
       to: pool.portTo,
     })),
     reservedPorts: await reservedPorts(db, clusterId),
+    ...(cluster.l4RelayPool ? { relayPool: cluster.l4RelayPool } : {}),
+    ...(nodes.length
+      ? {
+          l4Features: [
+            L4_ACCESS,
+            ...Object.values(L4_BANDWIDTH),
+            ...Object.values(L4_RELAY),
+          ].filter((f) => nodes.every((n) => nodeSupportsFeature(n.features, f))),
+        }
+      : {}),
     nodesWithoutL4: nodes
       .filter((node) => !nodeSupportsFeature(node.features, L4_FEATURE))
       .map((node) => ({ id: node.id, name: node.name })),
@@ -128,8 +142,9 @@ export async function setPortPools(
     a.from !== b.from ? a.from - b.from : a.protocol < b.protocol ? -1 : 1,
   );
   await db.transaction(async (tx) => {
+    await lockClusterL4(tx, input.clusterId);
     const cluster = await findCluster(tx, input.clusterId);
-    await lockClusterL4(tx, cluster.id);
+    const pool = input.relayPool === undefined ? cluster.l4RelayPool : input.relayPool;
     await assertNoNodeListenerConflict(
       tx,
       cluster.id,
@@ -144,6 +159,18 @@ export async function setPortPools(
         }
       }
     const reserved = await reservedPorts(tx, cluster.id);
+    reserved.push(8443, (await getTieredCache(tx)).port);
+    if (pool) {
+      if (reserved.includes(pool.port))
+        fail("L4_PORT_RESERVED", "relay listener conflict", { port: pool.port });
+      reserved.push(pool.port);
+      await assertNoNodeListenerConflict(tx, cluster.id, [{ start: pool.port, end: pool.port }]);
+      if (input.relayPool) {
+        const members = await relayMembers(tx, cluster.id, pool);
+        if (members.peers.length !== pool.nodeIds.length)
+          fail("L4_RELAY_INVALID", "relay node unavailable");
+      }
+    }
     for (const pool of pools) {
       const port = reserved.find((p) => pool.from <= p && p <= pool.to);
       if (port !== undefined)
@@ -166,6 +193,19 @@ export async function setPortPools(
       const labels = outside.map(appLabel).join(", ");
       fail("L4_PORT_IN_USE", `applications still use these ports: ${labels}`, { apps: labels });
     }
+    if (input.relayPool !== undefined && !same(pool, cluster.l4RelayPool)) {
+      if (!pool && apps.some((a) => a.relay)) fail("L4_RELAY_INVALID", "detach applications first");
+      await tx
+        .update(schema.cluster)
+        .set({ l4RelayPool: pool })
+        .where(eq(schema.cluster.id, cluster.id));
+      if (apps.some((a) => a.enabled && a.relay))
+        await publishRevision(tx, {
+          clusterId: cluster.id,
+          reason: { code: "listen_ports_updated", params: {} },
+          actor,
+        });
+    }
     const before = await loadPortPools(tx, cluster.id);
     await tx.delete(schema.clusterPortPool).where(eq(schema.clusterPortPool.clusterId, cluster.id));
     if (pools.length)
@@ -187,6 +227,9 @@ export async function setPortPools(
           poolLabel({ protocol: pool.protocol, from: pool.portFrom, to: pool.portTo }),
         ),
         pools: pools.map(poolLabel),
+        ...(input.relayPool !== undefined
+          ? { previousRelay: cluster.l4RelayPool, relay: pool }
+          : {}),
       },
     });
   });
@@ -260,6 +303,9 @@ async function toDtos(db: Executor, rows: AppRow[]): Promise<L4App[]> {
       blockListIds: row.blockListIds,
       maxConnections: row.maxConnections,
       newConnectionsPerSecond: row.newConnectionsPerSecond,
+      ...(row.access ? { access: row.access } : {}),
+      ...(row.bandwidth ? { bandwidth: row.bandwidth } : {}),
+      ...(row.relay ? { relay: row.relay } : {}),
       cnamePrefix: row.cnamePrefix,
       dnsTarget: dns?.target ?? null,
       dnsLines: dns?.lines ?? [],
@@ -296,7 +342,31 @@ export async function getL4App(db: Database, id: string): Promise<L4App> {
 }
 
 /** What a create or update leaves of an application, as validateApp checks it. */
-interface AppState {
+async function checkEnhancements(
+  tx: Tx,
+  clusterId: string,
+  app: Pick<L4App, "access" | "relay" | "bandwidth" | "acceptProxyProtocol"> & { protocol: string },
+) {
+  const protocol = app.protocol === "tcp" ? "tcp" : "udp";
+  const required: string[] = [];
+  if (app.access) required.push(L4_ACCESS);
+  if (app.bandwidth?.uploadBytesPerSecond || app.bandwidth?.downloadBytesPerSecond)
+    required.push(L4_BANDWIDTH[protocol]);
+  if (app.relay) required.push(L4_RELAY[protocol]);
+  if (!required.length) return;
+  if (app.acceptProxyProtocol !== !!app.access?.trustedProxyCidrs.length)
+    fail("L4_PROXY_TRUST_REQUIRED", "trusted proxy CIDRs required only with PROXY input");
+  const state = await getPortPools(tx, clusterId);
+  for (const feature of required)
+    if (!state.l4Features?.includes(feature))
+      fail("L4_FEATURE_REQUIRED", "active nodes lack required feature", { feature });
+  if (
+    app.relay &&
+    (!state.relayPool || (app.relay.nodeId && !state.relayPool.nodeIds.includes(app.relay.nodeId)))
+  )
+    fail("L4_RELAY_INVALID", "relay not configured");
+}
+interface AppState extends Pick<L4App, "access" | "bandwidth" | "relay"> {
   protocol: "tcp" | "udp";
   port: number;
   portEnd: number | null;
@@ -324,6 +394,7 @@ async function validateApp(
   app: AppState,
   exceptId?: string,
 ) {
+  await checkEnhancements(tx, clusterId, app);
   if (app.protocol === "udp" && (app.acceptProxyProtocol || app.proxyProtocolVersion !== 0))
     fail("L4_PROXY_PROTOCOL_UNSUPPORTED", "PROXY protocol is for TCP applications only");
   if (app.protocol === "udp" && app.certificateId)
@@ -506,6 +577,9 @@ export async function createL4App(
         blockListIds: input.blockListIds,
         maxConnections: input.maxConnections,
         newConnectionsPerSecond: input.newConnectionsPerSecond,
+        access: input.access,
+        bandwidth: input.bandwidth,
+        relay: input.relay,
       })
       .returning();
     if (!row) throw new Error("L4 application insert failed");
@@ -529,6 +603,9 @@ export async function createL4App(
         ...(row.certificateId ? { certificateId: row.certificateId } : {}),
         enabled: row.enabled,
         origins: originLabels(input.origins),
+        ...(row.access ? { access: row.access } : {}),
+        ...(row.bandwidth ? { bandwidth: row.bandwidth } : {}),
+        ...(row.relay ? { relay: row.relay } : {}),
         revision: revision.revision,
       },
     });
@@ -555,6 +632,9 @@ const UPDATABLE = [
   "blockListIds",
   "maxConnections",
   "newConnectionsPerSecond",
+  "access",
+  "bandwidth",
+  "relay",
 ] as const;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -659,6 +739,7 @@ export async function setL4AppEnabled(
       return { app: await toDto(tx, row), revision: toRevisionDto(latest) };
     }
     assertUpdatedAt(row.updatedAt, input.expectedUpdatedAt);
+    if (input.enabled) await checkEnhancements(tx, row.clusterId, row);
     if (input.enabled)
       await assertNoNodeListenerConflict(tx, row.clusterId, [
         { start: row.port, end: lastPort(row) },
@@ -772,6 +853,22 @@ export async function l4AppStats(db: Database, input: L4StatsInput): Promise<L4S
     bytesSent: Number(row.bytesSent),
   });
   const range = and(eq(t.appId, app.id), gte(t.minute, new Date(start)), lt(t.minute, to));
+  const [diagnostics] = await db
+    .select({
+      sourceRefused: capped(sql`sum(${t.sourceRefused})`).mapWith(Number),
+      listRefused: capped(sql`sum(${t.listRefused})`).mapWith(Number),
+      geoRefused: capped(sql`sum(${t.geoRefused})`).mapWith(Number),
+      nodeRefused: capped(sql`sum(${t.nodeRefused})`).mapWith(Number),
+      ipRefused: capped(sql`sum(${t.ipRefused})`).mapWith(Number),
+      capacityRefused: capped(sql`sum(${t.capacityRefused})`).mapWith(Number),
+      waitMs: capped(sql`sum(${t.waitMs})`).mapWith(Number),
+      udpDrops: capped(sql`sum(${t.udpDrops})`).mapWith(Number),
+      relayFailures: capped(sql`sum(${t.relayFailures})`).mapWith(Number),
+      directFallbacks: capped(sql`sum(${t.directFallbacks})`).mapWith(Number),
+      relayBytes: capped(sql`sum(${t.relayBytes})`).mapWith(Number),
+    })
+    .from(t)
+    .where(range);
   const minutes = await db
     .select({ minute: t.minute, ...counters("sum") })
     .from(t)
@@ -808,6 +905,10 @@ export async function l4AppStats(db: Database, input: L4StatsInput): Promise<L4S
     from: from.toISOString(),
     to: to.toISOString(),
     bucketSeconds,
+    ...((perNode.length && (app.access || app.bandwidth || app.relay)) ||
+    Object.values(diagnostics ?? {}).some(Boolean)
+      ? { diagnostics }
+      : {}),
     points: [...points].map(([time, value]) => ({ time: new Date(time).toISOString(), ...value })),
     totals,
     nodes: perNode

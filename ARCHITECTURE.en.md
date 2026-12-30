@@ -735,6 +735,7 @@ The view `traffic_hour_stats` combines hourly rollups with minute data not rolle
 | `0091_oauth_mcp` | The OAuth authorization server of MCP: `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_consent`, `oauth_access_token`, `oauth_refresh_token`, `oauth_client_assertion` |
 | `0096_careful_gabe_jones` | Store per-minute extension counters in `node_minute_stats.ext_counters` |
 | `0097_marvelous_puck` | Add `cache_guard` with unique header and marker pairs per site |
+| `0098_complex_smasher` | Add the cluster relay pool, L4 source policies, bandwidth, relay settings and separate diagnostic counters |
 
 ## Build output
 

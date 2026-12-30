@@ -1825,6 +1825,36 @@ describe("layer-4 applications (l4-v1)", () => {
     }
   });
 
+  it("requires only the configured transport features", () => {
+    for (const protocol of ["tcp", "udp"] as const) {
+      const configured = app("x", {
+        protocol,
+        access: { maxConnections: 2, newConnectionsPerSecond: 0, trustedProxyCidrs: [] },
+        bandwidth: {
+          uploadBytesPerSecond: 16,
+          downloadBytesPerSecond: 0,
+          uploadBurst: 4,
+          downloadBurst: 0,
+        },
+        relay: {
+          port: 19001,
+          directAllowed: false,
+          clientIds: ["a", "b"],
+          peers: [{ id: "b", address: "192.0.2.1" }],
+        },
+      });
+      const config = compileNodeConfig({ clusterId: "c", sites: [], l4Apps: [configured] }, 2n);
+      expect(nodeRequirements(config).sort()).toEqual([
+        "l4-access-v1",
+        `l4-bandwidth-${protocol}-v1`,
+        `l4-relay-${protocol}-v1`,
+        "l4-v1",
+      ]);
+      expect(config.l4Apps[0]?.access?.maxConnections).toBe(2);
+      expect(config.l4Apps[0]?.relay?.peers[0]?.id).toBe("b");
+    }
+  });
+
   it("compiles TCP applications with PROXY protocol and requires l4-v1", () => {
     const config = compileNodeConfig(
       {

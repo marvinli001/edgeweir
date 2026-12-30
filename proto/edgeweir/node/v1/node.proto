@@ -709,6 +709,17 @@ message L4MinuteStats {
   // connection or session ends, and at least once a minute for long ones).
   uint64 bytes_received = 6;
   uint64 bytes_sent = 7;
+  uint64 source_refused = 8;
+  uint64 list_refused = 9;
+  uint64 geo_refused = 10;
+  uint64 node_refused = 11;
+  uint64 ip_refused = 12;
+  uint64 capacity_refused = 13;
+  uint64 wait_ms = 14;
+  uint64 udp_drops = 15;
+  uint64 relay_failures = 16;
+  uint64 direct_fallbacks = 17;
+  uint64 relay_bytes = 18;
 }
 
 // ReportStatsV2Response acknowledges the sequence (or returns the durable cursor).
