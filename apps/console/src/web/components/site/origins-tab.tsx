@@ -203,10 +203,17 @@ function OriginsCard({ site }: { site: Site }) {
   });
   const healthOf = (originId: string | null) =>
     originId ? health.data?.find((h) => h.originId === originId) : undefined;
-  type ObsSecret=Pick<OriginDraft,"accessKeyId"|"secretAccessKey"|"securityToken">;
-  const [secrets,setSecrets]=React.useState<Record<number,ObsSecret>>({});
-  const forget=(key:number)=>setSecrets(current=>{const next={...current};delete next[key];return next});
-  const dirty = serializeDrafts(rows) !== serializeDrafts(initial)||Object.values(secrets).some(secret=>Object.values(secret).some(Boolean));
+  type ObsSecret = Pick<OriginDraft, "accessKeyId" | "secretAccessKey" | "securityToken">;
+  const [secrets, setSecrets] = React.useState<Record<number, ObsSecret>>({});
+  const forget = (key: number) =>
+    setSecrets((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  const dirty =
+    serializeDrafts(rows) !== serializeDrafts(initial) ||
+    Object.values(secrets).some((secret) => Object.values(secret).some(Boolean));
   const patch = (key: number, change: Partial<OriginDraft>) =>
     setRows(rows.map((r) => (r.key === key ? { ...r, ...change } : r)));
 
@@ -220,7 +227,7 @@ function OriginsCard({ site }: { site: Site }) {
         className="flex flex-col gap-(--panel-pad)"
         onSubmit={() => {
           // A URL typed without leaving the field fills the row now, visibly.
-          const filled=rows.map(r=>({...r,...fillRow(r.address,r)}));
+          const filled = rows.map((r) => ({ ...r, ...fillRow(r.address, r) }));
           setRows(filled);
           setSecrets({});
           const obsRemovals = site.origins
@@ -228,58 +235,60 @@ function OriginsCard({ site }: { site: Site }) {
             .map((o) => ({ credentialsAction: "clear" as const, originId: o.id }));
           return save({
             ...(obsRemovals.length ? { obsRemovals } : {}),
-            origins: filled.map(row=>({...row,...secrets[row.key]})).map((r) => ({
-              ...(r.obs
-                ? {
-                    kind: "obs" as const,
-                    obs: {
-                      bucket: r.bucket,
-                      region: r.region as (typeof OBS_REGIONS)[number],
-                      prefix: r.prefix,
-                      defaultObject: r.defaultObject,
-                      ...(r.credentialVersion &&
-                      r.originId &&
-                      !r.accessKeyId &&
-                      !r.secretAccessKey &&
-                      !r.securityToken
-                        ? {
-                            credentialsAction: "keep" as const,
-                            originId: r.originId,
-                            credentialVersion: r.credentialVersion,
-                          }
-                        : {
-                            credentialsAction: "replace" as const,
-                            ...(r.credentialVersion && r.originId
-                              ? { originId: r.originId, credentialVersion: r.credentialVersion }
-                              : {}),
-                            accessKeyId: r.accessKeyId,
-                            secretAccessKey: r.secretAccessKey,
-                            ...(r.securityToken ? { securityToken: r.securityToken } : {}),
-                          }),
-                    },
-                  }
-                : r.credentialVersion && r.originId
-                  ? { obs: { credentialsAction: "clear" as const, originId: r.originId } }
-                  : {}),
-              address: r.address,
-              port: Number(r.port) || (r.scheme === "https" ? 443 : 80),
-              scheme: r.scheme,
-              weight: Number(r.weight) || 1,
-              backup: r.backup,
-              hostHeader: r.hostHeader.trim(),
-              sni: r.sni.trim(),
-              group: r.group.trim(),
-              // S3 services do not read PROXY protocol.
-              proxyProtocolVersion: r.s3 ? 0 : Number(r.proxyProtocol),
-              s3: r.s3
-                ? {
-                    region: r.region.trim(),
-                    bucket: r.bucket.trim(),
-                    accessKeyId: r.accessKeyId.trim(),
-                    ...(r.secretAccessKey ? { secretAccessKey: r.secretAccessKey } : {}),
-                  }
-                : null,
-            })),
+            origins: filled
+              .map((row) => ({ ...row, ...secrets[row.key] }))
+              .map((r) => ({
+                ...(r.obs
+                  ? {
+                      kind: "obs" as const,
+                      obs: {
+                        bucket: r.bucket,
+                        region: r.region as (typeof OBS_REGIONS)[number],
+                        prefix: r.prefix,
+                        defaultObject: r.defaultObject,
+                        ...(r.credentialVersion &&
+                        r.originId &&
+                        !r.accessKeyId &&
+                        !r.secretAccessKey &&
+                        !r.securityToken
+                          ? {
+                              credentialsAction: "keep" as const,
+                              originId: r.originId,
+                              credentialVersion: r.credentialVersion,
+                            }
+                          : {
+                              credentialsAction: "replace" as const,
+                              ...(r.credentialVersion && r.originId
+                                ? { originId: r.originId, credentialVersion: r.credentialVersion }
+                                : {}),
+                              accessKeyId: r.accessKeyId,
+                              secretAccessKey: r.secretAccessKey,
+                              ...(r.securityToken ? { securityToken: r.securityToken } : {}),
+                            }),
+                      },
+                    }
+                  : r.credentialVersion && r.originId
+                    ? { obs: { credentialsAction: "clear" as const, originId: r.originId } }
+                    : {}),
+                address: r.address,
+                port: Number(r.port) || (r.scheme === "https" ? 443 : 80),
+                scheme: r.scheme,
+                weight: Number(r.weight) || 1,
+                backup: r.backup,
+                hostHeader: r.hostHeader.trim(),
+                sni: r.sni.trim(),
+                group: r.group.trim(),
+                // S3 services do not read PROXY protocol.
+                proxyProtocolVersion: r.s3 ? 0 : Number(r.proxyProtocol),
+                s3: r.s3
+                  ? {
+                      region: r.region.trim(),
+                      bucket: r.bucket.trim(),
+                      accessKeyId: r.accessKeyId.trim(),
+                      ...(r.secretAccessKey ? { secretAccessKey: r.secretAccessKey } : {}),
+                    }
+                  : null,
+              })),
           });
         }}
       >
@@ -299,9 +308,23 @@ function OriginsCard({ site }: { site: Site }) {
               const rowHealth = healthOf(row.originId);
               const fields = (
                 <OriginRow
-                  row={{...row,...secrets[row.key]}}
-                  replace={!!row.credentialVersion&&row.address!==site.origins.find(o=>o.id===row.originId)?.address}
-                  onSecret={(key,value)=>setSecrets(prev=>({...prev,[row.key]:{accessKeyId:"",secretAccessKey:"",securityToken:"",...prev[row.key],[key]:value}}))}
+                  row={{ ...row, ...secrets[row.key] }}
+                  replace={
+                    !!row.credentialVersion &&
+                    row.address !== site.origins.find((o) => o.id === row.originId)?.address
+                  }
+                  onSecret={(key, value) =>
+                    setSecrets((prev) => ({
+                      ...prev,
+                      [row.key]: {
+                        accessKeyId: "",
+                        secretAccessKey: "",
+                        securityToken: "",
+                        ...prev[row.key],
+                        [key]: value,
+                      },
+                    }))
+                  }
                   siteId={site.id}
                   obsAvailable={features.data?.originObs?.available === true}
                   canCheck={
@@ -314,8 +337,14 @@ function OriginsCard({ site }: { site: Site }) {
                   removable={rows.length > 1}
                   groupLocked={groupsLocked && row.group === ""}
                   proxyLocked={lockedFor(proxyAvailability, row.proxyProtocol !== "0")}
-                  onChange={(change) => {if(change.obs!==undefined||change.s3!==undefined)forget(row.key);patch(row.key, change)}}
-                  onRemove={() => {forget(row.key);setRows(rows.filter((r) => r.key !== row.key))}}
+                  onChange={(change) => {
+                    if (change.obs !== undefined || change.s3 !== undefined) forget(row.key);
+                    patch(row.key, change);
+                  }}
+                  onRemove={() => {
+                    forget(row.key);
+                    setRows(rows.filter((r) => r.key !== row.key));
+                  }}
                 />
               );
               // Flat rows split by hairlines; an origin some nodes cannot reach carries a still red
@@ -362,7 +391,8 @@ function OriginsCard({ site }: { site: Site }) {
 
 function OriginRow({
   row,
-  replace,onSecret,
+  replace,
+  onSecret,
   siteId,
   obsAvailable,
   canCheck,
@@ -377,7 +407,8 @@ function OriginRow({
   onRemove,
 }: {
   row: OriginDraft;
-  replace:boolean;onSecret:(key:"accessKeyId"|"secretAccessKey"|"securityToken",value:string)=>void;
+  replace: boolean;
+  onSecret: (key: "accessKeyId" | "secretAccessKey" | "securityToken", value: string) => void;
   siteId: string;
   obsAvailable: boolean;
   canCheck: boolean;
@@ -422,7 +453,11 @@ function OriginRow({
         <span className="text-xs font-medium text-muted-foreground">
           {m.site_origin_number({ index: index + 1 })}
         </span>
-        {row.obs&&!health?.downNodes?<span>{m.obs_unprobed()}</span>:<OriginHealthBadge health={health} />}
+        {row.obs && !health?.downNodes ? (
+          <span>{m.obs_unprobed()}</span>
+        ) : (
+          <OriginHealthBadge health={health} />
+        )}
         <Button
           type="button"
           size="sm"
@@ -657,15 +692,22 @@ function OriginRow({
                     k === "bucket" ||
                     (secret &&
                       k !== "securityToken" &&
-                      (replace || !row.credentialVersion ||
+                      (replace ||
+                        !row.credentialVersion ||
                         !!(row.accessKeyId || row.secretAccessKey || row.securityToken)))
                   }
-                  placeholder={secret && !replace&&row.credentialVersion ? m.obs_keep() : undefined}
-                  onChange={(e) => secret?onSecret(k,e.target.value):
-                    onChange({
-                      [k]: e.target.value,
-                      ...(k === "bucket" ? { address: obsHost(e.target.value, row.region) } : {}),
-                    })
+                  placeholder={
+                    secret && !replace && row.credentialVersion ? m.obs_keep() : undefined
+                  }
+                  onChange={(e) =>
+                    secret
+                      ? onSecret(k, e.target.value)
+                      : onChange({
+                          [k]: e.target.value,
+                          ...(k === "bucket"
+                            ? { address: obsHost(e.target.value, row.region) }
+                            : {}),
+                        })
                   }
                 />
               </Field>

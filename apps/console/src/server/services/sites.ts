@@ -8,8 +8,9 @@ import type {
   siteUpdateInput,
 } from "@edgeweir/contract";
 import {
-  OBS_FEATURE,
   matchStreamPolicy,
+  OBS_FEATURE,
+  obsStatus,
   type StreamPolicy,
   streamPolicies,
   type streamRequest,
@@ -203,7 +204,10 @@ async function toSiteDtos(db: Executor, rows: SiteRow[]): Promise<Site[]> {
           group: o.groupName,
           proxyProtocolVersion: o.proxyProtocolVersion,
           ...(o.obs
-            ? { kind: "obs" as const, obs: { ...o.obs, credentialsConfigured: true as const } }
+            ? {
+                kind: "obs" as const,
+                obs: obsStatus.parse({ ...o.obs, credentialsConfigured: true }),
+              }
             : {}),
           s3: o.credentialId
             ? {
@@ -1038,7 +1042,8 @@ export async function updateSite(
       await assertOriginsAllowed(tx, input.origins);
       await assertRuleGroups(tx, row.id, input.origins);
       const pool = await sitePool(tx, row.id);
-      if(!row.enabled&&input.origins.some(o=>o.kind==="obs"))await assertActiveSupport(tx,row.clusterId,OBS_FEATURE);
+      if (!row.enabled && input.origins.some((o) => o.kind === "obs"))
+        await assertActiveSupport(tx, row.clusterId, OBS_FEATURE);
       await writeOrigins(tx, pool, input.origins, ctx.masterKey, input.obsRemovals);
       changed.push("origins");
     }

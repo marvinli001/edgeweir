@@ -637,10 +637,13 @@ export const siteCreateInput = z.object({
   tags: siteTagNames.default([]),
 });
 
+export const obsStatus = obsTarget.extend({
+  credentialsConfigured: z.literal(true),
+  credentialVersion: z.number().int(),
+});
+
 const origin = originFields.omit({ s3: true, obs: true }).extend({
-  obs: obsTarget
-    .extend({ credentialsConfigured: z.literal(true), credentialVersion: z.number().int() })
-    .optional(),
+  obs: obsStatus.optional(),
   id: uuid,
   port,
   /** Secrets are never returned. */
