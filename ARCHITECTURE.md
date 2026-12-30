@@ -754,6 +754,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `0101_strange_ink` | 网站 JA3 记录与统计开关、访问日志的可空指纹与状态、按站点保留的有界指纹排名和状态计数 |
 | `0102_bored_zaran` | `challenge_provider` 新增 `builtin_kind` 和 `alternative`。本地新题型要求 `challenge-v4`，仅用 `ChallengeProvider` 字段 9 和 10 指定题型与备用方式，不带凭据。默认图片仍省略 `SiteProtection.interactive` |
 | `0103_rapid_doctor_octopus` | 新增站点模板、版本、任务和逐站回执表，不改现有站点记录。 |
+| `0104_slippery_pet_avengers` | 新增可空 `origin.obs` 元数据和 `origin.obs_secret_envelope` 密文。AK、SK 和临时令牌绑定源站行、站点和目标。`Origin.obs` 使用字段 12，`OriginCredential.security_token` 使用字段 5。 |
 
 ## 构建产物
 

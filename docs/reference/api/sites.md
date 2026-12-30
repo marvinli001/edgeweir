@@ -1535,6 +1535,7 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `activeHealthCheck` | `active-health-v1` | 主动健康检查 |
 | `sessionAffinity` | `session-affinity-v1` 与 `challenge-v1` | 会话保持 |
 | `streamPolicies` | `stream-policies-v1` | 两跳流式传输 |
+| `originObs` | `origin-obs-v1` | OBS 原生签名 |
 | `originHttp2` | `origin-http2-v1` | 回源 HTTP/2 与 gRPC |
 | `originProxyProtocol` | `origin-proxy-protocol-v1` | 回源 PROXY protocol |
 | `activeHealthGrpc` | `active-health-grpc-v1` | gRPC 主动健康检查 |

@@ -1535,6 +1535,7 @@ Each field is `{ available, reason }`: `available` is a boolean; when an active 
 | `activeHealthCheck` | `active-health-v1` | Active health checks |
 | `sessionAffinity` | `session-affinity-v1` and `challenge-v1` | Session affinity |
 | `streamPolicies` | `stream-policies-v1` | Streaming on both proxy hops |
+| `originObs` | `origin-obs-v1` | Native OBS signing |
 | `originHttp2` | `origin-http2-v1` | HTTP/2 and gRPC towards origins |
 | `originProxyProtocol` | `origin-proxy-protocol-v1` | PROXY protocol towards origins |
 | `activeHealthGrpc` | `active-health-grpc-v1` | gRPC active health checks |
