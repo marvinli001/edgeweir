@@ -422,6 +422,14 @@ Origins cannot point at special-purpose addresses.
 | Allow list | Ranges are allowed in **System settings → Origin allow list**; saving publishes to every cluster, see [Origin allow list](system.en.md#origin-allow-list); `localhost` cannot be allowed |
 | Loop detection | Nodes send `CDN-Loop` (RFC 8586) to origins; a request that already carries the node's identifier gets 508 (`X-Edgeweir-Error: loop-detected`) |
 
+## Huawei Cloud OBS
+
+Select Huawei Cloud OBS on an origin. Use a lowercase, dot-free bucket name and select its public region. Every active node needs `origin-obs-v1`. The endpoint is fixed to `https://<bucket>.obs.<region>.myhuaweicloud.com:443` with system trust. Disable client certificates, gRPC, PROXY protocol and Host, SNI or port overrides.
+
+Grant read access only to the intended prefix. Enter the key pair and, for temporary credentials, the security token. Leave all three blank to retain the same credentials. Changing bucket or region requires a new pair. A prefix such as `public/` maps `/photo.jpg` to `public/photo.jpg`. A default object such as `index.html` enables `/` and a signed HEAD check. Automatic anonymous probes skip OBS. A 403 alone cannot identify an expired key.
+
+Only GET and HEAD are signed using [OBS header authentication](https://support.huaweicloud.com/api-obs/obs_04_0010.html). Object versions and response overrides vary the cache. Multiple origins in the same OBS group bypass caching. Wait for node acknowledgements and verify an uncached request before revoking the previous credential. To downgrade, explicitly replace or remove all OBS origins first. Cloning a site with OBS is refused.
+
 ## S3-compatible object storage
 
 Turn on **S3 signing** on an origin and fill in these fields. **Preset** fills the provider's origin address template and an example region; replace the parts in angle brackets such as `<region>` with your own values. A preset only fills the form and is not saved.

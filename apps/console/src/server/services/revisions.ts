@@ -15,6 +15,7 @@ import {
   BUILTIN_CHALLENGE_FEATURES,
   CHALLENGE_V4_FEATURE,
   JA3_FEATURE,
+  OBS_FEATURE,
   type ReasonParams,
   type Revision,
   type RevisionReasonCode,
@@ -31,8 +32,8 @@ import { fail } from "../lib/errors";
 import { CONFIG_CHANNEL } from "../lib/events";
 import { lockClusterPublish } from "../lib/locks";
 import {
+  assertActiveSupport,
   assertNodeFeatures,
-  assertStreamSupport,
   puzzleSupport,
   wafCategoryModes,
 } from "../lib/node-features";
@@ -222,6 +223,19 @@ export async function insertRevision(
   }
   if (config.requiredFeatures.includes(JA3_FEATURE) && !onlyRemovesJa3(previous, config))
     await assertNodeFeatures(tx, [clusterId], [JA3_FEATURE], "Active nodes lack JA3 support");
+  if (config.requiredFeatures.includes(OBS_FEATURE)) {
+    const old = new Map(
+      previous?.sites.flatMap(
+        (s) => s.originPool?.origins.map((o) => [o.id, o.obs] as const) ?? [],
+      ),
+    );
+    if (
+      config.sites.some((s) =>
+        s.originPool?.origins.some((o) => o.obs && !isDeepStrictEqual(o.obs, old.get(o.id))),
+      )
+    )
+      await assertActiveSupport(tx, clusterId, OBS_FEATURE);
+  }
   if (config.requiredFeatures.includes(STREAM_POLICIES_FEATURE)) {
     const old = new Map(previous?.sites.map((s) => [s.id, s.originPool?.streamPolicies]));
     if (
@@ -231,7 +245,7 @@ export async function insertRevision(
           JSON.stringify(old.get(s.id)) !== JSON.stringify(s.originPool.streamPolicies),
       )
     )
-      await assertStreamSupport(tx, clusterId);
+      await assertActiveSupport(tx, clusterId);
   }
   // A second site or a rollback can change policy without adding a cluster feature.
   if (config.requiredFeatures.includes(WAF_CATEGORY_FEATURE)) {
@@ -452,9 +466,12 @@ export async function missingAdmissionFeature(
   clusterId: string,
   supported: readonly string[],
 ) {
-  const missing = [STREAM_POLICIES_FEATURE, JA3_FEATURE, ...BUILTIN_CHALLENGE_FEATURES].filter(
-    (f) => !supported.includes(f),
-  );
+  const missing = [
+    OBS_FEATURE,
+    STREAM_POLICIES_FEATURE,
+    JA3_FEATURE,
+    ...BUILTIN_CHALLENGE_FEATURES,
+  ].filter((f) => !supported.includes(f));
   if (!missing.length) return;
   await lockClusterPublish(tx, clusterId);
   const { stable, candidate } = await rolloutTargets(tx, clusterId);
@@ -464,7 +481,8 @@ export async function missingAdmissionFeature(
     const feature = missing.find(
       (f) =>
         required.includes(f) &&
-        (f === STREAM_POLICIES_FEATURE ||
+        (f === OBS_FEATURE ||
+          f === STREAM_POLICIES_FEATURE ||
           f === JA3_FEATURE ||
           required.includes(CHALLENGE_V4_FEATURE)),
     );

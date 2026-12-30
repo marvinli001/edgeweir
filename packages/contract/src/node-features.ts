@@ -134,6 +134,7 @@ export const AI_CRAWLERS_FEATURE = "ai-crawlers-v1";
 export const WAF_CATEGORY_FEATURE = "waf-categories-crs-4.29.0-v1";
 export const WAF_OBSERVE_FEATURE = "waf-observe-crs-4.29.0-v1";
 
+export const OBS_FEATURE = "origin-obs-v1";
 export const STREAM_POLICIES_FEATURE = "stream-policies-v1";
 export const JA3_FEATURE = "ja3-v1";
 

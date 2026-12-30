@@ -46,6 +46,7 @@ import {
   LoadBalancePolicy,
   MaintenanceSchema,
   MarkdownSchema,
+  ObsAuthSchema,
   OriginCacheControl,
   OriginConnectionSchema,
   OriginPoolSchema,
@@ -368,6 +369,12 @@ export function compileSite(
           sni: o.sni,
           group: o.group ?? "",
           proxyProtocolVersion: o.proxyProtocolVersion ?? 0,
+          obs: o.obs
+            ? create(ObsAuthSchema, {
+                ...o.obs,
+                credentialVersion: BigInt(o.obs.credentialVersion),
+              })
+            : undefined,
           s3: o.s3
             ? create(S3AuthSchema, {
                 region: o.s3.region,

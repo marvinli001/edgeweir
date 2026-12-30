@@ -1819,3 +1819,9 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `active` | object | 自动缓解开启且仍在保持的 Under Attack `{ since, expiresAt, level }`；级别保持在触发级别时 `expiresAt` 后移；没有时为 `null` |
 | `paused` | boolean | 运营者接管：级别降到触发级别以下之前不再开启 |
 | `lastError` | string | 最近一次不能发布的变更的错误码；没有时为空 |
+
+## sites.verifyObs
+
+写权限。`POST /sites/{id}/origins/{originId}/verify-obs` 仅验证已保存的默认对象。每站每 15 秒一次，返回 `{status,result}`，不跟随重定向。`OBS_INVALID`（409）表示设置冲突或凭据版本过期，`OBS_RATE_LIMITED`（429）表示验证过于频繁。
+
+`sites.create` 和 `sites.update` 传 `kind=obs`、`scheme=https` 及精确桶域名 `address`。`obs` 包含 `bucket`、`region`、可选 `prefix` 和 `defaultObject`。创建时使用 `credentialsAction=replace`，填写 `accessKeyId`、`secretAccessKey` 和可选 `securityToken`。修改现有 OBS 时带上 `originId` 和 `credentialVersion`，保留凭据使用 `keep` 并省略密钥。切换到其他普通地址时使用 `obs={credentialsAction:"clear",originId}`。删除行时把该对象放入顶层 `obsRemovals`，与替换列表一起提交。旧客户端可省略整个源站列表，不允许隐式移除。

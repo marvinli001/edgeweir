@@ -45,6 +45,7 @@ import {
   GEO_SUBDIVISION,
   JA3_FEATURE,
   nodeSupportsFeature,
+  OBS_FEATURE,
   PREFETCH_V2_FEATURE,
   PURGE_TAG_FEATURE,
   type SiteFeatures,
@@ -284,6 +285,7 @@ export async function siteFeatures(db: Executor, siteId: string): Promise<SiteFe
     streamPolicies: nodes.length
       ? byNodes(STREAM_POLICIES_FEATURE)
       : { available: false, reason: "nodes" },
+    originObs: nodes.length ? byNodes(OBS_FEATURE) : { available: false, reason: "nodes" },
     originProxyProtocol: byNodes(ORIGIN_PROXY_PROTOCOL_FEATURE),
     activeHealthGrpc: byNodes(ACTIVE_HEALTH_GRPC_FEATURE),
     originMtls: byNodes(ORIGIN_MTLS_FEATURE),

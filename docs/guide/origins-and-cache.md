@@ -422,6 +422,14 @@ L4 应用的 PROXY protocol 见 [L4](l4.md#proxy-protocol)。
 | 允许清单 | 在 **系统设置 → 源站地址允许清单** 放行地址段，保存后向所有集群发布，见[源站地址允许清单](system.md#源站地址允许清单)；`localhost` 不能放行 |
 | 回环检测 | 节点向源站发送 `CDN-Loop`（RFC 8586）；收到带本节点标识的请求时返回 508（`X-Edgeweir-Error: loop-detected`） |
 
+## 华为云 OBS
+
+在源站中选择「华为云 OBS」。桶名用小写字母、数字和连字符，不支持带点的桶名。选择桶所在的公有云区域。活动节点须全部支持 `origin-obs-v1`。目标固定为 `https://<桶>.obs.<区域>.myhuaweicloud.com:443`，启用系统证书校验。关闭客户端证书、gRPC 和 PROXY 协议，移除 Host、SNI 与端口改写。
+
+只授予指定前缀的读取权限。填写 AK、SK，临时凭据还需安全令牌。三项全部留空可保留原凭据。更换桶或区域须重新填写。前缀 `public/` 将 `/photo.jpg` 映射为 `public/photo.jpg`。设置默认对象如 `index.html` 后可访问 `/` 并发起签名 HEAD 验证。匿名主动探测跳过 OBS，单凭 403 无法判断凭据是否过期。
+
+仅对 GET 和 HEAD 使用 [OBS 原生 Header 签名](https://support.huaweicloud.com/api-obs/obs_04_0010.html)。版本号和响应覆盖参数区分缓存。同一源站组中有多个候选且含 OBS 时绕过缓存。轮换后等待节点回执，验证未命中请求，再撤销旧凭据。降级前显式替换或移除全部 OBS 源站。含 OBS 的站点禁止整站克隆。
+
 ## S3 兼容对象存储
 
 在源站上打开「S3 签名」后填写以下字段。「预设」按服务商填入源站地址模板与区域示例，把地址中 `<region>` 这类尖括号部分换成自己的值；预设只填表单，不保存。

@@ -19,7 +19,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import type { AppContext } from "../lib/context";
 import { fail } from "../lib/errors";
 import { lockIpLists, lockProtectionSettings } from "../lib/locks";
-import { assertNodeFeatures, assertStreamSupport } from "../lib/node-features";
+import { assertActiveSupport, assertNodeFeatures } from "../lib/node-features";
 import { nextUpdatedAt } from "../lib/updated-at";
 import type { Actor } from "./audit";
 import { providerRow } from "./challenge-providers";
@@ -588,7 +588,7 @@ export async function stage(
     };
   }
   if (snapshot.parts.originSettings?.streamPolicies.length)
-    await assertStreamSupport(tx, site.clusterId);
+    await assertActiveSupport(tx, site.clusterId);
   const policy = snapshot.parts.waf?.categoryPolicy;
   if (policy && policy.catalogVersion !== WAF_CATALOG_VERSION)
     fail("WAF_CATALOG_MISMATCH", "Reload the WAF catalog");

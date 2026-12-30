@@ -55,6 +55,7 @@ import {
 } from "../../services/l4";
 import { getSiteMaintenance, updateSiteMaintenance } from "../../services/maintenance";
 import { getMarkdown, markdownStats, updateMarkdown } from "../../services/markdown";
+import { verifyObs } from "../../services/obs";
 import { siteOriginHealth } from "../../services/origin-health";
 import { originQuality } from "../../services/origin-quality";
 import { batchDeleteSites, batchSetEnabled } from "../../services/site-batch";
@@ -379,6 +380,9 @@ export const sitesRouter = {
     ),
     originQuality: authed.sites.originQuality.handler(({ input, context }) =>
       originQuality(context.app.db, input),
+    ),
+    verifyObs: authed.sites.verifyObs.handler(({ input, context }) =>
+      verifyObs(context.app, input),
     ),
     previewStreamPolicies: authed.sites.previewStreamPolicies.handler(({ input, context }) =>
       previewStreamPolicies(context.app.db, input, context.actor),

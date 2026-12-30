@@ -26,6 +26,7 @@ import {
 } from "./external-probes";
 import { INTEGRATION_GRANT_BINDING, INTEGRATION_GRANT_KEY } from "./integration-authorization";
 import { channelBinding, SMTP_KEY, smtpBinding } from "./notification-delivery";
+import { obsSecretBinding } from "./obs";
 import { originClientKeyBinding } from "./origin-pki";
 import type { Executor } from "./revisions";
 import { sessionTicketKeyBinding } from "./session-ticket-keys";
@@ -49,6 +50,12 @@ export interface EnvelopeSetting {
 
 /** Every column that stores envelopes. A new one has to be added here (a test checks). */
 export const ENVELOPE_COLUMNS: EnvelopeColumn[] = [
+  {
+    table: schema.origin,
+    id: schema.origin.id,
+    column: schema.origin.obsSecretEnvelope,
+    binding: obsSecretBinding,
+  },
   {
     table: schema.originCredential,
     id: schema.originCredential.id,

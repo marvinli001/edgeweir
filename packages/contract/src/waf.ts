@@ -229,6 +229,7 @@ export const siteFeatures = z.object({
   originHttp2: featureAvailability,
   streamPolicies: featureAvailability,
   ja3: featureAvailability,
+  originObs: featureAvailability.optional(),
   /** origins[].proxyProtocolVersion 1 or 2 (origin-proxy-protocol-v1). */
   originProxyProtocol: featureAvailability,
   /** originSettings.activeHealthCheck.type grpc (active-health-grpc-v1). */

@@ -788,6 +788,14 @@ export const origin = pgTable(
     credentialId: uuid("credential_id").references(() => originCredential.id, {
       onDelete: "set null",
     }),
+    obs: jsonb("obs").$type<{
+      bucket: string;
+      region: string;
+      prefix: string;
+      defaultObject: string;
+      credentialVersion: number;
+    }>(),
+    obsSecretEnvelope: text("obs_secret_envelope"),
     s3Region: text("s3_region").notNull().default(""),
     /** Path-style bucket; empty for virtual-hosted endpoints. */
     s3Bucket: text("s3_bucket").notNull().default(""),

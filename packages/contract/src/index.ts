@@ -515,6 +515,24 @@ export const contract = {
     ...nodeLogsContract,
   },
   sites: {
+    verifyObs: oc
+      .route({ method: "POST", path: "/sites/{id}/origins/{originId}/verify-obs", tags: ["sites"] })
+      .input(z.strictObject({ id: s.uuid, originId: s.uuid }))
+      .output(
+        z.object({
+          status: z.number().int(),
+          result: z.enum([
+            "ok",
+            "denied",
+            "missing",
+            "region",
+            "clock",
+            "expired",
+            "redirect",
+            "unavailable",
+          ]),
+        }),
+      ),
     previewStreamPolicies: oc
       .route({ method: "POST", path: "/sites/{id}/stream-policies/preview", tags: ["sites"] })
       .input(z.strictObject({ id: s.uuid, streamPolicies, request: streamRequest.optional() }))
@@ -831,6 +849,7 @@ const mcpForbiddenGroups: ReadonlySet<string> = new Set([
   "extensionKeys",
 ]);
 const mcpForbiddenProcedures: ReadonlySet<string> = new Set([
+  "sites.verifyObs",
   ...oneTimeSecretProcedures,
   ...installerCredentialProcedures,
   "settings.loginAllowList",

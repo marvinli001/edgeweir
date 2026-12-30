@@ -7,11 +7,11 @@ import type {
   OriginSettings,
   Site,
 } from "@edgeweir/contract";
-import { S3_PRESETS } from "@edgeweir/contract";
+import { OBS_REGIONS, obsHost, S3_PRESETS } from "@edgeweir/contract";
 import { MAX_HOST_HEADER_LENGTH } from "@edgeweir/rule-engine";
 import { Add01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
@@ -36,7 +36,7 @@ import { nextDraftKey, SaveBar, serializeDrafts, useSaveSite } from "@/component
 import { fillOrigin, replacesField } from "@/lib/address-input";
 import { m } from "@/lib/i18n";
 import { invalidHostHeader } from "@/lib/lists";
-import { orpc } from "@/lib/orpc";
+import { errorMessage, orpc } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
 import { StreamPoliciesCard } from "./stream-policies-card";
 
@@ -79,6 +79,11 @@ interface OriginDraft {
   group: string;
   /** PROXY protocol version sent to the origin: "0" none, "1" or "2". */
   proxyProtocol: ProxyProtocol;
+  obs: boolean;
+  credentialVersion?: number | undefined;
+  prefix: string;
+  defaultObject: string;
+  securityToken: string;
   s3: boolean;
   region: string;
   bucket: string;
@@ -99,6 +104,10 @@ const newOrigin = (): OriginDraft => ({
   sni: "",
   group: "",
   proxyProtocol: "0",
+  obs: false,
+  prefix: "",
+  defaultObject: "",
+  securityToken: "",
   s3: false,
   region: "",
   bucket: "",
@@ -131,6 +140,17 @@ const SCHEMES = [
 
 type ProxyProtocol = "0" | "1" | "2";
 
+const obsResults = {
+  ok: m.obs_ok,
+  denied: m.obs_denied,
+  missing: m.obs_missing,
+  region: m.obs_region,
+  clock: m.obs_clock,
+  expired: m.obs_expired,
+  redirect: m.obs_redirect,
+  unavailable: m.obs_unavailable,
+};
+
 function OriginsCard({ site }: { site: Site }) {
   const initial = React.useMemo(
     () =>
@@ -147,8 +167,13 @@ function OriginsCard({ site }: { site: Site }) {
         group: o.group,
         proxyProtocol: String(o.proxyProtocolVersion) as ProxyProtocol,
         s3: o.s3 !== null,
-        region: o.s3?.region ?? "",
-        bucket: o.s3?.bucket ?? "",
+        obs: !!o.obs,
+        credentialVersion: o.obs?.credentialVersion,
+        prefix: o.obs?.prefix ?? "",
+        defaultObject: o.obs?.defaultObject ?? "",
+        securityToken: "",
+        region: o.obs?.region ?? o.s3?.region ?? "",
+        bucket: o.obs?.bucket ?? o.s3?.bucket ?? "",
         accessKeyId: o.s3?.accessKeyId ?? "",
         secretAccessKey: "",
       })),
@@ -178,7 +203,10 @@ function OriginsCard({ site }: { site: Site }) {
   });
   const healthOf = (originId: string | null) =>
     originId ? health.data?.find((h) => h.originId === originId) : undefined;
-  const dirty = serializeDrafts(rows) !== serializeDrafts(initial);
+  type ObsSecret=Pick<OriginDraft,"accessKeyId"|"secretAccessKey"|"securityToken">;
+  const [secrets,setSecrets]=React.useState<Record<number,ObsSecret>>({});
+  const forget=(key:number)=>setSecrets(current=>{const next={...current};delete next[key];return next});
+  const dirty = serializeDrafts(rows) !== serializeDrafts(initial)||Object.values(secrets).some(secret=>Object.values(secret).some(Boolean));
   const patch = (key: number, change: Partial<OriginDraft>) =>
     setRows(rows.map((r) => (r.key === key ? { ...r, ...change } : r)));
 
@@ -192,10 +220,47 @@ function OriginsCard({ site }: { site: Site }) {
         className="flex flex-col gap-(--panel-pad)"
         onSubmit={() => {
           // A URL typed without leaving the field fills the row now, visibly.
-          const filled = rows.map((r) => ({ ...r, ...fillRow(r.address, r) }));
+          const filled=rows.map(r=>({...r,...fillRow(r.address,r)}));
           setRows(filled);
+          setSecrets({});
+          const obsRemovals = site.origins
+            .filter((o) => o.obs && !rows.some((r) => r.originId === o.id))
+            .map((o) => ({ credentialsAction: "clear" as const, originId: o.id }));
           return save({
-            origins: filled.map((r) => ({
+            ...(obsRemovals.length ? { obsRemovals } : {}),
+            origins: filled.map(row=>({...row,...secrets[row.key]})).map((r) => ({
+              ...(r.obs
+                ? {
+                    kind: "obs" as const,
+                    obs: {
+                      bucket: r.bucket,
+                      region: r.region as (typeof OBS_REGIONS)[number],
+                      prefix: r.prefix,
+                      defaultObject: r.defaultObject,
+                      ...(r.credentialVersion &&
+                      r.originId &&
+                      !r.accessKeyId &&
+                      !r.secretAccessKey &&
+                      !r.securityToken
+                        ? {
+                            credentialsAction: "keep" as const,
+                            originId: r.originId,
+                            credentialVersion: r.credentialVersion,
+                          }
+                        : {
+                            credentialsAction: "replace" as const,
+                            ...(r.credentialVersion && r.originId
+                              ? { originId: r.originId, credentialVersion: r.credentialVersion }
+                              : {}),
+                            accessKeyId: r.accessKeyId,
+                            secretAccessKey: r.secretAccessKey,
+                            ...(r.securityToken ? { securityToken: r.securityToken } : {}),
+                          }),
+                    },
+                  }
+                : r.credentialVersion && r.originId
+                  ? { obs: { credentialsAction: "clear" as const, originId: r.originId } }
+                  : {}),
               address: r.address,
               port: Number(r.port) || (r.scheme === "https" ? 443 : 80),
               scheme: r.scheme,
@@ -222,6 +287,9 @@ function OriginsCard({ site }: { site: Site }) {
           <PanelTitle>{m.site_tab_origins()}</PanelTitle>
         </PanelHeader>
         <PanelContent className="flex flex-col gap-3">
+          {site.origins.some((o) => o.obs && !rows.some((r) => r.originId === o.id && r.obs)) ? (
+            <SafetyNote>{m.obs_clear()}</SafetyNote>
+          ) : null}
           <Unavailable availability={groupsAvailability} testId="origins-groups-unavailable" />
           {rows.some((r) => !r.s3 && r.proxyProtocol === "0") ? (
             <Unavailable availability={proxyAvailability} testId="origins-proxy-unavailable" />
@@ -231,7 +299,14 @@ function OriginsCard({ site }: { site: Site }) {
               const rowHealth = healthOf(row.originId);
               const fields = (
                 <OriginRow
-                  row={row}
+                  row={{...row,...secrets[row.key]}}
+                  replace={!!row.credentialVersion&&row.address!==site.origins.find(o=>o.id===row.originId)?.address}
+                  onSecret={(key,value)=>setSecrets(prev=>({...prev,[row.key]:{accessKeyId:"",secretAccessKey:"",securityToken:"",...prev[row.key],[key]:value}}))}
+                  siteId={site.id}
+                  obsAvailable={features.data?.originObs?.available === true}
+                  canCheck={
+                    !dirty && !!site.origins.find((o) => o.id === row.originId)?.obs?.defaultObject
+                  }
                   index={index}
                   health={rowHealth}
                   savedHostHeader={savedHost(row.originId)}
@@ -239,8 +314,8 @@ function OriginsCard({ site }: { site: Site }) {
                   removable={rows.length > 1}
                   groupLocked={groupsLocked && row.group === ""}
                   proxyLocked={lockedFor(proxyAvailability, row.proxyProtocol !== "0")}
-                  onChange={(change) => patch(row.key, change)}
-                  onRemove={() => setRows(rows.filter((r) => r.key !== row.key))}
+                  onChange={(change) => {if(change.obs!==undefined||change.s3!==undefined)forget(row.key);patch(row.key, change)}}
+                  onRemove={() => {forget(row.key);setRows(rows.filter((r) => r.key !== row.key))}}
                 />
               );
               // Flat rows split by hairlines; an origin some nodes cannot reach carries a still red
@@ -287,6 +362,10 @@ function OriginsCard({ site }: { site: Site }) {
 
 function OriginRow({
   row,
+  replace,onSecret,
+  siteId,
+  obsAvailable,
+  canCheck,
   index,
   health,
   savedHostHeader,
@@ -298,6 +377,10 @@ function OriginRow({
   onRemove,
 }: {
   row: OriginDraft;
+  replace:boolean;onSecret:(key:"accessKeyId"|"secretAccessKey"|"securityToken",value:string)=>void;
+  siteId: string;
+  obsAvailable: boolean;
+  canCheck: boolean;
   index: number;
   health: OriginHealth | undefined;
   /** The Host header the server has for this origin; undefined for a new one. */
@@ -312,6 +395,7 @@ function OriginRow({
   onRemove: () => void;
 }) {
   const id = (name: string) => `origin-${name}-${row.key}`;
+  const verify = useMutation(orpc.sites.verifyObs.mutationOptions());
   const https = row.scheme === "https";
   // The form only: the preset fills the address and region once.
   const [preset, setPreset] = React.useState<string>(CUSTOM_PRESET);
@@ -338,7 +422,7 @@ function OriginRow({
         <span className="text-xs font-medium text-muted-foreground">
           {m.site_origin_number({ index: index + 1 })}
         </span>
-        <OriginHealthBadge health={health} />
+        {row.obs&&!health?.downNodes?<span>{m.obs_unprobed()}</span>:<OriginHealthBadge health={health} />}
         <Button
           type="button"
           size="sm"
@@ -358,51 +442,64 @@ function OriginRow({
         </FieldError>
       ) : null}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_6rem_7rem_5rem]">
-        <Field className="col-span-2 sm:col-span-1">
-          <FieldLabel htmlFor={id("address")}>{m.site_form_origin()}</FieldLabel>
-          <Input
-            id={id("address")}
-            value={row.address}
-            required
-            maxLength={253}
-            onChange={(event) => onChange({ address: event.target.value })}
-            onPaste={(event) => {
-              if (!replacesField(event.currentTarget)) return;
-              event.preventDefault();
-              onChange(fillRow(event.clipboardData.getData("text"), row));
-            }}
-            onBlur={() => {
-              const filled = fillRow(row.address, row);
-              if (filled.address !== row.address || filled.port !== row.port) onChange(filled);
-            }}
-            placeholder="origin.example.com"
-            className="font-mono"
-            data-testid="origin-address"
-          />
-        </Field>
-        <NumberField
-          id={id("port")}
-          label={m.site_form_port()}
-          value={row.port}
-          min={1}
-          max={65535}
-          onChange={(port) => onChange({ port })}
-          mono
-          testId="origin-port"
-        />
-        <Field>
-          <FieldLabel>{m.site_form_scheme()}</FieldLabel>
-          <OptionSelect
-            value={row.scheme}
-            options={SCHEMES}
-            onChange={(scheme) => {
-              // The port follows the scheme while it is empty or the other scheme's default.
-              const follows = row.port === "" || row.port === (scheme === "https" ? "80" : "443");
-              onChange({ scheme, ...(follows ? { port: scheme === "https" ? "443" : "80" } : {}) });
-            }}
-            testId="origin-scheme"
-          />
-        </Field>
+        {row.obs ? (
+          <output className="col-span-2 break-all">
+            {row.address}/{row.prefix}
+            {row.defaultObject}
+          </output>
+        ) : (
+          <>
+            <Field className="col-span-2 sm:col-span-1">
+              <FieldLabel htmlFor={id("address")}>{m.site_form_origin()}</FieldLabel>
+              <Input
+                id={id("address")}
+                value={row.address}
+                required
+                maxLength={253}
+                onChange={(event) => onChange({ address: event.target.value })}
+                onPaste={(event) => {
+                  if (!replacesField(event.currentTarget)) return;
+                  event.preventDefault();
+                  onChange(fillRow(event.clipboardData.getData("text"), row));
+                }}
+                onBlur={() => {
+                  const filled = fillRow(row.address, row);
+                  if (filled.address !== row.address || filled.port !== row.port) onChange(filled);
+                }}
+                placeholder="origin.example.com"
+                className="font-mono"
+                data-testid="origin-address"
+              />
+            </Field>
+            <NumberField
+              id={id("port")}
+              label={m.site_form_port()}
+              value={row.port}
+              min={1}
+              max={65535}
+              onChange={(port) => onChange({ port })}
+              mono
+              testId="origin-port"
+            />
+            <Field>
+              <FieldLabel>{m.site_form_scheme()}</FieldLabel>
+              <OptionSelect
+                value={row.scheme}
+                options={SCHEMES}
+                onChange={(scheme) => {
+                  // The port follows the scheme while it is empty or the other scheme's default.
+                  const follows =
+                    row.port === "" || row.port === (scheme === "https" ? "80" : "443");
+                  onChange({
+                    scheme,
+                    ...(follows ? { port: scheme === "https" ? "443" : "80" } : {}),
+                  });
+                }}
+                testId="origin-scheme"
+              />
+            </Field>
+          </>
+        )}
         <NumberField
           id={id("weight")}
           label={m.site_origin_weight()}
@@ -427,6 +524,7 @@ function OriginRow({
           <FieldLabel htmlFor={id("host")}>{m.site_form_host_header()}</FieldLabel>
           <Input
             id={id("host")}
+            disabled={row.obs}
             value={row.hostHeader}
             maxLength={MAX_HOST_HEADER_LENGTH}
             onChange={(event) => onChange({ hostHeader: event.target.value })}
@@ -445,6 +543,7 @@ function OriginRow({
             <FieldLabel htmlFor={id("sni")}>{m.site_origin_sni()}</FieldLabel>
             <Input
               id={id("sni")}
+              disabled={row.obs}
               value={row.sni}
               maxLength={253}
               onChange={(event) => onChange({ sni: event.target.value })}
@@ -472,7 +571,7 @@ function OriginRow({
           value={row.s3 ? "0" : row.proxyProtocol}
           options={proxyOptions}
           // S3 services do not read it.
-          disabled={row.s3 || proxyLocked}
+          disabled={row.obs || row.s3 || proxyLocked}
           onChange={(proxyProtocol) => onChange({ proxyProtocol })}
           testId="origin-proxy-protocol"
         />
@@ -486,10 +585,115 @@ function OriginRow({
           id={id("s3")}
           label={m.site_origin_s3()}
           checked={row.s3}
-          onCheckedChange={(s3) => onChange({ s3 })}
+          disabled={row.obs}
+          onCheckedChange={(s3) =>
+            onChange({ s3, accessKeyId: "", secretAccessKey: "", securityToken: "" })
+          }
           testId="origin-s3"
         />
+        <SwitchField
+          id={id("obs")}
+          label={m.obs_title()}
+          disabled={!row.obs && !obsAvailable}
+          checked={row.obs}
+          onCheckedChange={(obs) =>
+            onChange({
+              obs,
+              s3: false,
+              scheme: "https",
+              port: "443",
+              hostHeader: "",
+              sni: "",
+              address: "",
+              bucket: "",
+              prefix: "",
+              defaultObject: "",
+              region: OBS_REGIONS[0],
+              proxyProtocol: "0",
+              accessKeyId: "",
+              secretAccessKey: "",
+              securityToken: "",
+            })
+          }
+        />
       </div>
+      {row.obs ? (
+        <div className="grid gap-3 animate-enter sm:grid-cols-2">
+          <FormSelect
+            id={id("obs-region")}
+            label={m.site_origin_s3_region()}
+            value={row.region}
+            options={OBS_REGIONS.map((value) => ({ label: value, value }))}
+            onChange={(region) => onChange({ region, address: obsHost(row.bucket, region) })}
+          />
+          {(
+            [
+              "bucket",
+              "prefix",
+              "defaultObject",
+              "accessKeyId",
+              "secretAccessKey",
+              "securityToken",
+            ] as const
+          ).map((k) => {
+            const secret = k === "accessKeyId" || k === "secretAccessKey" || k === "securityToken";
+            const labels = {
+              bucket: m.site_origin_s3_bucket,
+              prefix: m.obs_prefix,
+              defaultObject: m.obs_default,
+              accessKeyId: m.site_origin_s3_access_key,
+              secretAccessKey: m.site_origin_s3_secret,
+              securityToken: m.obs_token,
+            };
+            return (
+              <Field key={k}>
+                <FieldLabel htmlFor={id(k)}>{labels[k]()}</FieldLabel>
+                <Input
+                  id={id(k)}
+                  value={row[k]}
+                  type={secret ? "password" : "text"}
+                  autoComplete="new-password"
+                  required={
+                    k === "bucket" ||
+                    (secret &&
+                      k !== "securityToken" &&
+                      (replace || !row.credentialVersion ||
+                        !!(row.accessKeyId || row.secretAccessKey || row.securityToken)))
+                  }
+                  placeholder={secret && !replace&&row.credentialVersion ? m.obs_keep() : undefined}
+                  onChange={(e) => secret?onSecret(k,e.target.value):
+                    onChange({
+                      [k]: e.target.value,
+                      ...(k === "bucket" ? { address: obsHost(e.target.value, row.region) } : {}),
+                    })
+                  }
+                />
+              </Field>
+            );
+          })}
+          {canCheck && row.originId ? (
+            <div>
+              <Button
+                type="button"
+                disabled={verify.isPending}
+                onClick={() => verify.mutate({ id: siteId, originId: row.originId ?? "" })}
+              >
+                {m.obs_verify()}
+              </Button>
+              <output>
+                {verify.error
+                  ? errorMessage(verify.error)
+                  : verify.data
+                    ? m.obs_result({
+                        result: obsResults[verify.data.result](),
+                        status: String(verify.data.status),
+                      })
+                    : null}
+              </output>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {!row.s3 && row.proxyProtocol !== "0" ? (
         <SafetyNote className="animate-in fade-in" data-testid="origin-proxy-protocol-note">
           {m.site_origin_proxy_protocol_note()}

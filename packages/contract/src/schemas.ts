@@ -154,6 +154,55 @@ const s3Input = z.object({
   secretAccessKey: z.string().min(1).max(256).optional(),
 });
 
+export const OBS_REGIONS = [
+  "cn-north-4",
+  "cn-east-3",
+  "cn-south-1",
+  "cn-north-1",
+  "cn-east-2",
+  "cn-southwest-2",
+  "ap-southeast-1",
+  "ap-southeast-3",
+] as const;
+export const obsHost = (bucket: string, region: string) =>
+  bucket + ".obs." + region + ".myhuaweicloud.com";
+const objectKey = z
+  .string()
+  .max(512)
+  .refine(
+    (s) =>
+      !/[\\\p{Cc}]/u.test(s) &&
+      new TextEncoder().encode(s).length <= 512 &&
+      !s.startsWith("/") &&
+      !s.split("/").some((p) => p === "." || p === "..") &&
+      !s.includes("//"),
+  );
+const obsTarget = z.strictObject({
+  bucket: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/),
+  region: z.enum(OBS_REGIONS),
+  prefix: objectKey.refine((s) => !s || s.endsWith("/")).default(""),
+  defaultObject: objectKey.default(""),
+});
+const obsClear = z.strictObject({ credentialsAction: z.literal("clear"), originId: uuid });
+const obsInput = z.discriminatedUnion("credentialsAction", [
+  obsTarget.extend({
+    credentialsAction: z.literal("keep"),
+    originId: uuid,
+    credentialVersion: z.number().int().positive(),
+  }),
+  obsTarget.extend({
+    credentialsAction: z.literal("replace"),
+    originId: uuid.optional(),
+    credentialVersion: z.number().int().positive().optional(),
+    accessKeyId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+    secretAccessKey: z.string().regex(/^[!-~]{1,256}$/),
+    securityToken: z
+      .string()
+      .regex(/^[!-~]{1,4096}$/)
+      .optional(),
+  }),
+  obsClear,
+]);
 const originFields = z.object({
   address: originAddress,
   /** Defaults to the scheme's port: 80 for HTTP, 443 for HTTPS. */
@@ -169,6 +218,8 @@ const originFields = z.object({
   hostHeader: z.string().trim().max(MAX_HOST_HEADER_LENGTH).default(""),
   /** TLS server name for HTTPS origins; empty derives it from the Host or address. */
   sni: optionalHostname.default(""),
+  kind: z.enum(["obs", "s3", "http"]).optional(),
+  obs: obsInput.optional(),
   s3: s3Input.nullable().default(null),
   /**
    * Origin group inside the site, [a-z0-9_-]{1,32}; empty is the default
@@ -186,10 +237,29 @@ const originFields = z.object({
   proxyProtocolVersion: z.number().int().min(0).max(2).default(0),
 });
 
-export const originInput = originFields.transform((origin) => ({
-  ...origin,
-  port: origin.port ?? (origin.scheme === "https" ? 443 : 80),
-}));
+export const originInput = originFields
+  .refine(
+    (o) => {
+      const obs = o.obs;
+      if (!obs || obs.credentialsAction === "clear")
+        return o.kind !== "obs" && (!o.kind || (o.kind === "s3") === !!o.s3);
+      return (
+        o.kind === "obs" &&
+        !o.s3 &&
+        !o.proxyProtocolVersion &&
+        !o.hostHeader &&
+        !o.sni &&
+        o.scheme === "https" &&
+        (o.port ?? 443) === 443 &&
+        o.address === obsHost(obs.bucket, obs.region)
+      );
+    },
+    { message: "Invalid OBS endpoint or signing mode" },
+  )
+  .transform((origin) => ({
+    ...origin,
+    port: origin.port ?? (origin.scheme === "https" ? 443 : 80),
+  }));
 
 /** A site's origins: 1 to 32, at least one of them in the default group. */
 const siteOrigins = z
@@ -549,7 +619,13 @@ export const siteCreateInput = z.object({
    */
   domains: siteDomains,
   streamPolicies: streamPolicies.optional(),
-  origins: siteOrigins,
+  origins: siteOrigins.refine((rows) =>
+    rows.every(
+      (o) =>
+        !o.obs ||
+        (o.obs.credentialsAction === "replace" && !o.obs.originId && !o.obs.credentialVersion),
+    ),
+  ),
   cacheRules: z.array(cacheRuleInput).max(64).default([]),
   /** grpc needs protocol http2 (ORIGIN_GRPC_REQUIRES_HTTP2). */
   originSettings: originSettings.prefault({}),
@@ -561,7 +637,10 @@ export const siteCreateInput = z.object({
   tags: siteTagNames.default([]),
 });
 
-const origin = originFields.omit({ s3: true }).extend({
+const origin = originFields.omit({ s3: true, obs: true }).extend({
+  obs: obsTarget
+    .extend({ credentialsConfigured: z.literal(true), credentialVersion: z.number().int() })
+    .optional(),
   id: uuid,
   port,
   /** Secrets are never returned. */
@@ -1590,6 +1669,7 @@ export const siteUpdateInput = z.object({
   streamPolicies: streamPolicies.optional(),
   streamPreviewHash: z.string().length(64).optional(),
   origins: siteOrigins.optional(),
+  obsRemovals: z.array(obsClear).max(32).optional(),
   cacheRules: z.array(cacheRuleInput).max(64).optional(),
   /**
    * Replaces the pool settings; omitted fields take their defaults, except

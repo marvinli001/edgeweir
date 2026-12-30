@@ -95,21 +95,20 @@ export async function assertNodeFeatures(
   });
 }
 
-export async function assertStreamSupport(tx: Executor, clusterId: string) {
+export async function assertActiveSupport(
+  tx: Executor,
+  clusterId: string,
+  feature: string = STREAM_POLICIES_FEATURE,
+) {
   const [active] = await tx
     .select({ id: schema.node.id })
     .from(schema.node)
     .where(and(eq(schema.node.clusterId, clusterId), eq(schema.node.status, "active")))
     .limit(1);
   if (!active)
-    fail("NODE_CAPABILITY_REQUIRED", "No active streaming nodes", {
-      features: STREAM_POLICIES_FEATURE,
+    fail("NODE_CAPABILITY_REQUIRED", "No active nodes", {
+      features: feature,
       nodes: "",
     });
-  await assertNodeFeatures(
-    tx,
-    [clusterId],
-    [STREAM_POLICIES_FEATURE],
-    "Active nodes lack streaming support",
-  );
+  await assertNodeFeatures(tx, [clusterId], [feature], "Active nodes lack the required feature");
 }

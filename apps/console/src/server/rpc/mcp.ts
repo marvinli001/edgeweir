@@ -138,6 +138,14 @@ interface McpCaller {
 
 async function runOperation(caller: McpCaller, op: Operation, input: unknown) {
   try {
+    if (
+      (op.name === "sites.create" || op.name === "sites.update") &&
+      z
+        .object({ origins: z.array(z.object({ obs: z.unknown().optional() })) })
+        .safeParse(input)
+        .data?.origins.some((o) => o.obs !== undefined)
+    )
+      throw new ORPCError("FORBIDDEN");
     const result = await call(op.procedure, input, {
       context: { ...caller.context, oauth: caller.principal },
       path: op.name.split("."),

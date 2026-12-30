@@ -1819,3 +1819,9 @@ The request fields of `usageGuard.update` and `settings` of `usageGuard.get`. At
 | `active` | object | Under Attack as the mitigation turned it on and still holds it `{ since, expiresAt, level }`; `expiresAt` moves while the level stays at the threshold; `null` when none |
 | `paused` | boolean | The operator took over: nothing starts until the level is below the threshold again |
 | `lastError` | string | Error code of the last change that could not be published; empty when none |
+
+## sites.verifyObs
+
+Write access. `POST /sites/{id}/origins/{originId}/verify-obs` checks only the saved default object, once per site every 15 seconds. Returns `{status,result}`. No redirects. `OBS_INVALID` (409) indicates conflicting settings or stale credentials, `OBS_RATE_LIMITED` (429) a repeated check.
+
+For `sites.create` and `sites.update` send `kind=obs`, `scheme=https`, the exact virtual host in `address` and `obs` containing `bucket`, `region`, optional `prefix` and `defaultObject`, and `credentialsAction=replace` with `accessKeyId`, `secretAccessKey` and optional `securityToken`. Updates to an existing OBS row include `originId` and `credentialVersion`. For `keep` omit all secrets. To switch targets to a regular origin set `obs={credentialsAction:"clear",originId}`. When dropping a row put that object in `obsRemovals` alongside the replacement origin list. Older clients can omit the entire list. Implicit removals are rejected.

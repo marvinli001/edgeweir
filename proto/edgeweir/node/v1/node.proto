@@ -742,6 +742,7 @@ message OriginCredential {
   uint64 version = 2;
   string access_key_id = 3;
   string secret_access_key = 4;
+  string security_token = 5;
 }
 
 // GetOriginCredentialsResponse carries the credentials the node may use.

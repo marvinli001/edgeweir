@@ -104,6 +104,7 @@ import {
 import { ingestNodeLogs, nodeLogCursor } from "../services/node-logs";
 import { accountNodeTraffic } from "../services/node-traffic-limit";
 import { acceptedCertificate, isSerialRevoked, replaceReportedAddresses } from "../services/nodes";
+import { openObs } from "../services/obs";
 import { replaceOriginHealth } from "../services/origin-health";
 import { nodeOriginClientCertificates } from "../services/origin-pki";
 import { mintRevisionReceipt, verifyRevisionReceipt } from "../services/revision-receipts";
@@ -1442,6 +1443,26 @@ export function createNodeService(
           return [];
         }
       });
+      const obsRows = await app.db
+        .select({ origin: schema.origin, siteId: schema.site.id })
+        .from(schema.origin)
+        .innerJoin(schema.originPool, eq(schema.originPool.id, schema.origin.poolId))
+        .innerJoin(schema.site, eq(schema.site.id, schema.originPool.siteId))
+        .where(
+          and(
+            inArray(schema.origin.id, ids),
+            isNotNull(schema.origin.obs),
+            eq(schema.site.clusterId, node.clusterId),
+          ),
+        );
+      for (const { origin, siteId } of obsRows) {
+        if (origin.obs)
+          credentials.push({
+            id: origin.id,
+            version: BigInt(origin.obs.credentialVersion),
+            ...openObs(app.masterKey, origin, siteId),
+          });
+      }
       // PURGE keys of the cluster's sites travel the same way (no access key id).
       const keys = await app.db
         .select({ secret: schema.siteSecret })

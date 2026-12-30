@@ -8,6 +8,7 @@ import type {
   siteUpdateInput,
 } from "@edgeweir/contract";
 import {
+  OBS_FEATURE,
   matchStreamPolicy,
   type StreamPolicy,
   streamPolicies,
@@ -45,7 +46,7 @@ import type { MasterKey } from "../lib/envelope";
 import { fail } from "../lib/errors";
 import { assertHostHeader } from "../lib/host-header";
 import { lockClusterPublish, lockDomains, lockProtectionSettings, lockStats } from "../lib/locks";
-import { assertStreamSupport } from "../lib/node-features";
+import { assertActiveSupport } from "../lib/node-features";
 import { readActiveHealthCheck, readSessionAffinity } from "../lib/pool-settings";
 import { readContentSettings } from "../lib/site-content";
 import {
@@ -65,6 +66,7 @@ import { defaultClusterId } from "./clusters";
 import { newCnamePrefix } from "./cname-prefixes";
 import { listBindings, loadSiteModels, platformRuleModels, previousConfig } from "./config-input";
 import { loadExtensionInput } from "./extensions";
+import { obsSecretBinding } from "./obs";
 import { assertOriginsAllowed } from "./origin-allow-list";
 import { ensureOriginClientCertificate, ORIGIN_CA_KIND, originAuthorityExists } from "./origin-pki";
 import { type Executor, latestRevision, type Tx, toRevisionDto } from "./revisions";
@@ -200,6 +202,9 @@ async function toSiteDtos(db: Executor, rows: SiteRow[]): Promise<Site[]> {
           sni: o.sni,
           group: o.groupName,
           proxyProtocolVersion: o.proxyProtocolVersion,
+          ...(o.obs
+            ? { kind: "obs" as const, obs: { ...o.obs, credentialsConfigured: true as const } }
+            : {}),
           s3: o.credentialId
             ? {
                 region: o.s3Region,
@@ -501,24 +506,93 @@ async function writeOrigins(
   pool: { id: string; siteId: string },
   origins: OriginInput[],
   masterKey: MasterKey,
+  removals: NonNullable<SiteUpdate["obsRemovals"]> = [],
 ) {
   if (origins.some((o) => o.s3 && o.proxyProtocolVersion !== 0))
     fail("ORIGIN_PROXY_PROTOCOL_S3", "S3 origins do not read PROXY protocol");
   const credentials = await syncCredentials(tx, pool.siteId, origins, masterKey);
   const existing = await tx
-    .select({
-      id: schema.origin.id,
-      address: schema.origin.address,
-      port: schema.origin.port,
-      scheme: schema.origin.scheme,
-    })
+    .select()
     .from(schema.origin)
     .where(eq(schema.origin.poolId, pool.id))
     .orderBy(asc(schema.origin.createdAt));
   const base = Date.now();
   const kept = new Set<string>();
+  const removedObs = new Set(removals.map((r) => r.originId));
+  if (
+    removedObs.size !== removals.length ||
+    removals.some((r) => !existing.some((e) => e.id === r.originId && e.obs))
+  )
+    fail("OBS_INVALID", "Unknown OBS origin");
+  let invalidate = removedObs.size > 0;
   for (const [i, o] of origins.entries()) {
+    const a = o.obs;
+    const match = a
+      ? existing.find((e) => e.id === a.originId && e.obs)
+      : existing.find(
+          (e) =>
+            !e.obs &&
+            !kept.has(e.id) &&
+            e.address === o.address &&
+            e.port === o.port &&
+            e.scheme === o.scheme,
+        );
+    if (
+      a &&
+      ((a.originId && !match) || (match && (kept.has(match.id) || removedObs.has(match.id))))
+    )
+      fail("OBS_INVALID", "Stale OBS origin");
+    const id = match?.id ?? randomUUID();
+    let obs = null;
+    let obsSecretEnvelope = null;
+    if (a) {
+      if (a.credentialsAction === "clear") {
+        if (!match?.obs || o.address === match.address)
+          fail("OBS_INVALID", "Choose a new destination before clearing OBS");
+        invalidate = true;
+      } else {
+        const { bucket, region, prefix, defaultObject } = a;
+        if (a.credentialVersion !== match?.obs?.credentialVersion)
+          fail("OBS_INVALID", "Stale OBS credentials");
+        if (a.credentialsAction === "keep") {
+          if (!match?.obs || match.address !== o.address || !match.obsSecretEnvelope)
+            fail("OBS_INVALID", "Replace credentials for a different target");
+          obsSecretEnvelope = match.obsSecretEnvelope;
+        } else {
+          obsSecretEnvelope = JSON.stringify(
+            masterKey.seal(
+              JSON.stringify({
+                siteId: pool.siteId,
+                address: o.address,
+                accessKeyId: a.accessKeyId,
+                secretAccessKey: a.secretAccessKey,
+                securityToken: a.securityToken ?? "",
+              }),
+              obsSecretBinding(id),
+            ),
+          );
+        }
+        obs = {
+          bucket,
+          region,
+          prefix,
+          defaultObject,
+          credentialVersion:
+            (match?.obs?.credentialVersion ?? 0) + (a.credentialsAction === "replace" ? 1 : 0),
+        };
+        if (
+          a.credentialsAction === "replace" ||
+          prefix !== match?.obs?.prefix ||
+          defaultObject !== match.obs.defaultObject ||
+          match.groupName !== o.group
+        )
+          invalidate = true;
+      }
+    }
     const values = {
+      id,
+      obs,
+      obsSecretEnvelope,
       createdAt: ordered(i, base),
       poolId: pool.id,
       address: o.address,
@@ -534,10 +608,6 @@ async function writeOrigins(
       s3Region: o.s3?.region ?? "",
       s3Bucket: o.s3?.bucket ?? "",
     };
-    const match = existing.find(
-      (e) =>
-        !kept.has(e.id) && e.address === o.address && e.port === o.port && e.scheme === o.scheme,
-    );
     if (match) {
       kept.add(match.id);
       await tx.update(schema.origin).set(values).where(eq(schema.origin.id, match.id));
@@ -545,6 +615,13 @@ async function writeOrigins(
       await tx.insert(schema.origin).values(values);
     }
   }
+  if (existing.some((e) => e.obs && !kept.has(e.id) && !removedObs.has(e.id)))
+    fail("OBS_INVALID", "Explicit OBS removal required");
+  if (invalidate && existing.length)
+    await tx
+      .update(schema.site)
+      .set({ cacheGeneration: sql`${schema.site.cacheGeneration} + 1` })
+      .where(eq(schema.site.id, pool.siteId));
   const removed = existing.filter((e) => !kept.has(e.id)).map((e) => e.id);
   if (removed.length) await tx.delete(schema.origin).where(inArray(schema.origin.id, removed));
 }
@@ -765,6 +842,23 @@ async function replaceCacheRules(
 }
 
 /** Refuses origins without a group that a rule of the site still chooses. */
+function assertObsPool(pool: {
+  tlsVerify: boolean;
+  tlsTrust: string;
+  clientCertificate: boolean;
+  grpc: boolean;
+}) {
+  if (!pool.tlsVerify || pool.tlsTrust !== "system" || pool.clientCertificate || pool.grpc)
+    fail("OBS_INVALID", "OBS requires verified public HTTPS without client certificates or gRPC");
+}
+export async function checkObsPool(tx: Tx, pool: typeof schema.originPool.$inferSelect) {
+  const [row] = await tx
+    .select({ id: schema.origin.id })
+    .from(schema.origin)
+    .where(and(eq(schema.origin.poolId, pool.id), isNotNull(schema.origin.obs)))
+    .limit(1);
+  if (row) assertObsPool(pool);
+}
 async function assertRuleGroups(tx: Tx, siteId: string, origins: OriginInput[]) {
   const groups = new Set(origins.map((origin) => origin.group));
   const rules = await tx
@@ -857,6 +951,7 @@ export async function createSite(
       })
       .returning();
     if (!pool) throw new Error("origin pool insert failed");
+    if (input.origins.some((o) => o.obs)) assertObsPool(pool);
     await assertOriginProtection(
       tx,
       ctx.masterKey,
@@ -936,12 +1031,15 @@ export async function updateSite(
           .where(eq(schema.site.id, row.id));
       }
     }
+    if (input.obsRemovals?.length && !input.origins)
+      fail("OBS_INVALID", "Missing replacement origins");
     if (input.origins) {
       for (const origin of input.origins) assertHostHeader(origin.hostHeader);
       await assertOriginsAllowed(tx, input.origins);
       await assertRuleGroups(tx, row.id, input.origins);
       const pool = await sitePool(tx, row.id);
-      await writeOrigins(tx, pool, input.origins, ctx.masterKey);
+      if(!row.enabled&&input.origins.some(o=>o.kind==="obs"))await assertActiveSupport(tx,row.clusterId,OBS_FEATURE);
+      await writeOrigins(tx, pool, input.origins, ctx.masterKey, input.obsRemovals);
       changed.push("origins");
     }
     if (input.originSettings) {
@@ -962,6 +1060,7 @@ export async function updateSite(
     }
     if (input.origins || input.originSettings) {
       const pool = await sitePool(tx, row.id);
+      await checkObsPool(tx, pool);
       const s3 = await tx
         .select({ id: schema.origin.id })
         .from(schema.origin)
@@ -1018,7 +1117,7 @@ export async function updateSite(
         input.streamPreviewHash !== (await streamHash(tx, row, ctx.actor, input.streamPolicies))
       )
         fail("STREAM_PREVIEW_STALE", "Preview the current stream policies again");
-      if (input.streamPolicies.length) await assertStreamSupport(tx, row.clusterId);
+      if (input.streamPolicies.length) await assertActiveSupport(tx, row.clusterId);
       await tx
         .update(schema.originPool)
         .set({ streamPolicies: input.streamPolicies })

@@ -31,6 +31,16 @@ interface OriginModel {
   hostHeader: string;
   sni: string;
   /** Set for S3-compatible origins (requests signed with AWS Signature V4). */
+  obs?:
+    | {
+        region: string;
+        bucket: string;
+        prefix: string;
+        defaultObject: string;
+        credentialId: string;
+        credentialVersion: number;
+      }
+    | undefined;
   s3?: { region: string; bucket: string; credentialId: string; credentialVersion: number } | null;
   /** Origin group inside the site; omitted or "" is the default group (rules-v2 otherwise). */
   group?: string;

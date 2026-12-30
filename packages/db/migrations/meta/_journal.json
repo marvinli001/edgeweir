@@ -729,6 +729,13 @@
       "when": 1798547100450,
       "tag": "0103_rapid_doctor_octopus",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1798591612775,
+      "tag": "0104_slippery_pet_avengers",
+      "breakpoints": true
     }
   ]
 }

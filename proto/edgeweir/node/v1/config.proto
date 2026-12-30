@@ -1841,6 +1841,18 @@ message Origin {
   // "PROXY UNKNOWN" or the LOCAL command. Not for S3 origins. Added in
   // v1.6.0 (feature origin-proxy-protocol-v1).
   uint32 proxy_protocol_version = 11;
+  // Native Huawei OBS, mutually exclusive with s3. Requires origin-obs-v1.
+  ObsAuth obs = 12;
+}
+
+// Credentials are delivered separately over mTLS.
+message ObsAuth {
+  string bucket = 1;
+  string region = 2;
+  string prefix = 3;
+  string default_object = 4;
+  string credential_id = 5;
+  uint64 credential_version = 6;
 }
 
 // S3Auth references the credential used to sign requests to an S3-compatible

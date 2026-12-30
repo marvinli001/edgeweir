@@ -1,6 +1,6 @@
 {
-  "id": "62559410-8c9d-4cac-b148-1e604bf5d523",
-  "prevId": "7276a2c3-90ad-46a2-a820-534065e90143",
+  "id": "0e52dfe0-2b51-4ec7-b7aa-07f790d7a789",
+  "prevId": "62559410-8c9d-4cac-b148-1e604bf5d523",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5856,6 +5856,18 @@
         "credential_id": {
           "name": "credential_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "obs": {
+          "name": "obs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "obs_secret_envelope": {
+          "name": "obs_secret_envelope",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

@@ -311,6 +311,7 @@ export async function loadSiteModels(
                 sni: o.sni,
                 group: o.groupName,
                 proxyProtocolVersion: o.proxyProtocolVersion,
+                obs: o.obs ? { ...o.obs, credentialId: o.id } : undefined,
                 s3: credential
                   ? {
                       region: o.s3Region,

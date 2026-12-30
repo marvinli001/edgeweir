@@ -55,6 +55,7 @@ import {
   assertDomainsFree,
   assertOriginProtection,
   CACHE_RULE_FIELDS,
+  checkObsPool,
   findSite,
   s3SecretBinding,
   setNewSiteTags,
@@ -636,6 +637,7 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
       const pool = await sitePool(tx, target.id);
       await tx.update(schema.originPool).set(columns).where(eq(schema.originPool.id, pool.id));
       await tx.update(schema.site).set({ websocket }).where(eq(schema.site.id, target.id));
+      await checkObsPool(tx, await sitePool(tx, target.id));
       // The origins stay the target's: an S3 origin there rules out the Origin CA.
       const s3 = await tx
         .select({ id: schema.origin.id })
@@ -962,6 +964,7 @@ async function cloneOrigins(tx: Tx, source: SiteRow, cloneId: string, masterKey:
     .from(schema.origin)
     .where(eq(schema.origin.poolId, sourcePool.id))
     .orderBy(asc(schema.origin.createdAt), asc(schema.origin.id));
+  if (origins.some((o) => o.obs)) fail("OBS_INVALID", "Cannot clone an OBS credential");
   // As creating a site: the allow list may have narrowed since the source's origins were saved.
   await assertOriginsAllowed(tx, origins);
   const base = Date.now();

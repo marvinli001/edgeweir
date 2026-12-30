@@ -44,6 +44,7 @@ import {
   SMTP_KEY,
   smtpBinding,
 } from "../../src/server/services/notification-delivery";
+import { obsSecretBinding } from "../../src/server/services/obs";
 import { originClientKeyBinding } from "../../src/server/services/origin-pki";
 import { sessionTicketKeyBinding } from "../../src/server/services/session-ticket-keys";
 import {
@@ -161,6 +162,18 @@ describe("master key rotation", () => {
       challengeProvider: crypto.randomUUID(),
       probeSource: crypto.randomUUID(),
     };
+    const [pool] = await db
+      .insert(schema.originPool)
+      .values({ siteId: site?.id ?? "" })
+      .returning();
+    const originId = crypto.randomUUID();
+    await db.insert(schema.origin).values({
+      id: originId,
+      poolId: pool?.id ?? "",
+      address: "obs.test",
+      port: 443,
+      obsSecretEnvelope: seal(obsSecretBinding(originId)),
+    });
     await db.insert(schema.originCredential).values({
       id: ids.credential,
       siteId: site?.id ?? "",

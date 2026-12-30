@@ -272,6 +272,8 @@ export const errorDefs = {
   REVISION_NOT_FOUND: { status: 404, params: [] },
   ROLLOUT_NOT_ACTIVE: { status: 409, params: [] },
   ROLLBACK_RESOURCE_UNAVAILABLE: { status: 409, params: [] },
+  OBS_INVALID: { status: 409, params: [] },
+  OBS_RATE_LIMITED: { status: 429, params: [] },
   S3_SECRET_REQUIRED: { status: 400, params: ["accessKeyId"] },
   ORIGIN_ADDRESS_FORBIDDEN: { status: 400, params: ["address", "range"] },
   /** originSettings.grpc on a pool whose protocol towards the origins is not http2. */
