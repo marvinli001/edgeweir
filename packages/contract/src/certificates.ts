@@ -690,14 +690,19 @@ export const certificateBatchesContract = {
   preview: batchRoute("POST", "/preview").input(batchInput).output(batchPreview),
   create: batchRoute("POST", "").input(batchCreate).output(batchHeader),
   list: batchRoute("GET", "")
-    .input(z.strictObject({ siteId: uuid.optional(), offset: z.int().min(0).default(0) }))
+    .input(
+      z.strictObject({
+        siteId: uuid.optional(),
+        offset: z.coerce.number().int().min(0).default(0),
+      }),
+    )
     .output(z.array(batchHeader)),
   get: batchRoute("GET", "/{id}")
     .input(
       z.strictObject({
         id: uuid,
-        offset: z.int().min(0).default(0),
-        limit: z.int().min(1).max(100).default(50),
+        offset: z.coerce.number().int().min(0).default(0),
+        limit: z.coerce.number().int().min(1).max(100).default(50),
       }),
     )
     .output(batchHeader.extend({ items: z.array(batchItem) })),
