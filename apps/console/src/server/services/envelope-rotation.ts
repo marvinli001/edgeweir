@@ -10,6 +10,7 @@ import { siteSecretBinding } from "../lib/site-secrets";
 import { caKeyBinding } from "../pki/store";
 import { ACME_DIRECTORY_KEY, acmeDirectoryBinding } from "./acme-directory";
 import { BOOTSTRAP_BINDING, BOOTSTRAP_KEY } from "./bootstrap";
+import { orderBinding } from "./certificate-worker";
 import {
   acmeAccountBinding,
   certificateAccountBinding,
@@ -121,6 +122,12 @@ export const ENVELOPE_COLUMNS: EnvelopeColumn[] = [
     id: schema.certificate.id,
     column: schema.certificate.accountEnvelope,
     binding: certificateAccountBinding,
+  },
+  {
+    table: schema.certificate,
+    id: schema.certificate.id,
+    column: schema.certificate.orderEnvelope,
+    binding: orderBinding,
   },
   {
     table: schema.acmeAccount,

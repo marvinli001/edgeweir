@@ -157,6 +157,7 @@ const schema = z.object({
    * edgeweir-node/v<version>/<file>, cosign/v<version>/<file>). Unset: 404.
    */
   EDGEWEIR_DOWNLOADS_DIR: z.string().optional(),
+  EDGEWEIR_CERTIFICATE_BATCH_LIMIT: z.coerce.number().int().min(0).max(300).default(200),
   EDGEWEIR_CERTD_BIN: z.string().default("edgeweir-certd"),
   /** Fallback URL of the custom ACME directory (system settings win). */
   EDGEWEIR_ACME_DIRECTORY: z.string().default(""),

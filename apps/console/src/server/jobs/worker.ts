@@ -10,7 +10,8 @@ import { sweepAlerts } from "../services/alerts";
 import { sweepAutoMitigation } from "../services/auto-mitigation";
 import { pruneBans } from "../services/bans";
 import { expireCacheTasks, pruneCacheTasks } from "../services/cache-tasks";
-import { sweepCertificates } from "../services/certificate-worker";
+import { sweepBatches } from "../services/certificate-batches";
+import { checkRenewalInfo, sweepCertificates } from "../services/certificate-worker";
 import { markUnloadableCertificates } from "../services/certificates";
 import { rotateChallengeKeys } from "../services/challenge-keys";
 import { expireCnamePrefixes } from "../services/cname-prefixes";
@@ -47,6 +48,8 @@ export const QUEUES = {
   recompile: "maintenance.recompile",
   traffic: "traffic.rollup",
   certificates: "certificates.sweep",
+  batches: "certificates.batch",
+  ari: "certificates.ari",
   tiers: "tiers.select",
   checkCertificates: "maintenance.check-certificates",
   linkAcmeAccounts: "maintenance.link-acme-accounts",
@@ -72,6 +75,8 @@ const MINUTE_QUEUES = [
   QUEUES.dns,
   QUEUES.traffic,
   QUEUES.certificates,
+  QUEUES.batches,
+  QUEUES.ari,
   QUEUES.tiers,
 ] as const;
 
@@ -147,6 +152,14 @@ export async function startWorker(ctx: AppContext): Promise<PgBoss> {
   await boss.schedule(QUEUES.traffic, "* * * * *");
   await boss.send(QUEUES.traffic, {}, { singletonKey: "traffic-rollup" });
 
+  await boss.work(QUEUES.batches, async () => {
+    await sweepBatches(ctx);
+  });
+  await boss.schedule(QUEUES.batches, "* * * * *");
+  await boss.work(QUEUES.ari, async () => {
+    await checkRenewalInfo(ctx);
+  });
+  await boss.schedule(QUEUES.ari, "* * * * *");
   await boss.work(QUEUES.certificates, async () => {
     await sweepCertificates(ctx);
   });

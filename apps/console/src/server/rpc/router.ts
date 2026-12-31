@@ -44,6 +44,7 @@ export const router = os.router({
   accessControl: sitesRouter.accessControl,
   security: accessControlRouter.security,
   certificates: certificatesRouter.certificates,
+  certificateBatches: certificatesRouter.certificateBatches,
   probes: clustersRouter.probes,
   sshInstalls: clustersRouter.sshInstalls,
   probeSources: clustersRouter.probeSources,

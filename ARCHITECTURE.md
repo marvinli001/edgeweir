@@ -487,6 +487,8 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `dns.reconcile` | 每分钟 | 删除到期的旧 CNAME 前缀并发布受影响集群的 DNS；DNS 调度发布与外部记录维护 |
 | `traffic.rollup` | 每分钟 | 流量汇总与清理（含 L4 应用的分钟统计）、用量汇总与保留期清理（随后评估各网站的用量保护，告警有变化时立即触发一次告警扫描）、访问日志分区维护、升级任务到期；一项失败不影响其他各项 |
 | `certificates.sweep` | 每分钟 | 证书签发与续期 |
+| `certificates.batch` | 每分钟 | 首次签发与绑定后的握手核实 |
+| `certificates.ari` | 每分钟 | 独立查询到期的续期窗口 |
 | `tiers.select` | 每分钟 | 重新选择分层缓存的上层，变化时发布 |
 | `maintenance.recompile` | 启动时；`system_setting` 的 `config_recompiled` 与当前标记一致时跳过 | 升级改变了已存数据的编译结果时，为每个集群重新发布一次 revision |
 | `maintenance.check-certificates` | 启动时 | 检查尚未标记的已上传证书，把节点无法加载的（EC 密钥使用显式曲线参数）标记为错误 |
@@ -757,6 +759,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `0104_slippery_pet_avengers` | 新增可空 `origin.obs` 元数据和 `origin.obs_secret_envelope` 密文。AK、SK 和临时令牌绑定源站行、站点和目标。`Origin.obs` 使用字段 12，`OriginCredential.security_token` 使用字段 5。 |
 | `0105_chilly_lily_hollister` | 分层有向探测任务、分族窗口样本与站点决策状态 |
 | `0106_daffy_nuke` | 站点策略与成员代次 `defense_policy`、按节点去重的五秒子桶 `defense_bucket`、兼作事务发件箱的决策与回执 `defense_event` |
+| `0107_many_robin_chapel` | `certificate_batch`, `certificate_batch_item`, `certificate_budget`, `certificate.order_envelope` |
 
 ## 构建产物
 

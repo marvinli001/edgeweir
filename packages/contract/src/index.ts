@@ -27,6 +27,7 @@ import {
   acmeAccountsContract,
   acmeDirectoryInput,
   acmeDirectorySetting,
+  certificateBatchesContract,
   certificatesContract,
   dnsCredentialsContract,
   httpsContract,
@@ -199,6 +200,7 @@ export const contract = {
   /** What the console knows about an address: lists, bans and client address settings. */
   ipCheck: ipCheckContract,
   certificates: certificatesContract,
+  certificateBatches: certificateBatchesContract,
   acmeAccounts: acmeAccountsContract,
   /** The origin client CA and the clusters' certificates nodes present to origins (origin mutual TLS). */
   originClientCa: originClientCaContract,
@@ -846,6 +848,7 @@ export const installerCredentialProcedures: ReadonlySet<string> = new Set([
  */
 const mcpForbiddenGroups: ReadonlySet<string> = new Set([
   "siteTemplates",
+  "certificateBatches",
   "accessKeys",
   "serviceAccounts",
   "mcp",

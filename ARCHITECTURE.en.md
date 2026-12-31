@@ -486,6 +486,8 @@ Alerts (`alerts.sweep`, every minute) detect offline nodes, skewed node clocks (
 | `dns.reconcile` | Every minute | Deletes expired old CNAME prefixes and publishes the DNS of their clusters; DNS steering publishing and external record maintenance |
 | `traffic.rollup` | Every minute | Traffic rollup and cleanup (L4 app minute statistics included), usage rollup and retention (then every site's usage protection, with an immediate alert sweep when its alerts change), access log partition maintenance, upgrade expiry; one failing part does not stop the others |
 | `certificates.sweep` | Every minute | Certificate issuance and renewal |
+| `certificates.batch` | Every minute | Dispatch initial orders and verify TLS delivery |
+| `certificates.ari` | Every minute | Check due renewal windows independently |
 | `tiers.select` | Every minute | Chooses the tiered cache's upper tiers again and publishes when they change |
 | `maintenance.recompile` | At start; skipped while `config_recompiled` in `system_setting` matches the current marker | Republishes every cluster once when an upgrade changes what stored data compiles to |
 | `maintenance.check-certificates` | At start | Checks uploaded certificates not marked yet and marks those nodes cannot load (EC keys with explicit curve parameters) as failed |
@@ -749,6 +751,7 @@ The view `traffic_hour_stats` combines hourly rollups with minute data not rolle
 | `0104_slippery_pet_avengers` | Add nullable `origin.obs` metadata and `origin.obs_secret_envelope`. Bind AK, SK and optional token to the origin row, site and endpoint. `Origin.obs` uses field 12 and `OriginCredential.security_token` field 5. |
 | `0105_chilly_lily_hollister` | Directed tier probes, sample windows per address family and per-site routing decisions |
 | `0106_daffy_nuke` | Site policy and membership epoch in `defense_policy`, deduplicated five-second reports in `defense_bucket`, decisions and transactional delivery in `defense_event` |
+| `0107_many_robin_chapel` | `certificate_batch`, `certificate_batch_item`, `certificate_budget`, `certificate.order_envelope` |
 
 ## Build output
 

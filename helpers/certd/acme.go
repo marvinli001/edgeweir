@@ -22,6 +22,7 @@ import (
 	"github.com/go-acme/lego/v4/acme/api"
 	"github.com/go-acme/lego/v4/certcrypto"
 	"github.com/go-acme/lego/v4/certificate"
+	"github.com/go-acme/lego/v4/challenge/resolver"
 	"github.com/go-acme/lego/v4/lego"
 	"github.com/go-acme/lego/v4/registration"
 	"github.com/libdns/libdns"
@@ -34,6 +35,8 @@ type acmeAccount struct {
 	EABHMAC       string                 `json:"eabHmacKey,omitempty"`
 }
 type acmeParams struct {
+	Durable             bool        `json:"durable"`
+	Resume              *checkpoint `json:"resume,omitempty"`
 	Email               string      `json:"email"`
 	Domains             []string    `json:"domains"`
 	DirectoryURL        string      `json:"directoryUrl"`
@@ -150,6 +153,11 @@ func acmeCommand(ctx context.Context, command string, raw json.RawMessage, sessi
 	if config.HTTPClient, err = acmeHTTPClient(p.RootCA); err != nil {
 		return nil, err
 	}
+	if p.Resume != nil && user.registration == nil {
+		return nil, errors.New("missing order account")
+	}
+	tracker := &retryTransport{RoundTripper: config.HTTPClient.Transport}
+	config.HTTPClient.Transport = tracker
 	client, err := lego.NewClient(config)
 	if err != nil {
 		return nil, coded("acme_directory_unreachable", fmt.Errorf("ACME directory request failed: %w", err))
@@ -168,18 +176,19 @@ func acmeCommand(ctx context.Context, command string, raw json.RawMessage, sessi
 			return nil, err
 		}
 	}
+	if command == "revoke" {
+		return nil, client.Certificate.Revoke([]byte(p.PreviousCertificate))
+	}
+	core, err := api.New(config.HTTPClient, config.UserAgent, config.CADirURL, user.registration.URI, key)
+	if err != nil {
+		return nil, err
+	}
+	var solver interface {
+		Solve([]acme.Authorization) error
+	}
 	switch p.Challenge {
 	case "http01":
-		// All names of the order at once (httpResolver), not lego's solver.
-		var core *api.Core
-		if core, err = api.New(config.HTTPClient, config.UserAgent, config.CADirURL, user.registration.URI, key); err == nil {
-			client.Certificate = certificate.NewCertifier(core, &httpResolver{core: core, session: session}, certificate.CertifierOptions{
-				KeyType:             config.Certificate.KeyType,
-				Timeout:             config.Certificate.Timeout,
-				OverallRequestLimit: config.Certificate.OverallRequestLimit,
-				DisableCommonName:   config.Certificate.DisableCommonName,
-			})
-		}
+		solver = &httpResolver{core: core, session: session}
 	case "dns01":
 		if p.DNS == nil {
 			return nil, fmt.Errorf("DNS-01 credentials are required")
@@ -188,7 +197,9 @@ func acmeCommand(ctx context.Context, command string, raw json.RawMessage, sessi
 		if e != nil {
 			return nil, &dnsProviderError{e}
 		}
-		err = client.Challenge.SetDNS01Provider(&dnsChallenge{ctx: ctx, session: session, provider: provider, zone: p.DNS.Zone, installed: map[string][]libdns.Record{}})
+		manager := resolver.NewSolversManager(core)
+		solver = resolver.NewProber(manager)
+		err = manager.SetDNS01Provider(&dnsChallenge{ctx: ctx, session: session, provider: provider, zone: p.DNS.Zone, installed: map[string][]libdns.Record{}})
 	default:
 		return nil, fmt.Errorf("unsupported ACME challenge")
 	}
@@ -204,20 +215,9 @@ func acmeCommand(ctx context.Context, command string, raw json.RawMessage, sessi
 			}
 		}
 	}
-	if command == "revoke" {
-		return nil, client.Certificate.Revoke([]byte(p.PreviousCertificate))
-	}
-	resource, err := client.Certificate.Obtain(req)
-	if err != nil && req.ReplacesCertID != "" && newOrderRejected(config.HTTPClient, p.DirectoryURL, err) {
-		// "replaces" is only a hint (RFC 9773 §5). lego already retries a 409
-		// alreadyReplaced; a CA that cannot match the certificate at all (one
-		// from another CA, or Pebble 2.10.1 for serials whose first byte is
-		// >= 0x80) must not block the renewal either.
-		req.ReplacesCertID = ""
-		resource, err = client.Certificate.Obtain(req)
-	}
+	resource, err := issueOrder(ctx, core, solver, session, p, req.ReplacesCertID, keyType)
 	if err != nil {
-		return nil, fmt.Errorf("ACME issuance failed: %w", err)
+		return nil, &orderFailure{err, tracker.after.Load()}
 	}
 	block, _ := pem.Decode(resource.Certificate)
 	if block == nil {

@@ -52,6 +52,7 @@ export const auditActions = [
   "certificate.renew",
   "certificate.renewal_rescheduled",
   "certificate.request",
+  "certificate.batch",
   "certificate.unloadable",
   "certificate.upload",
   "cluster.cache_update",

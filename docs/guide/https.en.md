@@ -679,3 +679,13 @@ Paths are relative to `/api/v1` and authenticated with an AccessKey (`x-api-key`
 | Responses are not compressed | The content type is not listed; the response is below the minimum size or above the largest compressed length; the client sent no `Accept-Encoding`; the origin response already has a `Content-Encoding` | Check the **Compression** settings on the **Cache** view |
 | gzip instead of br or zstd | The client's `Accept-Encoding` lacks the algorithm or gives it a lower q-value; the algorithm is off | Check the request header and the **Compression** settings |
 | The Brotli or Zstandard switch is unavailable | An active node of the cluster lacks `brotli-v1` / `zstd-v1` | Upgrade the nodes |
+
+## Certificate batches
+
+Choose a site under Certificates → Certificate batches. Paste names or import headerless CSV up to 128 KiB and 500 names. Separate orders are the default. A SAN group publicly links up to 100 names. For manual groups use `name,group` per line. Wildcards require DNS-01. Include the apex separately.
+
+Preview places no orders. Check line numbers, ASCII names, reuse, CAA and available bindings. Reuse requires coverage, a matching key type and over 30 days of validity. To stay within four bindings, issue without binding, combine names or explicitly select old certificates to replace. A binding must cover all exact and wildcard names.
+
+Estimates exclude external use. Three-hour defaults are 200 global, 180 per directory and 150 per account. Seven-day budgets are 50 per registered domain and 5 per identical set. Five failed validations per name and account block further attempts for an hour. CA Retry-After takes precedence. Set `EDGEWEIR_CERTIFICATE_BATCH_LIMIT=0` to pause new batch orders while regular issuance, renewals and ARI continue.
+
+Unknown orders await investigation. Retries resume known orders. Cancellation stops outstanding work and never revokes issued certificates. Retry binding separately. Confirmation requires node receipts and matching SNI fingerprints on all target addresses. Inaccessible nodes remain unconfirmed. Restore retained certificates in the site's HTTPS settings. Upgrade certd together with the console. Before downgrade, pause, resolve outstanding orders and back up the database and master key. Older workers do not recognize unfinished batches.

@@ -1,6 +1,6 @@
 # API: Certificates
 
-The 28 procedures of certificates, ACME accounts, DNS credentials, the origin client CA, the Origin CA and origin certificates.
+The 36 procedures of certificates, ACME accounts, DNS credentials, the origin client CA, the Origin CA and origin certificates.
 
 Access levels, authentication, idempotency keys and the error format: [API overview](../api.en.md).
 
@@ -646,3 +646,26 @@ The private key is not included.
 | `revokedAt` | datetime | Revocation time, or `null` |
 | `createdAt` | datetime | Issuance time |
 | `authority` | enum | The issuing CA: `active` / `previous` (the old CA of a rotation) / `retired` |
+
+## Certificate batches
+
+| Procedure | Method and path | Access |
+| --- | --- | --- |
+| `certificateBatches.preview` | `POST /certificate-batches/preview` | write |
+| `certificateBatches.create` | `POST /certificate-batches` | write |
+| `certificateBatches.list` | `GET /certificate-batches` | read |
+| `certificateBatches.get` | `GET /certificate-batches/{id}` | read |
+| `certificateBatches.cancel` | `POST /certificate-batches/{id}/cancel` | write |
+| `certificateBatches.retry` | `POST /certificate-batches/{id}/retry` | write |
+| `certificateBatches.advance` | `POST /certificate-batches/{id}/advance` | write |
+| `certificateBatches.export` | `GET /certificate-batches/{id}/export` | read |
+
+Replace the example site ID with an existing site before previewing.
+
+```json
+{"siteId":"11111111-1111-4111-8111-111111111111","email":"ops@example.test","items":[{"line":1,"name":"www.example.test"}],"grouping":"perDomain","bind":false}
+```
+
+- Supply 1–500 rows for one site with positive line numbers. Use `perDomain` (default), `siteSan` or `manual` grouping. Manual rows require a `group` of 1–64 ASCII letters, digits, underscores or hyphens. The default `challenge` is `http01`. For `dns01` supply a `dnsCredentialId`. Choose `ec256` (default) or `rsa2048` for `keyType`. An optional registered `accountId` must match the email and `ca`. Register first for built-in CAs requiring EAB. No secret fields are accepted.
+- `bind` defaults to false. Only `replaceIds` are removed from the binding. Omit `reuseIds` to consider all suitable certificates or send an empty array to disable reuse. Preview returns `revision`, `newOrders`, `slots`, `groups` and `caaChecked`. Submit the same input with that revision and a UUID `idempotencyKey`. An identical request by the same principal returns the same batch. Changes conflict with 409 `CERTIFICATE_BATCH_CONFLICT`. A missing batch returns 404 `CERTIFICATE_BATCH_NOT_FOUND`.
+- List accepts `siteId` and `offset` (default 0) with pages of 50. Details accept `offset` and `limit` (1–100, default 50). Cancel with `{}`, retry with an array of `itemIds`. With `supervised` enabled, call `advance` with held IDs and then again with all issued IDs to approve binding. Unclaimed approvals expire after 90 seconds. Export returns a `csv` string. Service accounts and MCP cannot use these operations.

@@ -601,3 +601,116 @@ export type DnsCredentialInput = z.infer<typeof dnsCredentialInput>;
 export type AcmeDirectorySetting = z.infer<typeof acmeDirectorySetting>;
 export type AcmeDirectoryInput = z.infer<typeof acmeDirectoryInput>;
 export type AcmeAccountDto = z.infer<typeof acmeAccountDto>;
+
+const batchInput = z.strictObject({
+  siteId: uuid,
+  email: z.email().max(254),
+  ca: acmeCa.optional(),
+  accountId: uuid.optional(),
+  keyType: z.enum(ACME_KEY_TYPES).default("ec256"),
+  challenge: z.enum(["http01", "dns01"]).default("http01"),
+  dnsCredentialId: uuid.optional(),
+  grouping: z.enum(["perDomain", "siteSan", "manual"]).default("perDomain"),
+  bind: z.boolean().default(false),
+  replaceIds: z.array(uuid).max(MAX_SITE_CERTIFICATES).default([]),
+  reuseIds: z.array(uuid).max(500).optional(),
+  // A supervised request requires explicit approval before each claim and binding.
+  supervised: z.boolean().default(false),
+  items: z
+    .array(
+      z.strictObject({
+        line: z.int().positive().max(131072),
+        name: z.string().max(512),
+        group: z.string().max(64).optional(),
+      }),
+    )
+    .min(1)
+    .max(500),
+});
+const batchGroup = z.object({
+  lines: z.array(z.int()),
+  names: z.array(z.string()),
+  action: z.enum(["issue", "reuse", "replace", "satisfied", "blocked"]),
+  reasons: z.array(z.string()),
+  certificateId: uuid.nullable(),
+  retryAt: z.string().nullable(),
+});
+const batchPreview = z.object({
+  revision: z.string(),
+  groups: z.array(batchGroup),
+  newOrders: z.int(),
+  slots: z.int(),
+  ca: acmeCa,
+  challenge: z.enum(["http01", "dns01"]),
+  caaChecked: z.boolean(),
+});
+const batchCreate = batchInput.extend({ revision: z.string().length(64), idempotencyKey: uuid });
+const batchHeader = z.object({
+  id: uuid,
+  siteId: uuid,
+  createdAt: z.string(),
+  grouping: batchInput.shape.grouping,
+  bind: z.boolean(),
+  supervised: z.boolean(),
+  total: z.int(),
+});
+const batchItem = z.object({
+  id: uuid,
+  lines: z.array(z.int()),
+  names: z.array(z.string()),
+  certificateId: uuid.nullable(),
+  status: z.enum([
+    "held",
+    "queued",
+    "issuing",
+    "validating",
+    "propagating",
+    "finalizing",
+    "limited",
+    "unknown",
+    "failed",
+    "issued",
+    "bindingFailed",
+    "deploying",
+    "completed",
+    "cancelled",
+  ]),
+  attempts: z.int(),
+  error: z.string(),
+  retryAt: z.string().nullable(),
+  revision: z.number().nullable(),
+  confirmed: z.int(),
+  targets: z.int(),
+});
+const batchSelection = z.strictObject({ id: uuid, itemIds: z.array(uuid).min(1).max(500) });
+const batchOk = z.object({ ok: z.literal(true) });
+const batchRoute = (method: "GET" | "POST", suffix: string) =>
+  oc.route({ method, path: `/certificate-batches${suffix}`, tags: ["certificates"] });
+export const certificateBatchesContract = {
+  preview: batchRoute("POST", "/preview").input(batchInput).output(batchPreview),
+  create: batchRoute("POST", "").input(batchCreate).output(batchHeader),
+  list: batchRoute("GET", "")
+    .input(z.strictObject({ siteId: uuid.optional(), offset: z.int().min(0).default(0) }))
+    .output(z.array(batchHeader)),
+  get: batchRoute("GET", "/{id}")
+    .input(
+      z.strictObject({
+        id: uuid,
+        offset: z.int().min(0).default(0),
+        limit: z.int().min(1).max(100).default(50),
+      }),
+    )
+    .output(batchHeader.extend({ items: z.array(batchItem) })),
+  cancel: batchRoute("POST", "/{id}/cancel")
+    .input(z.strictObject({ id: uuid }))
+    .output(batchOk),
+  retry: batchRoute("POST", "/{id}/retry").input(batchSelection).output(batchOk),
+  advance: batchRoute("POST", "/{id}/advance").input(batchSelection).output(batchOk),
+  export: batchRoute("GET", "/{id}/export")
+    .input(z.strictObject({ id: uuid }))
+    .output(z.object({ csv: z.string() })),
+};
+export type BatchInput = z.output<typeof batchInput>;
+export type BatchCreate = z.output<typeof batchCreate>;
+export type BatchPreview = z.output<typeof batchPreview>;
+export type BatchItem = z.output<typeof batchItem>;

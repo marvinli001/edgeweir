@@ -1,5 +1,13 @@
 import { deleteAcmeAccount, listAcmeAccounts } from "../../services/acme-accounts";
 import {
+  changeBatch,
+  createBatch,
+  exportBatch,
+  getBatch,
+  listBatches,
+  previewBatch,
+} from "../../services/certificate-batches";
+import {
   certificateSettings,
   createDnsCredential,
   deleteCertificate,
@@ -33,6 +41,32 @@ import { authed } from "../base";
 
 /** Certificates and the DNS credentials of DNS-01 validation. */
 export const certificatesRouter = {
+  certificateBatches: {
+    preview: authed.certificateBatches.preview.handler(({ input, context }) =>
+      previewBatch(context, input),
+    ),
+    create: authed.certificateBatches.create.handler(({ input, context }) =>
+      createBatch(context, input),
+    ),
+    get: authed.certificateBatches.get.handler(({ input, context }) =>
+      getBatch(context.app.db, input),
+    ),
+    list: authed.certificateBatches.list.handler(({ input, context }) =>
+      listBatches(context.app.db, input),
+    ),
+    retry: authed.certificateBatches.retry.handler(({ input, context }) =>
+      changeBatch(context, input, "retry"),
+    ),
+    advance: authed.certificateBatches.advance.handler(({ input, context }) =>
+      changeBatch(context, input, "advance"),
+    ),
+    cancel: authed.certificateBatches.cancel.handler(({ input, context }) =>
+      changeBatch(context, input, "cancel"),
+    ),
+    export: authed.certificateBatches.export.handler(({ input, context }) =>
+      exportBatch(context.app.db, input.id),
+    ),
+  },
   certificates: {
     list: authed.certificates.list.handler(({ context }) => listCertificates(context.app)),
     settings: authed.certificates.settings.handler(({ context }) =>

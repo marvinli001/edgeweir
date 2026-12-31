@@ -1,6 +1,6 @@
 # API：证书
 
-证书、ACME 账户、DNS 凭据、回源客户端 CA、Origin CA 与源站证书的过程，共 28 个。
+证书、ACME 账户、DNS 凭据、回源客户端 CA、Origin CA 与源站证书的过程，共 36 个。
 
 权限级别、认证、幂等键与错误格式见 [API 概览](../api.md)。
 
@@ -646,3 +646,26 @@ Origin CA 签发的源站服务器证书。行为见 [Origin CA](../../guide/htt
 | `revokedAt` | datetime | 吊销时间，或 `null` |
 | `createdAt` | datetime | 签发时间 |
 | `authority` | enum | 签发它的 CA：`active`（在用）/ `previous`（轮换中的原 CA）/ `retired`（已退役） |
+
+## 证书批次
+
+| 过程 | 方法与路径 | 权限 |
+| --- | --- | --- |
+| `certificateBatches.preview` | `POST /certificate-batches/preview` | write |
+| `certificateBatches.create` | `POST /certificate-batches` | write |
+| `certificateBatches.list` | `GET /certificate-batches` | read |
+| `certificateBatches.get` | `GET /certificate-batches/{id}` | read |
+| `certificateBatches.cancel` | `POST /certificate-batches/{id}/cancel` | write |
+| `certificateBatches.retry` | `POST /certificate-batches/{id}/retry` | write |
+| `certificateBatches.advance` | `POST /certificate-batches/{id}/advance` | write |
+| `certificateBatches.export` | `GET /certificate-batches/{id}/export` | read |
+
+预检请求示例（将站点 ID 换成实际值）。
+
+```json
+{"siteId":"11111111-1111-4111-8111-111111111111","email":"ops@example.test","items":[{"line":1,"name":"www.example.test"}],"grouping":"perDomain","bind":false}
+```
+
+- 每批一个站点，1–500 行。行号从 1 开始。分组可选 `perDomain`（默认）、`siteSan` 或 `manual`（每行给出 `group`，1–64 个英文字母、数字、下划线或短横线）。验证方式 `challenge` 默认 `http01`，`dns01` 需 `dnsCredentialId`。密钥类型 `keyType` 为 `ec256`（默认）或 `rsa2048`。可选 `ca` 与已注册的 `accountId`，邮箱及目录需匹配。需要 EAB 的内置 CA 须先注册。批次不接受密钥。
+- `bind` 默认关闭。开启后只替换 `replaceIds` 中的现有绑定。未指定 `reuseIds` 时允许复用所有适用证书，空数组禁止复用。预检返回 `revision`、`newOrders`、`slots`、`groups` 与 `caaChecked`。提交使用同一输入，加上该修订和新的 UUID `idempotencyKey`。同一操作者、同键同参可重放，异参或状态变化返回 409 `CERTIFICATE_BATCH_CONFLICT`。不存在返回 404 `CERTIFICATE_BATCH_NOT_FOUND`。
+- 列表可传 `siteId`、`offset`（默认 0），每页 50 条。详情可传 `offset`、`limit`（1–100，默认 50）。取消传 `{}`，重试传 `itemIds` 数组。开启 `supervised` 时用 `advance` 提交待领取的 `itemIds`，签发完毕后再提交整组 ID 批准绑定。授权超过 90 秒未领取需重新批准。导出返回 `csv` 文本。服务账号及 MCP 无此权限。

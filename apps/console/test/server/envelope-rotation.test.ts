@@ -14,6 +14,7 @@ import { generateCa } from "../../src/server/pki/ca";
 import { caKeyBinding, loadOrCreateNodeCa, NODE_CA_ID } from "../../src/server/pki/store";
 import { ACME_DIRECTORY_KEY, acmeDirectoryBinding } from "../../src/server/services/acme-directory";
 import { BOOTSTRAP_BINDING, BOOTSTRAP_KEY } from "../../src/server/services/bootstrap";
+import { orderBinding } from "../../src/server/services/certificate-worker";
 import {
   acmeAccountBinding,
   certificateAccountBinding,
@@ -242,6 +243,7 @@ describe("master key rotation", () => {
         source: "acme",
         privateKeyEnvelope: seal(certificateKeyBinding(ids.certificate)),
         accountEnvelope: seal(certificateAccountBinding(ids.certificate)),
+        orderEnvelope: seal(orderBinding(ids.certificate)),
       },
       // Not issued yet: no envelopes, nothing to do.
       { id: ids.empty, name: "pending", source: "acme" },

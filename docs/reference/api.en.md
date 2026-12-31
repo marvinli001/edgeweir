@@ -28,7 +28,7 @@ Unmatched requests under `/api/*`, `/rpc/*`, `/downloads/*`, `/install.sh`, `/he
 | --- | --- | --- |
 | [Sites](api/sites.en.md) | Sites, enabling and disabling sites, tags and batch operations, copying and cloning, cache tasks, error pages and maintenance, access authentication, access control, image format conversion, usage protection, automatic mitigation | 68 |
 | [Access control](api/security.en.md) | Site rules, platform rules, bulk redirects, IP lists, IP check, bans, greylist, challenges and CC mitigation, OWASP CRS | 32 |
-| [Certificates](api/certificates.en.md) | Certificates, ACME accounts, DNS credentials, origin client CA, Origin CA, origin certificates | 28 |
+| [Certificates](api/certificates.en.md) | Certificates, ACME accounts, DNS credentials, origin client CA, Origin CA, origin certificates | 36 |
 | [Clusters and nodes](api/clusters.en.md) | Clusters, revisions and canary, cluster network settings, enrollment tokens, node groups, nodes, node logs, regions, node upgrades, port pools and L4 apps | 60 |
 | [DNS and scheduling](api/dns.en.md) | DNS providers, DNS bindings and records, DNS revisions and reconciliation, regional probes, scheduling rules | 28 |
 | [Overview, analytics and alerts](api/monitoring.en.md) | Overview, analytics, access logs, usage, audit log, alerts | 29 |
