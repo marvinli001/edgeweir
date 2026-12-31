@@ -71,11 +71,18 @@ describe("exact defense windows", () => {
   });
   it("requires full slots, coverage and non-overlapping evidence", () => {
     const rows = samples([55, 50, 2]);
-    const partial = rows.slice(0,5);
-    expect(evaluateDefense(settings,partial,3,10)[0]).toMatchObject({reason:"threshold",contributions:[55,50]});
-    expect(evaluateDefense({...settings,coverage:75},partial,3,10)[0]?.reason).toBe("incomplete");
-    const previous = rows.map(r=>({...r,start:r.start-10}));
-    expect(evaluateDefense({...settings,consecutive:2},[...previous,...rows],3,10)[0]?.reason).toBe("threshold");
+    const partial = rows.slice(0, 5);
+    expect(evaluateDefense(settings, partial, 3, 10)[0]).toMatchObject({
+      reason: "threshold",
+      contributions: [55, 50],
+    });
+    expect(evaluateDefense({ ...settings, coverage: 75 }, partial, 3, 10)[0]?.reason).toBe(
+      "incomplete",
+    );
+    const previous = rows.map((r) => ({ ...r, start: r.start - 10 }));
+    expect(
+      evaluateDefense({ ...settings, consecutive: 2 }, [...previous, ...rows], 3, 10)[0]?.reason,
+    ).toBe("threshold");
   });
   it("restricts methods and never bans a range", () => {
     expect(defenseSettings.safeParse({ ...settings, dimension: "subnet" }).success).toBe(false);
@@ -116,9 +123,17 @@ describe("defense channel", async () => {
     const id = site.id;
     const first = nodes[0];
     if (!first) throw new Error("missing node");
-    await ctx.db.update(schema.node).set({ supportedFeatures: [] }).where(eq(schema.node.id, first.id));
-    expect((await rpcError(admin.defense.update({ id, settings, expectedRevision: null }))).code).toBe("DEFENSE_CONFLICT");
-    await ctx.db.update(schema.node).set({ supportedFeatures: ["defense-v1"] }).where(eq(schema.node.id, first.id));
+    await ctx.db
+      .update(schema.node)
+      .set({ supportedFeatures: [] })
+      .where(eq(schema.node.id, first.id));
+    expect(
+      (await rpcError(admin.defense.update({ id, settings, expectedRevision: null }))).code,
+    ).toBe("DEFENSE_CONFLICT");
+    await ctx.db
+      .update(schema.node)
+      .set({ supportedFeatures: ["defense-v1"] })
+      .where(eq(schema.node.id, first.id));
     const state = await admin.defense.update({ id, settings, expectedRevision: null });
     const [p] = await ctx.db
       .select()
@@ -156,11 +171,11 @@ describe("defense channel", async () => {
     }
     await defenseSnapshot(ctx.db, nodes[0], [], p.since + 15);
     await defenseSnapshot(ctx.db, nodes[0], [], p.since + 15);
-    expect((await admin.defense.get({id})).events).toHaveLength(1);
+    expect((await admin.defense.get({ id })).events).toHaveLength(1);
     const event = (await admin.defense.get({ id })).events[0];
     expect(event).toMatchObject({ count: 105, decision: "ban", receivedNodes: 3 });
     if (!event) throw new Error("no event");
-    expect((await rpcError(admin.bans.delete({id:event.id}))).code).toBe("BAN_NOT_FOUND");
+    expect((await rpcError(admin.bans.delete({ id: event.id }))).code).toBe("BAN_NOT_FOUND");
     const [paused] = await Promise.allSettled([
       admin.defense.pause({ id, expectedRevision: p.revision, paused: true }),
       admin.defense.revoke({ id, eventId: event.id, owner: "defense" }),

@@ -236,22 +236,32 @@ export async function reportDefense(db: Database, node: Peer, r: Report, now = s
     const [latest] = await tx
       .select({ start: B.start, sequence: B.sequence })
       .from(B)
-      .where(and(eq(B.siteId, p.siteId), eq(B.revision, p.revision), eq(B.nodeId, node.id), eq(B.boot, r.bootId)))
+      .where(
+        and(
+          eq(B.siteId, p.siteId),
+          eq(B.revision, p.revision),
+          eq(B.nodeId, node.id),
+          eq(B.boot, r.bootId),
+        ),
+      )
       .orderBy(desc(B.start))
       .limit(1);
-    const unordered = latest && (latest.start > start || (latest.start < start && latest.sequence >= r.sequence));
+    const unordered =
+      latest && (latest.start > start || (latest.start < start && latest.sequence >= r.sequence));
     const fault = clock
       ? "clock"
-      : unordered ? "sequence" : r.revision !== p.revision ||
-          r.epoch !== p.epoch ||
-          m.epoch !== p.epoch ||
-          r.configRevision !== BigInt(m.revision)
-        ? "revision"
-        : r.overflow
-          ? "overflow"
-          : !r.complete || r.shard !== 0 || invalid
-            ? "truncated"
-            : "";
+      : unordered
+        ? "sequence"
+        : r.revision !== p.revision ||
+            r.epoch !== p.epoch ||
+            m.epoch !== p.epoch ||
+            r.configRevision !== BigInt(m.revision)
+          ? "revision"
+          : r.overflow
+            ? "overflow"
+            : !r.complete || r.shard !== 0 || invalid
+              ? "truncated"
+              : "";
     const inserted = await tx
       .insert(B)
       .values({
