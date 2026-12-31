@@ -3,7 +3,13 @@ import { schema } from "@edgeweir/db";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { createApp } from "../../src/server/app";
-import { defenseSnapshot, reportDefense } from "../../src/server/services/defense";
+import { systemActor } from "../../src/server/services/audit";
+import {
+  changeDefense,
+  defenseSnapshot,
+  getDefense,
+  reportDefense,
+} from "../../src/server/services/defense";
 import { evaluateDefense } from "../../src/server/services/defense-window";
 import { createTestContext, rpcClient, rpcError, setupPlatform, signIn } from "./helpers";
 
@@ -183,5 +189,87 @@ describe("defense channel", async () => {
     expect(paused.status).toBe("fulfilled");
     expect((await admin.defense.get({ id })).events[0]?.revoked).toBe(true);
     expect((await admin.bans.list({ siteId: id })).items.map((x) => x.id)).toEqual([manual.id]);
+  });
+  it("isolates cluster, boot, clock, sequence and epoch faults before recovery", async () => {
+    const db = ctx.db;
+    const [cluster] = await db.insert(schema.cluster).values({ name: "evidence" }).returning();
+    if (!cluster) throw new Error("missing cluster");
+    const clusterId = cluster.id;
+    const [site] = await db
+      .insert(schema.site)
+      .values({ clusterId, name: "measure", cnamePrefix: "measure" })
+      .returning();
+    if (!site) throw new Error("missing site");
+    const id = site.id;
+    const nodes = await db
+      .insert(schema.node)
+      .values(
+        [1, 2, 3].map((i) => ({ clusterId, name: `l1-${i}`, supportedFeatures: ["defense-v1"] })),
+      )
+      .returning();
+    await db.insert(schema.nodeConfigStatus).values(
+      nodes.map((n) => ({
+        nodeId: n.id,
+        state: "applied",
+        appliedRevision: 1,
+        revisionReceiptVerified: true,
+      })),
+    );
+    const first = nodes[0],
+      last = nodes[2];
+    if (!first || !last) throw new Error("missing members");
+    await changeDefense(db, { id, settings, expectedRevision: null }, systemActor);
+    const [p] = await db
+      .select()
+      .from(schema.defensePolicy)
+      .where(eq(schema.defensePolicy.siteId, id));
+    if (!p) throw new Error("no policy");
+    let start = p.since;
+    for (const fault of [
+      "clock",
+      "slow",
+      "truncated",
+      "overflow",
+      "revision",
+      "restart",
+      "sequence",
+      "recovered",
+    ]) {
+      for (const [i, n] of nodes.entries()) {
+        for (const offset of [0, 5]) {
+          const now = start + offset + 5;
+          const bad = i === 2 && offset === 5;
+          const r: Parameters<typeof reportDefense>[2] = {
+            siteId: id,
+            revision: p.revision,
+            epoch: p.epoch,
+            configRevision: bad && fault === "revision" ? 2n : 1n,
+            bootId: bad && fault === "restart" ? "new" : "base",
+            sequence: BigInt(bad && fault === "sequence" ? now - 6 : now),
+            shard: 0,
+            startUnix: BigInt(now - 5),
+            sentUnix: BigInt(
+              now + (bad ? (fault === "clock" ? 12 : fault === "slow" ? -12 : 0) : 0),
+            ),
+            counts: offset ? { "198.51.100.34": 50 } : {},
+            complete: !(bad && fault === "truncated"),
+            overflow: bad && fault === "overflow",
+            missing: 0,
+          };
+          await reportDefense(db, { id: n.id, clusterId: n.id }, { ...r, overflow: true }, now);
+          await reportDefense(db, n, r, now);
+        }
+      }
+      await defenseSnapshot(db, first, [], start + 15);
+      const [event] = (await getDefense(db, id)).events;
+      expect(event?.decision, fault).toBe(fault === "recovered" ? "ban" : "observe");
+      expect(event?.complete, fault).toBe(fault === "recovered");
+      start += 15;
+    }
+    await db.update(schema.node).set({ status: "disabled" }).where(eq(schema.node.id, last.id));
+    await defenseSnapshot(db, first, [], start + 5);
+    const events = (await getDefense(db, id)).events;
+    expect(events[0]).toMatchObject({ reason: "membership", decision: "observe", complete: false });
+    expect(events[1]?.revoked).toBe(true);
   });
 });

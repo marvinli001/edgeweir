@@ -404,6 +404,25 @@ export async function defenseSnapshot(
       if (p.epoch !== m.epoch) {
         await withdraw(tx, p, now);
         await tx
+          .insert(E)
+          .values({
+            siteId: p.siteId,
+            clusterId: p.clusterId,
+            revision: p.revision,
+            end,
+            dimension: s.dimension,
+            value: "",
+            reason: "membership",
+            decision: "observe",
+            expected: m.nodes.length,
+            contributions: [],
+            threshold: s.threshold,
+            missing: 0,
+            expires: 0,
+            cooldown: 0,
+          })
+          .onConflictDoNothing();
+        await tx
           .update(P)
           .set({ epoch: m.epoch, since: boundary(now) + 5, closed: end })
           .where(eq(P.siteId, p.siteId));
