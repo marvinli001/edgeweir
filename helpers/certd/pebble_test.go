@@ -210,10 +210,16 @@ func TestPebbleExternalAccountBinding(t *testing.T) {
 
 func TestResumePebbleOrder(t *testing.T) {
 	var orders atomic.Int32
+	var unavailable atomic.Bool
 	directory, root := instrumentedDirectory(t, nil, func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/order-plz" {
 				orders.Add(1)
+			} else if r.Method == http.MethodPost && unavailable.Load() {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				io.WriteString(w, `{"type":"urn:ietf:params:acme:error:serverInternal","status":503,"detail":"temporary"}`)
+				return
 			}
 			next.ServeHTTP(w, r)
 		})
@@ -239,6 +245,11 @@ func TestResumePebbleOrder(t *testing.T) {
 	if p["resume"] == nil {
 		t.Fatal("missing checkpoint")
 	}
+	unavailable.Store(true)
+	if lines, failed := runObtain(t, p); failed.OK || slices.Contains(events(lines), "order.intent") {
+		t.Fatal("a failed status query must not start another order")
+	}
+	unavailable.Store(false)
 	lines, resp := runObtain(t, p)
 	leaf := issuedLeaf(t, resp)
 	if slices.Contains(events(lines), "order.intent") {
