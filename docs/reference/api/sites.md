@@ -1110,6 +1110,17 @@
 | `SITE_NOT_FOUND` | 404 | 网站不存在 |
 | `USAGE_GUARD_NOT_HELD` | 409 | 没有设置，或没有正在执行的动作 |
 
+## 跨节点联防
+
+| 过程 | 方法与路径 | 权限 |
+| --- | --- | --- |
+| `defense.get` | `GET /sites/{id}/defense` | 读 |
+| `defense.update` | `PUT /sites/{id}/defense` | 写 |
+| `defense.pause` | `POST /sites/{id}/defense/pause` | 写 |
+| `defense.revoke` | `POST /sites/{id}/defense/events/{eventId}/revoke` | 写 |
+
+响应包含 `supported`、`expectedNodes`、`revision`、`paused`、`settings` 和最多 64 条事件。时间为 Unix 秒。`contributions` 给出各节点计数，覆盖不完整时仍可能达到触发条件。管理操作写入 `site.defense_change` 审计。见[设置、默认值和恢复](../../guide/attack-dashboard.md#跨节点联防)。
+
 ## 自动缓解
 
 - 节点对网站的 CC 级别达到 `threshold` 时，系统开启网站的 Under Attack（使用网站自己的挑战类型）并发布（原因 `auto_mitigation_started`，审计 `site.auto_mitigation_apply`）；级别最后一次达到 `threshold` 后保持 `durationMinutes` 分钟，到期时关闭（`auto_mitigation_ended`，`site.auto_mitigation_release`）。未设置时不启用。

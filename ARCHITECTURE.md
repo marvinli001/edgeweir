@@ -756,6 +756,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `0103_rapid_doctor_octopus` | 新增站点模板、版本、任务和逐站回执表，不改现有站点记录。 |
 | `0104_slippery_pet_avengers` | 新增可空 `origin.obs` 元数据和 `origin.obs_secret_envelope` 密文。AK、SK 和临时令牌绑定源站行、站点和目标。`Origin.obs` 使用字段 12，`OriginCredential.security_token` 使用字段 5。 |
 | `0105_chilly_lily_hollister` | 分层有向探测任务、分族窗口样本与站点决策状态 |
+| `0106_daffy_nuke` | 站点策略与成员代次 `defense_policy`、按节点去重的五秒子桶 `defense_bucket`、兼作事务发件箱的决策与回执 `defense_event` |
 
 ## 构建产物
 

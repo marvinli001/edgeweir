@@ -1110,6 +1110,17 @@ Response: [Usage protection](#usage-protection-object); `pausedUntil` is the end
 | `SITE_NOT_FOUND` | 404 | The site does not exist |
 | `USAGE_GUARD_NOT_HELD` | 409 | No settings, or no action held |
 
+## Cross-node defense
+
+| Procedure | Method and path | Access |
+| --- | --- | --- |
+| `defense.get` | `GET /sites/{id}/defense` | read |
+| `defense.update` | `PUT /sites/{id}/defense` | write |
+| `defense.pause` | `POST /sites/{id}/defense/pause` | write |
+| `defense.revoke` | `POST /sites/{id}/defense/events/{eventId}/revoke` | write |
+
+The response contains `supported`, `expectedNodes`, `revision`, `paused`, `settings` and up to 64 events. Event times are Unix seconds. Contributions contain per-node counts. A threshold decision can have partial coverage. Mutations are audited as `site.defense_change`. See [settings, defaults and recovery](../../guide/attack-dashboard.en.md#cross-node-defense).
+
 ## Automatic mitigation
 
 - When a node's CC level for the site reaches `threshold`, the system turns on the site's Under Attack (with the site's own challenge type) and publishes (reason `auto_mitigation_started`, audit `site.auto_mitigation_apply`); it stays on for `durationMinutes` after the level was last at the threshold and is then turned off (`auto_mitigation_ended`, `site.auto_mitigation_release`). Off until set up.
