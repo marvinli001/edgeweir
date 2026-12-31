@@ -466,6 +466,22 @@ export async function missingAdmissionFeature(
   clusterId: string,
   supported: readonly string[],
 ) {
+  if (!supported.includes("defense-v1")) {
+    await lockClusterPublish(tx, clusterId);
+    const p = schema.defensePolicy;
+    const [active] = await tx
+      .select({ id: p.siteId })
+      .from(p)
+      .where(
+        and(
+          eq(p.clusterId, clusterId),
+          eq(p.paused, false),
+          sql`${p.settings}->>'action' <> 'observe'`,
+        ),
+      )
+      .limit(1);
+    if (active) return "defense-v1";
+  }
   const missing = [
     OBS_FEATURE,
     STREAM_POLICIES_FEATURE,

@@ -56,6 +56,10 @@ service NodeService {
   // by sequence. Bans never travel in NodeConfig and never create a
   // revision. Added in v0.9.0 (feature bans-v1).
   rpc GetBans(GetBansRequest) returns (GetBansResponse);
+  // Full defense-v1 snapshot. Omission revokes an earlier action.
+  rpc GetDefense(GetDefenseRequest) returns (GetDefenseResponse);
+  // One immutable five-second bucket, including empty buckets.
+  rpc ReportDefense(ReportDefenseRequest) returns (ReportDefenseResponse);
   // ReportBans uploads bans the node created itself (automatic mitigation).
   // Idempotent: the console keys them by (node, site, cidr). Added in v0.9.0.
   rpc ReportBans(ReportBansRequest) returns (ReportBansResponse);
@@ -1349,3 +1353,59 @@ message ExtensionStatus {
   // hex). The entire object including receipts is at most 64 KiB.
   string details_json = 8;
 }
+
+// DefenseRule identifies one site's exact counters in one membership epoch.
+message DefenseRule {
+  string site_id = 1;
+  string revision = 2;
+  string epoch = 3;
+  string dimension = 4;
+  string host = 5;
+  string path = 6;
+  bool prefix = 7;
+  repeated string methods = 8;
+  uint64 config_revision = 9;
+}
+
+// DefenseAction is a scoped challenge. IP blocks travel through GetBans.
+message DefenseAction {
+  string id = 1;
+  string site_id = 2;
+  string revision = 3;
+  string value = 4;
+  int64 expires_unix = 5;
+  string owner = 6;
+}
+
+// GetDefenseRequest acknowledges actions installed in the data plane.
+message GetDefenseRequest {
+  repeated string applied_ids = 1;
+}
+
+// GetDefenseResponse replaces the previous generation, including on reset.
+message GetDefenseResponse {
+  uint64 generation = 1;
+  repeated DefenseRule rules = 2;
+  repeated DefenseAction actions = 3;
+  int64 server_unix = 4;
+}
+
+// ReportDefenseRequest is a single bounded shard in v1, never a delta.
+message ReportDefenseRequest {
+  string site_id = 1;
+  string revision = 2;
+  string epoch = 3;
+  string boot_id = 4;
+  uint64 sequence = 5;
+  uint32 shard = 6;
+  int64 start_unix = 7;
+  int64 sent_unix = 8;
+  map<string, uint32> counts = 9;
+  bool complete = 10;
+  bool overflow = 11;
+  uint64 config_revision = 12;
+  uint32 missing = 13;
+}
+
+// ReportDefenseResponse acknowledges storage or a retired bucket.
+message ReportDefenseResponse {}

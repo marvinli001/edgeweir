@@ -32,6 +32,7 @@ export const router = os.router({
   extensionKeys: extensionsRouter.extensionKeys,
   maintenance: sitesRouter.maintenance,
   usageGuard: sitesRouter.usageGuard,
+  defense: sitesRouter.defense,
   autoMitigation: sitesRouter.autoMitigation,
   authRules: sitesRouter.authRules,
   apiSecurity: sitesRouter.apiSecurity,

@@ -167,6 +167,7 @@ export const auditActions = [
   "site.auto_mitigation_release",
   "site.auto_mitigation_restore",
   "site.auto_mitigation_update",
+  "site.defense_change",
   "site.bulk_redirects_update",
   "site.clone",
   "site.cname_update",

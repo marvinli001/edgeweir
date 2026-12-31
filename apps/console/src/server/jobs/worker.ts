@@ -299,7 +299,7 @@ export async function startWorker(ctx: AppContext): Promise<PgBoss> {
   await boss.schedule(QUEUES.rotateChallengeKeys, "11 * * * *");
   await boss.schedule(QUEUES.rotateSessionTicketKeys, "13 * * * *");
   await boss.schedule(QUEUES.rotateOriginClientCertificates, "19 * * * *");
-  await boss.schedule(QUEUES.pruneSecurityEvents, "37 * * * *");
+  await boss.schedule(QUEUES.pruneSecurityEvents, "* * * * *");
   await boss.schedule(QUEUES.pruneNodeLogs, "*/10 * * * *");
   await boss.schedule(QUEUES.pruneRevisions, "17 * * * *");
   await boss.schedule(QUEUES.pruneIdempotencyKeys, "29 * * * *");

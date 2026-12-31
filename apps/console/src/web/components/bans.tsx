@@ -23,6 +23,7 @@ import { metricLabel } from "@/lib/protection";
 const PAGE_SIZE = 50;
 
 const SOURCES: Record<BanSource, () => string> = {
+  defense: () => m.defense_title(),
   manual: () => m.bans_source_manual(),
   auto: () => m.bans_source_auto(),
   rule: () => m.bans_source_rule(),
@@ -251,7 +252,7 @@ export function BansPage({
         header: () => <span className="sr-only">{m.common_actions()}</span>,
         cell: ({ row }) => (
           <div className="flex justify-end">
-            <UnbanAction ban={row.original} />
+            {row.original.source !== "defense" && <UnbanAction ban={row.original} />}
           </div>
         ),
       },
@@ -296,7 +297,7 @@ export function BansPage({
             value={source}
             onChange={(value) => setFilter({ source: value as BanSource | undefined })}
             allLabel={m.bans_all_sources()}
-            options={(["manual", "auto", "rule"] as const).map((value) => ({
+            options={(["manual", "auto", "rule", "defense"] as const).map((value) => ({
               value,
               label: SOURCES[value](),
             }))}

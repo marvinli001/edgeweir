@@ -39,6 +39,7 @@ import { getBulkRedirects, saveBulkRedirects } from "../../services/bulk-redirec
 import { createCacheTask, getCacheTask, listCacheTasks } from "../../services/cache-tasks";
 import { getHttps, updateHttps } from "../../services/certificates";
 import { setCnamePrefix } from "../../services/cname-prefixes";
+import { changeDefense, getDefense } from "../../services/defense";
 import { demoLogEntry } from "../../services/demo";
 import { getDevelopmentMode, setDevelopmentMode } from "../../services/development-mode";
 import { getSiteErrorPages, updateSiteErrorPages } from "../../services/error-pages";
@@ -154,6 +155,18 @@ export const sitesRouter = {
     ),
     restore: authed.usageGuard.restore.handler(({ input, context }) =>
       restoreUsageGuard(context.app.db, input.id, { actor: context.actor }),
+    ),
+  },
+  defense: {
+    get: authed.defense.get.handler(({ input, context }) => getDefense(context.app.db, input.id)),
+    update: authed.defense.update.handler(({ input, context }) =>
+      changeDefense(context.app.db, input, context.actor),
+    ),
+    pause: authed.defense.pause.handler(({ input, context }) =>
+      changeDefense(context.app.db, input, context.actor),
+    ),
+    revoke: authed.defense.revoke.handler(({ input, context }) =>
+      changeDefense(context.app.db, input, context.actor),
     ),
   },
   autoMitigation: {

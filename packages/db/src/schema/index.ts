@@ -4,6 +4,7 @@ export * from "./auth";
 export * from "./bans";
 export * from "./certificates";
 export * from "./core";
+export * from "./defense";
 export * from "./dns";
 export * from "./error-pages";
 export * from "./extensions";

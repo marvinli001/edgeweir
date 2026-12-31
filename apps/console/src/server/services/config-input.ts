@@ -894,7 +894,21 @@ export async function loadConfigInput(
     offlineHosts: await loadOfflineHosts(tx, clusterId),
     l4Apps,
     edge: await loadEdgeModel(tx, clusterId),
-    greylistChallenges: await greylistChallenges(tx, clusterId),
+    greylistChallenges:
+      (await greylistChallenges(tx, clusterId)) ||
+      !!(
+        await tx
+          .select({ id: schema.defensePolicy.siteId })
+          .from(schema.defensePolicy)
+          .where(
+            and(
+              eq(schema.defensePolicy.clusterId, clusterId),
+              eq(schema.defensePolicy.paused, false),
+              sql`${schema.defensePolicy.settings}->>'action' = 'challenge'`,
+            ),
+          )
+          .limit(1)
+      ).length,
     aiCrawlers: ai.catalogue,
     tieredCache: await loadTieredCacheModel(tx, clusterId),
     ...(await loadExtensionInput(tx, sites, clusterId)),

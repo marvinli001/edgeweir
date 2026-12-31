@@ -83,6 +83,7 @@ import { nodeCertificates } from "../services/certificates";
 import { challengeKeySecrets } from "../services/challenge-keys";
 import { nodeProviderSecrets } from "../services/challenge-providers";
 import { mirrorMinuteStats } from "../services/clickhouse";
+import { defenseSnapshot, reportDefense } from "../services/defense";
 import { claimEnrollmentToken, findEnrollmentToken } from "../services/enrollment";
 import {
   dataForNode,
@@ -1657,6 +1658,16 @@ export function createNodeService(
       return {};
     },
 
+    async getDefense(req, ctx) {
+      const node = await requireNode(ctx);
+      if (req.appliedIds.length > 4096)
+        throw new ConnectError("too many defense receipts", Code.InvalidArgument);
+      return defenseSnapshot(app.db, node, req.appliedIds);
+    },
+    async reportDefense(req, ctx) {
+      await reportDefense(app.db, await requireNode(ctx), req);
+      return {};
+    },
     async getBans(req, ctx) {
       const node = await requireNode(ctx);
       const page = await banChanges(

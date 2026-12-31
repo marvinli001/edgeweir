@@ -32,6 +32,7 @@ import {
   httpsContract,
 } from "./certificates";
 import { connectionLimitProcedures } from "./connection-limits";
+import { defenseContract } from "./defense";
 import { demoProcedures } from "./demo";
 import { developmentModeContract } from "./development-mode";
 import { dnsContract } from "./dns";
@@ -94,6 +95,7 @@ export * from "./bootstrap";
 export * from "./bulk-redirects";
 export * from "./certificates";
 export * from "./connection-limits";
+export * from "./defense";
 export * from "./domains";
 export * from "./error-pages";
 export * from "./errors";
@@ -177,6 +179,7 @@ export const contract = {
   /** A site's usage protection: limits on bytes sent, requests and bandwidth. */
   usageGuard: usageGuardContract,
   /** A site's automatic mitigation: CC escalation turns on Under Attack for a while. */
+  defense: defenseContract,
   autoMitigation: autoMitigationContract,
   /** A site's access authentication: Basic, forward authentication and signed URLs. */
   authRules: authRulesContract,
