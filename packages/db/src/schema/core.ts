@@ -370,7 +370,7 @@ export const nodeIp = pgTable(
      * use instead of the reported ones.
      */
     source: text("source").notNull().default("reported"),
-    /** Scheduling level of a configured address: 0 primary, 1 backup 1, 2 backup 2. */
+    /** Scheduling level of a configured address: 0 primary, positive levels are backups. */
     level: integer("level").notNull().default(0),
     createdAt: createdAt(),
   },

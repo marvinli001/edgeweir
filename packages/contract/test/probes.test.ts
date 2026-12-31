@@ -93,7 +93,27 @@ describe("scheduling rules", () => {
 });
 
 describe("node scheduling addresses", () => {
-  it("needs a primary address when there are any, at most 8, levels 0-2", () => {
+  it("allows 32 addresses and 11 levels with a version", () => {
+    const addresses = Array.from({ length: 32 }, (_, i) => ({
+      address: "10.0.0." + (i + 1),
+      level: i % 11,
+    }));
+    const input = { id, addresses, expectedAddressesVersion: "0".repeat(64) };
+    expect(nodeAddressesInput.parse(input).addresses).toHaveLength(32);
+    expect(
+      nodeAddressesInput.safeParse({
+        ...input,
+        addresses: [...addresses, { address: "10.0.0.33", level: 0 }],
+      }).success,
+    ).toBe(false);
+    expect(
+      nodeAddressesInput.safeParse({
+        ...input,
+        addresses: [...addresses.slice(0, 2), { address: "10.0.0.33", level: 11 }],
+      }).success,
+    ).toBe(false);
+  });
+  it("needs a primary and guards legacy writes at 8 addresses and levels 0-2", () => {
     expect(nodeAddressesInput.safeParse({ id, addresses: [] }).success).toBe(true);
     expect(
       nodeAddressesInput.safeParse({ id, addresses: [{ address: "192.0.2.1", level: 1 }] }).success,

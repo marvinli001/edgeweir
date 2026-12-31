@@ -6,6 +6,7 @@ import {
   type Node,
   nodeSupportsFeature,
   nodeUpgradeRecommended,
+  schedulingLevels,
   unicastAddress,
 } from "@edgeweir/contract";
 import { Add01Icon, Cancel01Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
@@ -22,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { Input } from "@/components/arc/input/input";
+import { Textarea } from "@/components/arc/textarea/textarea";
 import { DecommissionNodeDialog } from "@/components/clusters/node-dialogs";
 import { markOverflow } from "@/components/data-table";
 import { DraftForm } from "@/components/draft-form";
@@ -59,17 +61,11 @@ import {
 import { nodeMainAddress } from "@/lib/node-views";
 import { errorMessage, orpc } from "@/lib/orpc";
 
-const MAX_ADDRESSES = 8;
-const LEVELS = [0, 1, 2] as const;
 /** Nodes renew a third of the way before expiry (10 of 30 days): less means renewal is failing. */
 const CERT_WARN_MS = 10 * 24 * 3600 * 1000;
 
 const levelLabel = (level: number) =>
-  level === 0
-    ? m.node_address_level_0()
-    : level === 1
-      ? m.node_address_level_1()
-      : m.node_address_level_2();
+  level === 0 ? m.node_address_level_0() : m.address_backup({ level });
 
 const load = (value: number) =>
   new Intl.NumberFormat(getLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
@@ -617,6 +613,9 @@ export function NodeAddresses({ node }: { node: Node }) {
           </Button>
         )}
       </div>
+      {configured && !node.schedulingAddresses.some((a) => a.level === 0) ? (
+        <SafetyNote>{m.node_addresses_primary_required()}</SafetyNote>
+      ) : null}
       {editing ? (
         <AddressEditor node={node} configured={configured} onDone={() => setEditing(false)} />
       ) : node.schedulingAddresses.length === 0 ? (
@@ -640,7 +639,9 @@ export function NodeAddresses({ node }: { node: Node }) {
               {[...node.schedulingAddresses]
                 .sort((a, b) => a.level - b.level || a.address.localeCompare(b.address))
                 .map((a) => {
-                  const inUse = a.level === node.schedulingLevel && a.reachable;
+                  const inUse =
+                    a.level === node.schedulingLevels[a.address.includes(":") ? "AAAA" : "A"] &&
+                    a.reachable;
                   return (
                     <TableRow
                       key={`${a.level}-${a.address}`}
@@ -653,7 +654,7 @@ export function NodeAddresses({ node }: { node: Node }) {
                       <TableCell className="cell-pinned font-mono text-xs">{a.address}</TableCell>
                       <TableCell>
                         <span className="flex items-center gap-1.5">
-                          <Badge size="sm" tone={a.level === 0 ? "neutral" : "neutral"}>
+                          <Badge size="sm" tone="neutral">
                             {levelLabel(a.level)}
                           </Badge>
                           {inUse ? (
@@ -702,7 +703,7 @@ function AddressEditor({
 }) {
   const save = useMutation({
     ...orpc.nodes.setAddresses.mutationOptions(),
-    meta: { invalidates: [orpc.nodes.key()], success: m.common_saved },
+    meta: { invalidates: "all", success: m.common_saved },
   });
   const [rows, setRows] = React.useState<AddressDraft[]>(() =>
     node.schedulingAddresses
@@ -710,6 +711,52 @@ function AddressEditor({
       .map((a) => ({ key: nextDraftKey(), address: a.address, level: configured ? a.level : 0 })),
   );
   const [initial] = React.useState(rows);
+  const [version] = React.useState(node.addressesVersion);
+  const [batch, setBatch] = React.useState<string | null>(null);
+  const levels = Array.from({ length: node.maxBackupLevel + 1 }, (_, i) => i);
+  const preview = rows.map((r) => {
+    const address = unicastAddress(r.address.trim()) ?? "";
+    return {
+      ...r,
+      address,
+      reachable: node.schedulingAddresses.find((a) => a.address === address)?.reachable ?? true,
+    };
+  });
+  const selected = schedulingLevels(preview);
+  const invalid =
+    preview.some(
+      (r, i) =>
+        !r.address ||
+        rows[i]?.address.includes("/") ||
+        preview.findIndex((p) => p.address === r.address) !== i ||
+        !levels.includes(r.level),
+    ) || rows.length > node.maxAddressesPerNode;
+  const reported = node.ipAddresses.filter((a) => forbiddenOriginRange(a, []) === null);
+  const importRows = () => {
+    const items = (batch ?? "")
+      .trim()
+      .split(/\n/)
+      .filter((line) => line.trim())
+      .map((line) => {
+        const [address = "", level = "0", extra] = line.trim().split(/[\s,]+/);
+        return {
+          key: nextDraftKey(),
+          address,
+          level: extra === undefined && /^\d+$/.test(level) ? Number(level) : -1,
+        };
+      });
+    if (
+      !items.length ||
+      items.length > node.maxAddressesPerNode ||
+      items.some((r) => !levels.includes(r.level))
+    ) {
+      setError(m.address_invalid_batch());
+      return;
+    }
+    setRows(items);
+    setBatch(null);
+    setError(null);
+  };
   const [error, setError] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState<"save" | "reset" | null>(null);
   const patch = (key: number, change: Partial<AddressDraft>) =>
@@ -717,7 +764,11 @@ function AddressEditor({
   const addRow = (address: string) =>
     setRows([
       ...rows,
-      { key: nextDraftKey(), address, level: rows.some((r) => r.level === 0) ? 1 : 0 },
+      {
+        key: nextDraftKey(),
+        address,
+        level: node.maxBackupLevel > 0 && rows.some((r) => r.level === 0) ? 1 : 0,
+      },
     ]);
   // The connection's source address, offered when public and not listed: it
   // may be a proxy's, so it is never added on its own.
@@ -739,7 +790,7 @@ function AddressEditor({
     }
     setPending(kind);
     try {
-      await save.mutateAsync({ id: node.id, addresses });
+      await save.mutateAsync({ id: node.id, addresses, expectedAddressesVersion: version });
       onDone();
     } catch (err) {
       setError(errorMessage(err));
@@ -749,7 +800,7 @@ function AddressEditor({
   };
   return (
     <DraftForm
-      dirty={JSON.stringify(rows) !== JSON.stringify(initial)}
+      dirty={batch !== null || JSON.stringify(rows) !== JSON.stringify(initial)}
       pending={pending !== null}
       error={error}
       className="flex flex-col gap-3"
@@ -763,52 +814,115 @@ function AddressEditor({
         );
       }}
     >
-      <ol className="flex flex-col gap-2">
-        {rows.map((row, index) => (
-          <li
-            key={row.key}
-            className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 animate-enter"
-            style={{ animationDelay: `${index * 30}ms` }}
-            data-testid="node-address-draft"
-          >
-            <Input
-              value={row.address}
-              onChange={(e) => patch(row.key, { address: e.target.value })}
-              aria-label={m.node_address_col_address()}
-              placeholder="192.0.2.10"
-              className="font-mono"
-              maxLength={64}
-              required
-              data-testid="node-address-input"
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() =>
+            setBatch(
+              batch === null ? rows.map((r) => [r.address, r.level].join(" ")).join("\n") : null,
+            )
+          }
+        >
+          {m.address_batch()}
+        </Button>
+        {batch !== null ? (
+          <>
+            <Textarea
+              className="w-full"
+              value={batch}
+              aria-label={m.address_batch()}
+              placeholder={"192.0.2.10 0\n2001:db8::1 0"}
+              onChange={(e) => setBatch(e.target.value)}
             />
-            <OptionSelect
-              value={String(row.level)}
-              options={LEVELS.map((level) => ({ value: String(level), label: levelLabel(level) }))}
-              onChange={(value) => patch(row.key, { level: Number(value) })}
-              label={m.node_address_col_level()}
-              className="w-28"
-              testId="node-address-level"
-            />
-            <Button
-              className="icon-button"
-              type="button"
-              size="sm"
-              variant="ghost"
-              aria-label={m.common_remove()}
-              onClick={() => setRows(rows.filter((r) => r.key !== row.key))}
-              data-testid="node-address-remove"
-            >
-              <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
+            <Button type="button" size="sm" onClick={importRows}>
+              {m.address_import()}
             </Button>
-          </li>
-        ))}
+          </>
+        ) : null}
+      </div>
+      <ol className="flex flex-col gap-2">
+        {[...rows]
+          .sort((a, b) => a.level - b.level)
+          .map((row, index) => (
+            <li
+              key={row.key}
+              className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 animate-enter"
+              style={{ animationDelay: `${index * 30}ms` }}
+              data-testid="node-address-draft"
+            >
+              <Input
+                value={row.address}
+                onChange={(e) => patch(row.key, { address: e.target.value })}
+                aria-label={m.node_address_col_address()}
+                placeholder="192.0.2.10"
+                className="font-mono"
+                maxLength={64}
+                required
+                data-testid="node-address-input"
+              />
+              <OptionSelect
+                value={String(row.level)}
+                options={levels.map((level) => ({
+                  value: String(level),
+                  label: levelLabel(level),
+                }))}
+                onChange={(value) => patch(row.key, { level: Number(value) })}
+                label={m.node_address_col_level()}
+                className="w-28"
+                testId="node-address-level"
+              />
+              <Button
+                className="icon-button"
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-label={m.common_remove()}
+                onClick={() => setRows(rows.filter((r) => r.key !== row.key))}
+                data-testid="node-address-remove"
+              >
+                <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
+              </Button>
+              <div className="col-span-full flex gap-2">
+                {[-1, 1].map((delta) => (
+                  <Button
+                    key={delta}
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={!levels.includes(row.level + delta)}
+                    onClick={() => patch(row.key, { level: row.level + delta })}
+                  >
+                    {delta < 0 ? m.address_up() : m.address_down()}
+                  </Button>
+                ))}
+              </div>
+            </li>
+          ))}
       </ol>
+      {invalid ? (
+        <FieldError>{m.address_invalid_batch()}</FieldError>
+      ) : rows.length ? (
+        <output className="break-all text-sm">
+          {m.address_preview({
+            v4: selected.A ?? "—",
+            v6: selected.AAAA ?? "—",
+            count: rows.length * node.probePortCount,
+          })}
+        </output>
+      ) : null}
+      {configured ? (
+        <SafetyNote>
+          {m.address_reported_preview({ addresses: reported.join(", ") || "—" })}
+        </SafetyNote>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           size="sm"
           variant="secondary"
-          disabled={rows.length >= MAX_ADDRESSES}
+          disabled={rows.length >= node.maxAddressesPerNode}
           onClick={() => addRow("")}
           data-testid="node-address-add"
         >
@@ -820,7 +934,7 @@ function AddressEditor({
             type="button"
             size="sm"
             variant="ghost"
-            disabled={rows.length >= MAX_ADDRESSES}
+            disabled={rows.length >= node.maxAddressesPerNode}
             onClick={() => addRow(suggested)}
             data-testid="node-address-suggest"
           >
@@ -851,7 +965,11 @@ function AddressEditor({
         <Button type="button" variant="secondary" onClick={onDone} disabled={pending !== null}>
           {m.common_cancel()}
         </Button>
-        <Button type="submit" disabled={pending !== null} data-testid="node-addresses-save">
+        <Button
+          type="submit"
+          disabled={pending !== null || invalid || batch !== null || !rows.length}
+          data-testid="node-addresses-save"
+        >
           {pending === "save" ? <Spinner /> : null}
           {m.common_save()}
         </Button>

@@ -833,7 +833,28 @@ export const siteSetEnabledInput = z.object({
   expectedUpdatedAt,
 });
 
+export const MAX_ADDRESSES_PER_NODE = 32;
+export const SUPPORTED_MAX_BACKUP_LEVEL = 10;
+export const backupLevel = z.number().int().min(0).max(SUPPORTED_MAX_BACKUP_LEVEL);
+const addressPolicy = {
+  maxBackupLevel: backupLevel,
+  supportedMaxBackupLevel: z.number().int(),
+  maxAddressesPerNode: z.number().int(),
+  addressPolicyVersion: uuid,
+};
+
 export const cluster = z.object({
+  ...addressPolicy,
+  addressReferences: z.array(
+    z.object({
+      nodeId: uuid,
+      node: z.string(),
+      address: z.string(),
+      level: z.number().int(),
+      lines: z.array(z.string()),
+      rules: z.array(z.string()),
+    }),
+  ),
   id: uuid,
   name: z.string(),
   description: z.string(),
@@ -860,11 +881,14 @@ const clusterName = z
   .regex(/^[a-z0-9][a-z0-9-]*$/, "lowercase letters, digits and dashes only");
 
 export const clusterCreateInput = z.object({
+  maxBackupLevel: backupLevel.optional(),
   name: clusterName,
   description: z.string().trim().max(500).default(""),
 });
 
 export const clusterUpdateInput = z.object({
+  maxBackupLevel: backupLevel.optional(),
+  expectedAddressPolicyVersion: uuid.optional(),
   id: uuid,
   name: clusterName.optional(),
   description: z.string().trim().max(500).optional(),
@@ -1201,7 +1225,11 @@ export const node = z.object({
   metrics: nodeMetrics.nullable(),
   trafficLimit: nodeTrafficLimit.nullish(),
   schedulingAddresses: z.array(nodeSchedulingAddress),
-  /** Address level DNS uses now (0 primary; higher while lower levels are unreachable). */
+  ...addressPolicy,
+  addressesVersion: z.string(),
+  probePortCount: z.number().int(),
+  schedulingLevels: z.object({ A: z.number().int().nullable(), AAAA: z.number().int().nullable() }),
+  /** Legacy summary: lowest selected level across both families. */
   schedulingLevel: z.number().int(),
   /**
    * Source address of the node's latest connection to the console (its

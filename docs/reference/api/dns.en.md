@@ -787,7 +787,7 @@ Credential fields (`secret` and `textarea` fields are never displayed after savi
 | --- | --- | --- | --- | --- |
 | `name` | string | yes | 1–32 lowercase letters, digits, `-`, starting and ending with a letter or digit, not `all` | Line name; its record is `<name>.<domain>` |
 | `nodeGroupId` | uuid | yes | A node group of this cluster | The line's node group |
-| `overrides` | `array<object>` | no | At most 1000 `{ nodeId, addresses }`, default `[]`; `nodeId` a node of that node group, unique; `addresses` 1–8 IP addresses (normalized), not loopback, link-local, multicast, documentation or other special-purpose addresses (private `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7` excepted) | Addresses the node uses on this line |
+| `overrides` | `array<object>` | no | At most 1000 `{ nodeId, addresses }`, default `[]`; `nodeId` a node of that node group, unique; `addresses` 1–32 distinct IP addresses (normalized), not loopback, link-local, multicast, documentation or other special-purpose addresses (private `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7` excepted) | Addresses the node uses on this line |
 | `resolutionLine` | enum | no | `default` / `telecom` / `unicom` / `mobile` / `edu` / `overseas`, default `default` | Resolution line on which the all-lines record answers with this line's addresses |
 | `backupNodeGroupIds` | `array<uuid>` | no | At most 4 node groups of this cluster, unique, not `nodeGroupId`, default `[]` | Backup node groups |
 | `minHealthyIps` | integer | no | 1–64, default `1` | While the line's node group has fewer healthy addresses, the first backup group with at least this many answers |

@@ -241,6 +241,11 @@ export function createProbeService(
       }
       const settings = await getProbeSettings(app.db);
       const targets = await probeTargets(app.db, prober);
+      if (targets.length > MAX_PROBE_RESULTS)
+        throw new ConnectError(
+          "probe round exceeds " + MAX_PROBE_RESULTS + " targets",
+          Code.ResourceExhausted,
+        );
       return create(GetProbeTargetsResponseSchema, {
         targets: targets.map((t) =>
           create(ProbeTargetSchema, {

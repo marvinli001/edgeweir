@@ -787,7 +787,7 @@ DNS 服务商账号、集群 DNS 绑定与记录、DNS 版本与对账、区域�
 | --- | --- | --- | --- | --- |
 | `name` | string | 是 | 1–32 位小写字母、数字、`-`，以字母或数字开头和结尾，不能为 `all` | 线路名称，记录名为 `<name>.<domain>` |
 | `nodeGroupId` | uuid | 是 | 本集群的节点组 | 线路的节点组 |
-| `overrides` | `array<object>` | 否 | 至多 1000 个 `{ nodeId, addresses }`，默认 `[]`；`nodeId` 为该节点组的节点，不重复；`addresses` 为 1–8 个 IP 地址（规范化），不能是回环、链路本地、组播、文档等特殊用途地址（私网 `10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`fc00::/7` 除外） | 节点在该线路上使用的地址 |
+| `overrides` | `array<object>` | 否 | 至多 1000 个 `{ nodeId, addresses }`，默认 `[]`；`nodeId` 为该节点组的节点，不重复；`addresses` 为 1–32 个不同的 IP 地址（规范化），不能是回环、链路本地、组播、文档等特殊用途地址（私网 `10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`fc00::/7` 除外） | 节点在该线路上使用的地址 |
 | `resolutionLine` | enum | 否 | `default` / `telecom` / `unicom` / `mobile` / `edu` / `overseas`，默认 `default` | 汇总记录在该解析线路上返回本线路的地址 |
 | `backupNodeGroupIds` | `array<uuid>` | 否 | 至多 4 个本集群的节点组，不重复，不含 `nodeGroupId`，默认 `[]` | 备用节点组 |
 | `minHealthyIps` | integer | 否 | 1–64，默认 `1` | 本线路节点组的健康地址少于此数时，由第一个达到此数的备用节点组应答 |

@@ -737,6 +737,10 @@
 
 ### `nodes.setAddresses`
 
+集群和节点返回 `maxBackupLevel`（默认 2）、`supportedMaxBackupLevel`（10）、`maxAddressesPerNode`（32）和 `addressPolicyVersion`。`clusters.create` 可传最高级别。`clusters.update` 修改 `maxBackupLevel` 时同时传集群的 `expectedAddressPolicyVersion`。缩容前检查 `addressReferences` 中的高位节点、线路及规则。超出级别返回 `NODE_ADDRESS_LIMIT`（409）。
+
+替换或清空时将 `nodes.get` 的 `addressesVersion` 作为 `expectedAddressesVersion`。已有或新配置超过 2 级或 8 个地址时必传。旧版本覆盖返回 `NODE_ADDRESS_CONFLICT`（409），格式错误返回 400，探测预算超限返回 `PROBE_TARGET_LIMIT`（409）。单节点探测成本为 `probePortCount` 乘以地址数。MCP 的 `describe_operation`、`call_operation` 使用同一契约和权限。
+
 `PUT /nodes/{id}/addresses` · 写
 
 整体替换节点的配置调度地址；DNS 与探针使用它们，不再使用节点上报的地址。
@@ -744,9 +748,9 @@
 | 参数 | 位置 | 类型 | 必填 | 约束与默认值 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `id` | path | uuid | 是 | — | 节点 ID |
-| `addresses` | body | `array<object>` | 是 | 最多 8 个；非空时须有一个 `level` 为 0；`[]` 恢复为节点上报的公网地址 | 调度地址 |
+| `addresses` | body | `array<object>` | 是 | 最多 32 个；非空时须有一个 `level` 为 0；`[]` 恢复为节点上报的公网地址 | 调度地址 |
 | `addresses[].address` | body | string | 是 | 去掉首尾空格后 1–64 字符；单个单播 IP（可为私网地址），不是 CIDR，不重复 | 地址 |
-| `addresses[].level` | body | integer | 是 | 0–2 | 0 主，1 备 1，2 备 2 |
+| `addresses[].level` | body | integer | 是 | 0–maxBackupLevel | 0 主，1–10 备用 |
 
 响应：[节点](#节点对象)。
 
@@ -1427,7 +1431,8 @@ GitHub 发布源经 releases API 查询，镜像读取 `<发布源>/latest`。�
 | `metrics.activeConnections` | number | 活动连接数 |
 | `metrics.reportedAt` | datetime | 上报时间 |
 | `schedulingAddresses` | `array<object>` | DNS 与探针使用的地址 `{ address, level, source, reachable }`：`source` 为 `configured`（运营者配置，带级别）或 `reported`（没有配置地址时节点上报的公网地址，级别 0）；`reachable` 为 `false` 时探针判定其不可达 |
-| `schedulingLevel` | integer | DNS 当前使用的地址级别（0 为主；低级别不可达时更高） |
+| `schedulingLevels` | object | A、AAAA 自动级别，无可用地址为 null |
+| `schedulingLevel` | integer | 旧版跨族摘要 |
 | `remoteAddress` | string | 节点最近一次连接控制台的源地址（NAT 后的公网地址或代理的地址），连接之前为 `null` |
 | `location` | object | 当前公开地址的位置 `{ address, country, subdivision, latitude, longitude }`，无可用数据为 `null`；节点已有的城市坐标优先，控制台离线 IPinfo Lite 补齐国家时另含 `source: "ipinfo"` 且经纬度为 `null`；地址改变后不复用旧位置 |
 | `dnsIssue` | enum | `no_public_address`：节点没有上报公网地址也没有配置地址，DNS 无法应答该节点；否则为 `null` |

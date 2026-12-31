@@ -109,6 +109,7 @@ export const auditActions = [
   "node.enable",
   "node.enroll",
   "node.move",
+  "node.address_health",
   "node.set_addresses",
   "node.set_probe",
   "node.update",

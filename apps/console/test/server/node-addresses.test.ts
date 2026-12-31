@@ -63,6 +63,21 @@ describe("node scheduling addresses", () => {
     expect(schedulingAddressesOf([])).toEqual([]);
   });
 
+  it("advances each family from its own automatic level, skipping gaps and down peers", () => {
+    const rows = [
+      at("10.0.0.1", 0),
+      at("fd00::1", 0),
+      at("fd00::3", 3),
+      at("fd00::4", 4),
+      at("10.0.0.7", 7),
+    ];
+    const down = new Set(["fd00::1"]);
+    expect(effectiveAddresses(rows, down).addresses).toEqual(["10.0.0.1", "fd00::3"]);
+    expect(effectiveAddresses(rows, down, true).addresses).toEqual(["fd00::4", "10.0.0.7"]);
+    down.add("fd00::4");
+    expect(effectiveAddresses(rows, down, true).addresses).toEqual(["fd00::3", "10.0.0.7"]);
+    expect(schedulingAddressesOf([row("10.0.0.7", "configured", 7)])[0]?.level).toBe(7);
+  });
   it("answer with the lowest reachable level, a reachable forced level, or nothing when all are down", () => {
     const levels = [at("1.1.1.1", 0), at("1.1.1.2", 0), at("2.2.2.2", 1), at("3.3.3.3", 2)];
     expect(effectiveAddresses(levels, new Set())).toEqual({
@@ -87,18 +102,21 @@ describe("node scheduling addresses", () => {
       effectiveAddresses(levels, new Set(["1.1.1.1", "1.1.1.2", "2.2.2.2", "3.3.3.3"])),
     ).toEqual({ level: 0, addresses: [] });
     // backup_ip: at least level 1; past a down level 1 to level 2.
-    expect(effectiveAddresses(levels, new Set(), 1)).toEqual({ level: 1, addresses: ["2.2.2.2"] });
-    expect(effectiveAddresses(levels, new Set(["2.2.2.2"]), 1)).toEqual({
+    expect(effectiveAddresses(levels, new Set(), true)).toEqual({
+      level: 1,
+      addresses: ["2.2.2.2"],
+    });
+    expect(effectiveAddresses(levels, new Set(["2.2.2.2"]), true)).toEqual({
       level: 2,
       addresses: ["3.3.3.3"],
     });
     // A forced level that cannot be reached (or does not exist) is not forced.
     const two = [at("1.1.1.1", 0), at("2.2.2.2", 1)];
-    expect(effectiveAddresses(two, new Set(["2.2.2.2"]), 1)).toEqual({
+    expect(effectiveAddresses(two, new Set(["2.2.2.2"]), true)).toEqual({
       level: 0,
       addresses: ["1.1.1.1"],
     });
-    expect(effectiveAddresses([at("1.1.1.1", 0)], new Set(), 1)).toEqual({
+    expect(effectiveAddresses([at("1.1.1.1", 0)], new Set(), true)).toEqual({
       level: 0,
       addresses: ["1.1.1.1"],
     });

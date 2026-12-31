@@ -1,7 +1,13 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { dnsLineName } from "./dns";
-import { isoDateTime, nodeChannelStatus, uuid } from "./schemas";
+import {
+  backupLevel,
+  isoDateTime,
+  MAX_ADDRESSES_PER_NODE,
+  nodeChannelStatus,
+  uuid,
+} from "./schemas";
 
 /**
  * Regional probes (`edgeweir-node probe`, or a node that also probes from its
@@ -173,18 +179,32 @@ export const probesContract = {
  * (nodes.setAddresses): a unicast IP literal, private ranges included
  * (NODE_ADDRESS_INVALID otherwise).
  */
-const schedulingAddressInput = z.object({
-  address: z.string().trim().min(1).max(64),
-  /** 0 primary, 1 first backup, 2 second backup. */
-  level: z.number().int().min(0).max(2),
-});
-export const nodeAddressesInput = z
+const schedulingAddressInput = z
   .object({
+    address: z.string().trim().min(1).max(64),
+    level: backupLevel,
+  })
+  .strict();
+export const nodeAddressesInput = z
+  .strictObject({
     id: uuid,
-    /** Replaces the configured addresses; empty: back to the addresses the node reports. */
-    addresses: z.array(schedulingAddressInput).max(8),
+    expectedAddressesVersion: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    /** Empty restores public reported addresses. */
+    addresses: z.array(schedulingAddressInput).max(MAX_ADDRESSES_PER_NODE),
   })
   .superRefine((input, ctx) => {
+    if (
+      !input.expectedAddressesVersion &&
+      (input.addresses.length > 8 || input.addresses.some((a) => a.level > 2))
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "read addressesVersion before using extended addresses",
+        path: ["expectedAddressesVersion"],
+      });
     if (input.addresses.length && !input.addresses.some((a) => a.level === 0))
       ctx.addIssue({
         code: "custom",

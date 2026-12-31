@@ -359,6 +359,15 @@ function BindingEditor({
                         <FieldLabel htmlFor={`line-address-${index}-${n.id}`}>
                           {m.dns_node_address({ name: n.name })}
                         </FieldLabel>
+                        {!line.overrides.some((o) => o.nodeId === n.id) && draft.mode === "auto" ? (
+                          <span className="text-xs text-muted-foreground">
+                            {m.address_preview({
+                              v4: n.schedulingLevels.A ?? "—",
+                              v6: n.schedulingLevels.AAAA ?? "—",
+                              count: n.probePortCount * n.schedulingAddresses.length,
+                            })}
+                          </span>
+                        ) : null}
                         <AddressInput
                           id={`line-address-${index}-${n.id}`}
                           initial={line.overrides.find((o) => o.nodeId === n.id)?.addresses ?? []}
@@ -619,6 +628,15 @@ function CurrentRecords({ clusterId, state }: { clusterId: string; state: Bindin
           {m.dns_reconcile()}
         </Button>
       </PanelHeader>
+      {state.blocked ? (
+        <PanelContent>
+          <SafetyNote>
+            {m.address_retained({
+              count: state.plannedRecords.filter((r) => r.type !== "CNAME").length,
+            })}
+          </SafetyNote>
+        </PanelContent>
+      ) : null}
       {state.revision?.lastError ? (
         <PanelContent>
           <SafetyNote className="text-destructive">

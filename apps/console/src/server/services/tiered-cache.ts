@@ -33,12 +33,7 @@ import { isOnline } from "../lib/node-online";
 import { rangeWindow, sourceFor } from "./analytics";
 import { type Actor, recordAudit, systemActor } from "./audit";
 import { assertNoNodeListenerConflict } from "./extension-node-settings";
-import {
-  downAddresses,
-  effectiveAddresses,
-  nodeIpRows,
-  schedulingAddressesOf,
-} from "./node-addresses";
+import { downAddresses, nodeIpRows, schedulingAddressesOf } from "./node-addresses";
 import {
   type Executor,
   latestRevision,
@@ -114,8 +109,13 @@ export function tierAddressOf(
   rows: Parameters<typeof schedulingAddressesOf>[0],
   down: ReadonlySet<string> = new Set(),
 ): string {
-  const { addresses } = effectiveAddresses(schedulingAddressesOf(rows), down);
-  return addresses.find((a) => !a.includes(":")) ?? addresses[0] ?? "";
+  // A tier link has one endpoint. Never prefer backup IPv4 over a lower-level IPv6.
+  const reachable = schedulingAddressesOf(rows).filter((a) => !down.has(a.address));
+  return (
+    reachable.find((a) => a.level === reachable[0]?.level && !a.address.includes(":"))?.address ??
+    reachable[0]?.address ??
+    ""
+  );
 }
 
 interface TierNodeRow {

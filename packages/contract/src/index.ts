@@ -496,7 +496,7 @@ export const contract = {
       .input(nodeProbeInput)
       .output(s.node),
     /**
-     * Scheduling addresses with levels (0 primary, 1-2 backups); DNS and probes
+     * Scheduling addresses with levels (0 primary, up to 10 backup levels); DNS and probes
      * use them instead of the addresses the node reports. Empty clears them.
      */
     setAddresses: oc

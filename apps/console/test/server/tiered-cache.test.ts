@@ -469,6 +469,7 @@ describe("tiered cache helpers", () => {
     );
     expect(tierAddressOf([row("2001:db8::1")])).toBe("2001:db8::1");
     expect(tierAddressOf([])).toBe("");
+    expect(tierAddressOf([row("2001:db8::1"), row("10.0.0.7", 7)])).toBe("2001:db8::1");
     expect(tierAddressOf([row("10.0.0.9"), row("10.0.0.2", 2)], new Set(["10.0.0.9"]))).toBe(
       "10.0.0.2",
     );

@@ -414,3 +414,18 @@ export function consoleUrlWarnings(urls: {
   if (channelScope) warnings.push(`node_api_url_${channelScope}`);
   return warnings;
 }
+
+/** Choose independently for A and AAAA. A backup action advances once from auto. */
+export function schedulingLevels(
+  rows: readonly { address: string; level: number; reachable: boolean }[],
+  advance = false,
+) {
+  const select = (ipv6: boolean) => {
+    const levels = new Set(
+      rows.filter((r) => r.reachable && r.address.includes(":") === ipv6).map((r) => r.level),
+    );
+    const [auto, next] = [...levels].sort((a, b) => a - b);
+    return (advance ? next : undefined) ?? auto ?? null;
+  };
+  return { A: select(false), AAAA: select(true) };
+}

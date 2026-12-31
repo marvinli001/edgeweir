@@ -209,6 +209,9 @@ export const errorDefs = {
   /** A node probes from its node group's region; the group has none. */
   NODE_REGION_REQUIRED: { status: 409, params: [] },
   /** A scheduling address that is not a single unicast IP literal. */
+  NODE_ADDRESS_CONFLICT: { status: 409, params: [] },
+  NODE_ADDRESS_LIMIT: { status: 409, params: ["level", "node"] },
+  PROBE_TARGET_LIMIT: { status: 409, params: ["count", "limit"] },
   NODE_ADDRESS_INVALID: { status: 400, params: ["address"] },
   SCHEDULING_RULE_NOT_FOUND: { status: 404, params: [] },
   /** A rule the cluster cannot evaluate (e.g. backup_group without a line, an unknown line). */

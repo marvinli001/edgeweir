@@ -451,8 +451,8 @@ const appliesTo = (lines: Set<string> | undefined, line: string) =>
  * healthy and run their target revision or are applying a new one
  * (servesTarget; current routing rights: DNS history never restores a dead
  * node), minus nodes a scheduling rule removed; each node answers with its
- * effective scheduling addresses (its lowest level the probes can reach, at
- * least the next one under a backup_ip action, none when every address is
+ * effective scheduling addresses (the lowest reachable level per family, or
+ * the next reachable one under a backup_ip action, none when every address is
  * down: see effectiveAddresses). A line whose group has fewer than
  * minHealthyIps healthy addresses (or under a backup_group action) answers
  * with its first backup group that has enough, else with every healthy
@@ -648,7 +648,7 @@ export async function compileBindingPlan(
           : effectiveAddresses(
               own,
               down.get(node.id) ?? new Set(),
-              appliesTo(effects?.backupIp.get(node.id), line.name) ? 1 : 0,
+              appliesTo(effects?.backupIp.get(node.id), line.name),
             ).addresses;
       }
       for (const address of candidates) {
@@ -1102,6 +1102,7 @@ export async function getBinding(app: AppContext, clusterId: string) {
     applied:
       !!revision && row.appliedRevision === row.desiredRevision && revision.status === "applied",
     records: revision?.records ?? [],
+    plannedRecords: (blocked ?? revision)?.records ?? [],
     blocked: blocked
       ? { ...revisionDto(blocked), removedRecords: check.removed, previousRecords: check.previous }
       : null,

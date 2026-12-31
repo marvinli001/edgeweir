@@ -737,6 +737,10 @@ Response: [Node](#node-object).
 
 ### `nodes.setAddresses`
 
+Clusters and nodes expose `maxBackupLevel` (default 2), `supportedMaxBackupLevel` (10), `maxAddressesPerNode` (32) and `addressPolicyVersion`. `clusters.create` accepts the optional limit. Send `maxBackupLevel` with `expectedAddressPolicyVersion` from the cluster on `clusters.update`. Check `addressReferences` for higher levels, lines and rules before reducing it. A conflicting level returns `NODE_ADDRESS_LIMIT` (409).
+
+Use `addressesVersion` from `nodes.get` as `expectedAddressesVersion` on replacement, including reset. Required if the current or proposed configuration exceeds level 2 or eight addresses. Stale or unsafe overwrites return `NODE_ADDRESS_CONFLICT` (409), invalid input 400, and a round over budget `PROBE_TARGET_LIMIT` (409). `probePortCount` times the address count gives this node’s cost. MCP `describe_operation` and `call_operation` use the same inputs and scopes.
+
 `PUT /nodes/{id}/addresses` · write
 
 Replaces the node's configured scheduling addresses; DNS and probes use them instead of the addresses the node reports.
@@ -744,9 +748,9 @@ Replaces the node's configured scheduling addresses; DNS and probes use them ins
 | Parameter | In | Type | Required | Constraints and default | Description |
 | --- | --- | --- | --- | --- | --- |
 | `id` | path | uuid | yes | — | Node ID |
-| `addresses` | body | `array<object>` | yes | At most 8; when not empty, one has `level` 0; `[]` goes back to the public addresses the node reports | Scheduling addresses |
+| `addresses` | body | `array<object>` | yes | Up to 32. When non-empty, one has `level` 0; `[]` goes back to the public addresses the node reports | Scheduling addresses |
 | `addresses[].address` | body | string | yes | 1–64 characters after trimming; a single unicast IP (private ranges included), no CIDR, no duplicates | Address |
-| `addresses[].level` | body | integer | yes | 0–2 | 0 primary, 1 first backup, 2 second backup |
+| `addresses[].level` | body | integer | yes | 0–maxBackupLevel | 0 primary, 1–10 backups |
 
 Response: [Node](#node-object).
 
@@ -1427,7 +1431,8 @@ Counters: `connections` (TCP connections or UDP sessions accepted), `refused` (r
 | `metrics.activeConnections` | number | Active connections |
 | `metrics.reportedAt` | datetime | Reported |
 | `schedulingAddresses` | `array<object>` | Addresses DNS and probes use, `{ address, level, source, reachable }`: `source` is `configured` (set by the operator, with a level) or `reported` (a public address the node reports while none is configured, level 0); `reachable` is `false` while the probes count it as down |
-| `schedulingLevel` | integer | Address level DNS uses now (0 primary; higher while lower levels are unreachable) |
+| `schedulingLevels` | object | A and AAAA automatic levels, null if unavailable |
+| `schedulingLevel` | integer | Legacy summary across families |
 | `remoteAddress` | string | Source address of the node's latest connection to the console (its public address behind NAT, or a proxy's), `null` before it connects |
 | `location` | object | The current public address's `{ address, country, subdivision, latitude, longitude }`, or `null` without data; node-provided city coordinates take precedence. Console offline IPinfo Lite country lookups add `source: "ipinfo"` with null coordinates. Locations for earlier addresses are discarded |
 | `dnsIssue` | enum | `no_public_address`: the node reports no public address and none is configured, so DNS cannot answer with it; else `null` |
