@@ -516,10 +516,14 @@ export function LineChart({
       bubble = tip.current;
     if (!node) return;
     const read = () => {
-      width.current = node.clientWidth;
-      setPlotWidth(node.clientWidth);
+      const nextWidth = node.clientWidth;
+      const resized = width.current !== nextWidth;
+      width.current = nextWidth;
+      setPlotWidth(nextWidth);
       if (bubble) tipSize.current = { w: bubble.offsetWidth, h: bubble.offsetHeight };
       paint();
+      // Even an invisible tooltip widens the panel if it springs from the old plot width.
+      if (resized) tipSpringX.jump(tipTargetX.get());
     };
     read();
     if (typeof ResizeObserver === "undefined") return;
@@ -527,7 +531,7 @@ export function LineChart({
     observer.observe(node);
     if (bubble) observer.observe(bubble);
     return () => observer.disconnect();
-  }, [paint]);
+  }, [paint, tipSpringX, tipTargetX]);
 
   // New data morphs every line from the shape on screen, sampled on shared x positions so a range that gains or loses points still flows.
   const morph = useRef<{ stop: () => void } | null>(null);
