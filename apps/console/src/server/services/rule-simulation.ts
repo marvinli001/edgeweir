@@ -362,6 +362,7 @@ export async function simulateRules(app: AppContext, input: SimulationInput, dem
   }
   return {
     revision: row.revision,
+    bulkRedirectPath: "original" as const,
     observed: log
       ? {
           time: log.time,

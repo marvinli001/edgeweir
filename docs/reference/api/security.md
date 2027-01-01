@@ -160,6 +160,7 @@
 }
 ```
 
+- `bulkRedirectPath: "original"` 表示批量重定向按请求改写前的主机名与路径匹配。
 - `single` 只判断条件，已停用规则也能试算。提供站点 `ruleId`、草稿或两者。`pipeline` 按阶段执行，每阶段先全局再站点。放行只结束当前 WAF 作用域，仍需检查限速。
 - `candidate` 接受完整站点规则（有 ID 则替换，无 ID 则追加），也接受 `{ "ruleId": "<uuid>", "enabled": false }`。新规则默认关闭。`baseRevision` 为集群修订号正整数，使用保留的规则和名单。省略或过期时使用最新发布配置。`revision` 表示实际试算版本，不能证明节点已应用。
 - 日志来源传 `source: { "kind": "log", "ref": "<entry.id>", "time": "<entry.time>" }`，两个字段取自本站日志查询。`observed` 单列历史状态码、规则 ID 与 `wafRuleIds`、`wafBlocked`。日志只有规范化路径，缺少编码前的原始 URI、正文和响应头。旧节点的空列可能表示未知。不重新查询 GeoIP。

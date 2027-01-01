@@ -160,6 +160,7 @@ Operator session or AccessKey with read access to rules and logs. Demo, service 
 }
 ```
 
+- `bulkRedirectPath: "original"` means that bulk redirects match the host and path before rewrites.
 - `single` tests only a condition, even for a disabled rule. Supply a site `ruleId`, a draft, or both. `pipeline` runs the phases with platform rules first in each phase. An allow ends only the current WAF scope. It does not bypass rate limits.
 - `candidate` accepts a site rule (replace by ID or append without an ID) or `{ "ruleId": "<uuid>", "enabled": false }`. A new rule defaults to disabled. `baseRevision` selects a retained positive cluster revision, including its lists. Without it or after expiry, the latest published configuration is used. `revision` is the actual snapshot, not proof of node activation.
 - To sample a log, send `source: { "kind": "log", "ref": "<entry.id>", "time": "<entry.time>" }` from the site's log query. `observed` keeps the old status, rule IDs and `wafRuleIds` / `wafBlocked` separate. Logs have a normalized path, no original encoded URI, body or response headers. Empty optional columns from old nodes may be unknown. No fresh GeoIP lookup is made.

@@ -124,6 +124,7 @@ describe("rule simulation", async () => {
       baseline: { action: "block", status: 451 },
       candidate: { action: "continue" },
     });
+    expect(result.bulkRedirectPath).toBe("original");
     expect(result.baseline.steps.filter((s) => s.match === true).map((s) => s.action)).toEqual([
       "rewrite",
       "request_header",

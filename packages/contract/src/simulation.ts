@@ -102,6 +102,7 @@ const result = z.object({
 });
 export const simulationResult = z.object({
   revision: z.number(),
+  bulkRedirectPath: z.literal("original"),
   observed: z
     .object({
       time: z.string(),
