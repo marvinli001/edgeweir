@@ -230,7 +230,7 @@ export async function updateCluster(
   const row = await db.transaction(async (tx) => {
     await lockClusterScheduling(tx, input.id);
     const before = await findCluster(tx, input.id);
-    const policy = await readAddressPolicy(tx, input.id);
+    const policy = await readAddressPolicy(tx, before.id);
     if (input.maxBackupLevel !== undefined) {
       if (input.expectedAddressPolicyVersion !== policy.addressPolicyVersion)
         fail("NODE_ADDRESS_CONFLICT", "refresh the cluster before changing its address limit");
@@ -243,7 +243,7 @@ export async function updateCluster(
             level: ref.level,
           });
       }
-      if (level !== policy.maxBackupLevel) await writeAddressPolicy(tx, input.id, level);
+      if (level !== policy.maxBackupLevel) await writeAddressPolicy(tx, before.id, level);
     }
     if (input.name !== undefined) await assertNameFree(tx, input.name, input.id);
     const [updated] = await tx
@@ -346,7 +346,9 @@ export async function deleteCluster(db: Database, id: string, actor: Actor): Pro
       "dns_reconcile_failed",
     ] as const)
       await resolvePlatformAlert(tx, kind, id, row.name);
-    await tx.delete(schema.systemSetting).where(eq(schema.systemSetting.key, addressPolicyKey(id)));
+    await tx
+      .delete(schema.systemSetting)
+      .where(eq(schema.systemSetting.key, addressPolicyKey(row.id)));
     await tx.delete(schema.cluster).where(eq(schema.cluster.id, id));
     await recordAudit(tx, actor, {
       action: "cluster.delete",

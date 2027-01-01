@@ -197,6 +197,7 @@ DNS 服务商账号、集群 DNS 绑定与记录、DNS 版本与对账、区域�
 | `revision` | [DNS 版本](#dns-版本对象) | 目标版本，或 `null` |
 | `applied` | boolean | 目标版本已写入并读回确认 |
 | `records` | [DNS 记录](#dns-记录对象)[] | 目标版本的记录；没有版本时为 `[]` |
+| `plannedRecords` | [DNS 记录](#dns-记录对象)[] | 有 `blocked` 时为被拦截的计划，否则同 `records`。自动模式下通过 `applied` 判断供应商是否已确认 |
 | `blocked` | object | 被大面积摘除保护拦下的最新版本，或 `null`：[DNS 版本](#dns-版本对象)的字段，另有 `removedRecords`（integer，该版本会移除的地址记录数）、`previousRecords`（integer，目标版本中的地址记录数） |
 
 | 错误 | 状态 | 条件 |

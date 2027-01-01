@@ -2796,7 +2796,7 @@
   "node_address_source_configured": "配置",
   "node_address_reachable": "可达",
   "node_address_unreachable": "不可达",
-  "node_address_in_use": "使用中",
+  "node_address_in_use": "自动选中",
   "node_addresses_edit": "编辑地址",
   "node_addresses_add": "添加地址",
   "node_addresses_reset": "恢复为上报地址",

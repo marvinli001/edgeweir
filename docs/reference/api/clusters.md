@@ -48,6 +48,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `name` | body | string | 是 | 去掉首尾空格后 1–64 字符；小写字母、数字与 `-`，首字符为小写字母或数字 | 集群名称，唯一 |
 | `description` | body | string | 否 | 去掉首尾空格后最多 500 字符，默认 `""` | 描述 |
+| `maxBackupLevel` | body | integer | 否 | 0–10，默认 2 | 最高备用级别，0 仅允许主地址 |
 
 响应：[集群](#集群对象)。
 
@@ -66,6 +67,8 @@
 | `id` | path | uuid | 是 | — | 集群 ID |
 | `name` | body | string | 否 | 同 `clusters.create`；省略时不变 | 集群名称 |
 | `description` | body | string | 否 | 去掉首尾空格后最多 500 字符；省略时不变 | 描述 |
+| `maxBackupLevel` | body | integer | 否 | 0–10，省略时不变 | 降低前先重排超过新上限的地址 |
+| `expectedAddressPolicyVersion` | body | uuid | 修改级别时必填 | `clusters.get` 返回的 `addressPolicyVersion` | 集群地址策略版本 |
 
 响应：[集群](#集群对象)。
 
@@ -73,6 +76,8 @@
 | --- | --- | --- |
 | `CLUSTER_NOT_FOUND` | 404 | 集群不存在 |
 | `CLUSTER_NAME_TAKEN` | 409 | 名称已被其他集群使用；`data.name` |
+| `NODE_ADDRESS_CONFLICT` | 409 | 缺少地址策略版本或版本已过期 |
+| `NODE_ADDRESS_LIMIT` | 409 | 仍有配置地址超过新上限，按 `addressReferences` 清单重排后重试 |
 
 ### `clusters.delete`
 
@@ -737,10 +742,6 @@
 
 ### `nodes.setAddresses`
 
-集群和节点返回 `maxBackupLevel`（默认 2）、`supportedMaxBackupLevel`（10）、`maxAddressesPerNode`（32）和 `addressPolicyVersion`。`clusters.create` 可传最高级别。`clusters.update` 修改 `maxBackupLevel` 时同时传集群的 `expectedAddressPolicyVersion`。缩容前检查 `addressReferences` 中的高位节点、线路及规则。超出级别返回 `NODE_ADDRESS_LIMIT`（409）。
-
-替换或清空时将 `nodes.get` 的 `addressesVersion` 作为 `expectedAddressesVersion`。已有或新配置超过 2 级或 8 个地址时必传。旧版本覆盖返回 `NODE_ADDRESS_CONFLICT`（409），格式错误返回 400，探测预算超限返回 `PROBE_TARGET_LIMIT`（409）。单节点探测成本为 `probePortCount` 乘以地址数。MCP 的 `describe_operation`、`call_operation` 使用同一契约和权限。
-
 `PUT /nodes/{id}/addresses` · 写
 
 整体替换节点的配置调度地址；DNS 与探针使用它们，不再使用节点上报的地址。
@@ -749,6 +750,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `id` | path | uuid | 是 | — | 节点 ID |
 | `addresses` | body | `array<object>` | 是 | 最多 32 个；非空时须有一个 `level` 为 0；`[]` 恢复为节点上报的公网地址 | 调度地址 |
+| `expectedAddressesVersion` | body | string | 条件必填 | `nodes.get` 返回的 `addressesVersion`，64 位小写十六进制 | 原配置或新配置超过 8 个地址或 2 级时必填，清空也适用 |
 | `addresses[].address` | body | string | 是 | 去掉首尾空格后 1–64 字符；单个单播 IP（可为私网地址），不是 CIDR，不重复 | 地址 |
 | `addresses[].level` | body | integer | 是 | 0–maxBackupLevel | 0 主，1–10 备用 |
 
@@ -758,6 +760,11 @@
 | --- | --- | --- |
 | `NODE_NOT_FOUND` | 404 | 节点不存在 |
 | `NODE_ADDRESS_INVALID` | 400 | 地址不是单个单播 IP（CIDR、主机名、回环、链路本地、组播等）或重复；`data.address` |
+| `NODE_ADDRESS_CONFLICT` | 409 | 版本已过期，或未携带版本的写入会覆盖扩展配置 |
+| `NODE_ADDRESS_LIMIT` | 409 | 地址级别超过集群上限 |
+| `PROBE_TARGET_LIMIT` | 409 | 变更导致单轮探测超过 10,000 个目标 |
+
+冲突后重新读取节点。每个启用节点的探测目标数为地址数乘以 `probePortCount`。MCP 的 `describe_operation`、`call_operation` 使用同一契约和权限。
 
 ### `nodes.setCache`
 
@@ -1308,6 +1315,11 @@ GitHub 发布源经 releases API 查询，镜像读取 `<发布源>/latest`。�
 | `id` | uuid | 集群 ID |
 | `name` | string | 名称 |
 | `description` | string | 描述 |
+| `maxBackupLevel` | integer | 最高备用级别，默认 2 |
+| `supportedMaxBackupLevel` | integer | 控制端支持的最高级别，10 |
+| `maxAddressesPerNode` | integer | 每节点配置地址及每个 DNS 指定目标列表的上限，32 |
+| `addressPolicyVersion` | uuid | 当前地址策略版本 |
+| `addressReferences` | `array<object>` | 已配置的备用地址，含已停用节点。每项包含 `nodeId`、`node`、`address`、`level`、DNS 线路 `lines` 和备用规则 `rules` |
 | `nodeCount` | integer | 节点数（含已停用的） |
 | `onlineNodeCount` | integer | 在线节点数（含已停用的） |
 | `liveNodeCount` | integer | 在线的活动节点数：配置当前下发的对象 |
@@ -1431,6 +1443,10 @@ GitHub 发布源经 releases API 查询，镜像读取 `<发布源>/latest`。�
 | `metrics.activeConnections` | number | 活动连接数 |
 | `metrics.reportedAt` | datetime | 上报时间 |
 | `schedulingAddresses` | `array<object>` | DNS 与探针使用的地址 `{ address, level, source, reachable }`：`source` 为 `configured`（运营者配置，带级别）或 `reported`（没有配置地址时节点上报的公网地址，级别 0）；`reachable` 为 `false` 时探针判定其不可达 |
+| `maxBackupLevel`、`supportedMaxBackupLevel`、`maxAddressesPerNode` | integer | 同所属集群的当前上限 |
+| `addressPolicyVersion` | uuid | 所属集群的地址策略版本 |
+| `addressesVersion` | string | 替换地址时使用，绑定节点、地址和集群策略 |
+| `probePortCount` | integer | 每个地址的探测端口数 |
 | `schedulingLevels` | object | A、AAAA 自动级别，无可用地址为 null |
 | `schedulingLevel` | integer | 旧版跨族摘要 |
 | `remoteAddress` | string | 节点最近一次连接控制台的源地址（NAT 后的公网地址或代理的地址），连接之前为 `null` |

@@ -508,6 +508,22 @@ describe("probe, scheduling and node address procedures", async () => {
     expect(rows).toEqual([]);
   });
 
+  it("uses one address policy for both spellings of a cluster UUID", async () => {
+    const created = await admin.clusters.create({ name: "upper-id", maxBackupLevel: 7 });
+    const update = {
+      id: created.id.toUpperCase(),
+      maxBackupLevel: 0,
+      expectedAddressPolicyVersion: created.addressPolicyVersion,
+    };
+    const updated = await admin.clusters.update(update);
+    expect(updated.maxBackupLevel).toBe(0);
+    expect((await admin.clusters.get({ id: created.id })).addressPolicyVersion).toBe(
+      updated.addressPolicyVersion,
+    );
+    expect((await rpcError(admin.clusters.update(update))).code).toBe("NODE_ADDRESS_CONFLICT");
+    await admin.clusters.delete({ id: update.id });
+  });
+
   it("guards 11-level dual stack replacement, shrink and return to legacy clients", async () => {
     const limit = async (maxBackupLevel: number) => {
       const cluster = await admin.clusters.get({ id: clusterId });

@@ -168,7 +168,7 @@ The two rates are 0 in a node's first heartbeat. For a node in a container, CPU,
 
 ## Scheduling addresses and backup IPs
 
-The **Scheduling addresses** table in a node's details: **Address**, **Level** (Primary / Backup 1–10), **Source** (Reported / Configured), **Reachability** (Reachable / Unreachable); the level DNS uses now is marked **In use**.
+The **Scheduling addresses** table in a node's details: **Address**, **Level** (Primary / Backup 1–10), **Source** (Reported / Configured), **Reachability** (Reachable / Unreachable); **Auto-selected** marks candidates based on probe results. Actual answers also depend on the line, rules and publication status.
 
 | Source | Addresses |
 | --- | --- |

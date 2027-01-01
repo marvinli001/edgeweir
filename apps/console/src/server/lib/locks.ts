@@ -61,7 +61,7 @@ export async function lockClusterL4(tx: Executor, clusterId: string) {
 
 /** Serializes the evaluation of a cluster's scheduling rules (address states, actions, DNS). */
 export const lockClusterScheduling = (tx: Executor, clusterId: string) =>
-  xactLock(tx, `edgeweir.scheduling.${clusterId}`);
+  xactLock(tx, `edgeweir.scheduling.${clusterId.toLowerCase()}`);
 
 /** Serializes changes to a cluster's node upgrades and their deliveries. */
 export const lockClusterUpgrade = (tx: Executor, clusterId: string) =>

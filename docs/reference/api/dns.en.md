@@ -197,6 +197,7 @@ Response:
 | `revision` | [DNS revision](#dns-revision-object) | Target revision, or `null` |
 | `applied` | boolean | The target revision is written and read back |
 | `records` | [DNS record](#dns-record-object)[] | Records of the target revision; `[]` without a revision |
+| `plannedRecords` | [DNS record](#dns-record-object)[] | The held plan when `blocked` is present, otherwise `records`. Check `applied` for provider confirmation in automatic mode |
 | `blocked` | object | The latest revision held back by the mass removal protection, or `null`: the fields of a [DNS revision](#dns-revision-object) plus `removedRecords` (integer, address records it would remove) and `previousRecords` (integer, address records in the target revision) |
 
 | Error | Status | Condition |

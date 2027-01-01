@@ -3017,7 +3017,7 @@
   "node_address_source_configured": "Configured",
   "node_address_reachable": "Reachable",
   "node_address_unreachable": "Unreachable",
-  "node_address_in_use": "In use",
+  "node_address_in_use": "Auto-selected",
   "node_addresses_edit": "Edit addresses",
   "node_addresses_add": "Add address",
   "node_addresses_reset": "Use reported addresses",

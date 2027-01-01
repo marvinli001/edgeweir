@@ -48,6 +48,7 @@ Response: [Cluster](#cluster-object).
 | --- | --- | --- | --- | --- | --- |
 | `name` | body | string | yes | 1–64 characters after trimming; lowercase letters, digits and `-`, starting with a lowercase letter or digit | Cluster name, unique |
 | `description` | body | string | no | At most 500 characters after trimming, default `""` | Description |
+| `maxBackupLevel` | body | integer | no | 0–10, default 2 | Highest backup level. Zero permits primary addresses only |
 
 Response: [Cluster](#cluster-object).
 
@@ -66,6 +67,8 @@ Publishes no revision.
 | `id` | path | uuid | yes | — | Cluster ID |
 | `name` | body | string | no | As in `clusters.create`; unchanged when omitted | Cluster name |
 | `description` | body | string | no | At most 500 characters after trimming; unchanged when omitted | Description |
+| `maxBackupLevel` | body | integer | no | 0–10, unchanged when omitted | Move addresses above the proposed level before reducing it |
+| `expectedAddressPolicyVersion` | body | uuid | with `maxBackupLevel` | `addressPolicyVersion` from `clusters.get` | Guards the limit change |
 
 Response: [Cluster](#cluster-object).
 
@@ -73,6 +76,8 @@ Response: [Cluster](#cluster-object).
 | --- | --- | --- |
 | `CLUSTER_NOT_FOUND` | 404 | The cluster does not exist |
 | `CLUSTER_NAME_TAKEN` | 409 | Another cluster has the name; `data.name` |
+| `NODE_ADDRESS_CONFLICT` | 409 | Missing or stale address policy version |
+| `NODE_ADDRESS_LIMIT` | 409 | A configured address still exceeds the proposed limit. Review `addressReferences` before retrying |
 
 ### `clusters.delete`
 
@@ -737,10 +742,6 @@ Response: [Node](#node-object).
 
 ### `nodes.setAddresses`
 
-Clusters and nodes expose `maxBackupLevel` (default 2), `supportedMaxBackupLevel` (10), `maxAddressesPerNode` (32) and `addressPolicyVersion`. `clusters.create` accepts the optional limit. Send `maxBackupLevel` with `expectedAddressPolicyVersion` from the cluster on `clusters.update`. Check `addressReferences` for higher levels, lines and rules before reducing it. A conflicting level returns `NODE_ADDRESS_LIMIT` (409).
-
-Use `addressesVersion` from `nodes.get` as `expectedAddressesVersion` on replacement, including reset. Required if the current or proposed configuration exceeds level 2 or eight addresses. Stale or unsafe overwrites return `NODE_ADDRESS_CONFLICT` (409), invalid input 400, and a round over budget `PROBE_TARGET_LIMIT` (409). `probePortCount` times the address count gives this node’s cost. MCP `describe_operation` and `call_operation` use the same inputs and scopes.
-
 `PUT /nodes/{id}/addresses` · write
 
 Replaces the node's configured scheduling addresses; DNS and probes use them instead of the addresses the node reports.
@@ -749,6 +750,7 @@ Replaces the node's configured scheduling addresses; DNS and probes use them ins
 | --- | --- | --- | --- | --- | --- |
 | `id` | path | uuid | yes | — | Node ID |
 | `addresses` | body | `array<object>` | yes | Up to 32. When non-empty, one has `level` 0; `[]` goes back to the public addresses the node reports | Scheduling addresses |
+| `expectedAddressesVersion` | body | string | conditional | `addressesVersion` from `nodes.get`, 64 lowercase hexadecimal characters | Required if the stored or new configuration exceeds eight addresses or level 2, including reset |
 | `addresses[].address` | body | string | yes | 1–64 characters after trimming; a single unicast IP (private ranges included), no CIDR, no duplicates | Address |
 | `addresses[].level` | body | integer | yes | 0–maxBackupLevel | 0 primary, 1–10 backups |
 
@@ -758,6 +760,11 @@ Response: [Node](#node-object).
 | --- | --- | --- |
 | `NODE_NOT_FOUND` | 404 | The node does not exist |
 | `NODE_ADDRESS_INVALID` | 400 | An address is not a single unicast IP (CIDR, host name, loopback, link-local, multicast…) or is repeated; `data.address` |
+| `NODE_ADDRESS_CONFLICT` | 409 | The version is stale or an unversioned replacement would erase extended addresses |
+| `NODE_ADDRESS_LIMIT` | 409 | A level exceeds the cluster limit |
+| `PROBE_TARGET_LIMIT` | 409 | The change would exceed 10,000 targets per round |
+
+Read the node again on conflict. Each address adds `probePortCount` targets per active node. The MCP tools `describe_operation` and `call_operation` use the same contract and permissions.
 
 ### `nodes.setCache`
 
@@ -1308,6 +1315,11 @@ Counters: `connections` (TCP connections or UDP sessions accepted), `refused` (r
 | `id` | uuid | Cluster ID |
 | `name` | string | Name |
 | `description` | string | Description |
+| `maxBackupLevel` | integer | Highest permitted backup level, default 2 |
+| `supportedMaxBackupLevel` | integer | Controller limit, 10 |
+| `maxAddressesPerNode` | integer | Configured addresses per node or DNS override, 32 |
+| `addressPolicyVersion` | uuid | Current address policy version |
+| `addressReferences` | `array<object>` | Configured backups including disabled nodes, with `nodeId`, `node`, `address`, `level`, DNS `lines` and backup `rules` |
 | `nodeCount` | integer | Nodes (disabled ones included) |
 | `onlineNodeCount` | integer | Online nodes (disabled ones included) |
 | `liveNodeCount` | integer | Online active nodes: what the configuration is delivered to now |
@@ -1431,6 +1443,10 @@ Counters: `connections` (TCP connections or UDP sessions accepted), `refused` (r
 | `metrics.activeConnections` | number | Active connections |
 | `metrics.reportedAt` | datetime | Reported |
 | `schedulingAddresses` | `array<object>` | Addresses DNS and probes use, `{ address, level, source, reachable }`: `source` is `configured` (set by the operator, with a level) or `reported` (a public address the node reports while none is configured, level 0); `reachable` is `false` while the probes count it as down |
+| `maxBackupLevel`, `supportedMaxBackupLevel`, `maxAddressesPerNode` | integer | The cluster's current limits |
+| `addressPolicyVersion` | uuid | The cluster's current address policy version |
+| `addressesVersion` | string | Replacement version bound to the node, addresses and cluster policy |
+| `probePortCount` | integer | Listener ports per address |
 | `schedulingLevels` | object | A and AAAA automatic levels, null if unavailable |
 | `schedulingLevel` | integer | Legacy summary across families |
 | `remoteAddress` | string | Source address of the node's latest connection to the console (its public address behind NAT, or a proxy's), `null` before it connects |
