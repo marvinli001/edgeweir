@@ -66,6 +66,11 @@ const results = await Promise.all([
     entryPoints: [resolve(root, "src/server/authorize-integration.ts")],
     outfile: resolve(out, "authorize-integration.js"),
   }),
+  build({
+    ...options,
+    entryPoints: [resolve(root, "src/server/extension-cleanup.ts")],
+    outfile: resolve(out, "extension-cleanup.js"),
+  }),
 ]);
 
 await cp(resolve(root, "src/server/install"), resolve(out, "install"), { recursive: true });

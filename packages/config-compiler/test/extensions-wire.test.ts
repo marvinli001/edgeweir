@@ -29,6 +29,23 @@ const model = (overrides: Partial<ExtensionModel> = {}): ExtensionModel => ({
 });
 
 describe("extension wire compatibility", () => {
+  it("retains site constraints without installed packages", () => {
+    const records = [
+      {
+        id: "read-local",
+        header: "Example-Load-Tags",
+        member: "read-local-v1",
+        generation: "a".repeat(32),
+        ready: false,
+      },
+    ];
+    const ir = compileNodeConfig(
+      { clusterId: "c", sites: [site("a", { cacheGuards: records })] },
+      1n,
+    );
+    expect(refreshDerived(ir).requiredFeatures).toContain("extensions-cache-only-v1");
+    expect(ir.sites[0]?.extensions[0]?.configJson).toBe(JSON.stringify({ records }));
+  });
   it("retains the manifest's informational-response gate without changing extension wire bytes", () => {
     const input = {
       clusterId: "c",

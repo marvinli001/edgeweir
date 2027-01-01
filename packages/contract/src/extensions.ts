@@ -15,6 +15,7 @@ export const EXTENSIONS_FEATURE = "extensions-v1";
 export const EXTENSIONS_V2_FEATURE = "extensions-v2";
 /** Node scope, including dedicated HTTP listeners; not implied by Lua API 2. */
 export const EXTENSIONS_NODE_FEATURE = "extensions-node-v1";
+export const EXTENSIONS_CACHE_ONLY_FEATURE = "extensions-cache-only-v1";
 export const EXTENSIONS_EARLY_HINTS_FEATURE = "extensions-early-hints-v1";
 /** Declared names per Lua API: log fields and counters. */
 const API_LIMITS = {
@@ -63,6 +64,22 @@ export const EXTENSION_PUBLISHER_RE = /^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$/;
 const SEMVER_RE =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$/;
 const NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
+
+/** Maximum distinct names in a node's site-minute and in a stats response. */
+export const MAX_EXTENSION_COUNTERS = 64;
+
+export function isExtensionCounter(key: string): boolean {
+  const [prefix, id, name, extra] = key.split(".", 4);
+  return (
+    prefix === "ext" &&
+    id !== undefined &&
+    EXTENSION_ID_RE.test(id) &&
+    !RESERVED_IDS.has(id) &&
+    name !== undefined &&
+    NAME_RE.test(name) &&
+    extra === undefined
+  );
+}
 const SHORT_NAME_RE = /^[a-z][a-z0-9_]{0,15}$/;
 const ENDPOINT_PATH_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const SIDECAR_ENV_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -70,6 +87,7 @@ const utf8Length = (value: string) => new TextEncoder().encode(value).length;
 
 const EXTENSION_HOOKS = [
   "init",
+  "cache_check",
   "access",
   "access_late",
   "header_filter",
@@ -90,6 +108,7 @@ const EXTENSION_CAPABILITIES = [
   "http_client",
   "timers",
   "sidecar",
+  "cache_only",
   "early_hints",
 ] as const;
 const EXTENSION_ENDPOINT_METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"] as const;
@@ -449,6 +468,12 @@ export const extensionManifest = z
         .optional(),
     }),
     scope: z.enum(["site", "node"]).default("site"),
+    cache_only: z
+      .strictObject({
+        header: z.string().regex(/^(?:sec|example)-[a-z0-9-]{1,40}-tags$/i),
+        member: z.string().regex(/^[A-Za-z0-9._~-]{1,64}$/),
+      })
+      .optional(),
     hooks: z
       .array(z.enum(EXTENSION_HOOKS))
       .min(1)
@@ -531,6 +556,24 @@ export const extensionManifest = z
       .optional(),
   })
   .superRefine((manifest, ctx) => {
+    const guarded = manifest.capabilities.includes("cache_only");
+    if (
+      guarded !== !!manifest.cache_only ||
+      guarded !== manifest.hooks.includes("cache_check") ||
+      (guarded &&
+        (manifest.scope !== "site" ||
+          manifest.requires.lua_api !== 2 ||
+          manifest.capabilities.some((c) => c !== "cache_only" && c !== "response_headers") ||
+          manifest.hooks.some(
+            (h) => !["cache_check", "header_filter", "endpoint", "log"].includes(h),
+          )))
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["cache_only"],
+        message: "invalid local cache constraint",
+      });
+    }
     if (manifest.scope === "site") {
       if (manifest.hooks.includes("listen")) {
         ctx.addIssue({ code: "custom", path: ["hooks"], message: "listen needs node scope" });
@@ -625,6 +668,7 @@ export function extensionRequiredFeatures(manifest: ExtensionManifest): string[]
     EXTENSIONS_FEATURE,
     ...(manifest.requires.lua_api === 2 ? [EXTENSIONS_V2_FEATURE] : []),
     ...(manifest.scope === "node" ? [EXTENSIONS_NODE_FEATURE] : []),
+    ...(manifest.cache_only ? [EXTENSIONS_CACHE_ONLY_FEATURE] : []),
     ...(manifest.capabilities.includes("early_hints") ? [EXTENSIONS_EARLY_HINTS_FEATURE] : []),
   ];
 }
@@ -816,6 +860,15 @@ const siteExtensionView = z.object({
   version: z.string(),
   /** Extension enabled globally. */
   installedEnabled: z.boolean(),
+  protection: z
+    .object({
+      ready: z.boolean(),
+      applied: z.number(),
+      total: z.number(),
+      revision: z.number(),
+      reason: z.string().nullable(),
+    })
+    .optional(),
   enabled: z.boolean(),
   /** Site configuration (masked) and its schema. */
   config: configObject,
@@ -892,7 +945,9 @@ export const extensionsContract = {
     .route({ method: "DELETE", path: "/extensions/{id}", tags })
     .input(z.object({ id: extensionId }))
     .output(z.object({ ok: z.literal(true) })),
-  settings: oc.route({ method: "GET", path: "/extensions/settings", tags }).output(settingsView),
+  settings: oc
+    .route({ method: "GET", path: "/extensions/settings", tags })
+    .output(settingsView.extend({ cacheOnly: z.literal(true) })),
   updateSettings: oc
     .route({ method: "PUT", path: "/extensions/settings", tags })
     .input(settingsView)
@@ -914,6 +969,16 @@ export const extensionsContract = {
     .route({ method: "GET", path: "/sites/{siteId}/extensions", tags })
     .input(z.object({ siteId: uuid }))
     .output(z.array(siteExtensionView)),
+  siteStats: oc
+    .route({ method: "GET", path: "/sites/{siteId}/extensions/{id}/stats", tags })
+    .input(z.object({ siteId: uuid, id: extensionManifest.shape.id, range: z.enum(["24h", "7d"]) }))
+    .output(
+      z.object({
+        from: isoDateTime,
+        to: isoDateTime,
+        totals: z.record(z.string().refine(isExtensionCounter), z.int().positive()),
+      }),
+    ),
   /** Makes a new current secret and keeps the old one as previous (manifest `secret: true`). */
   rotateSecret: oc
     .route({ method: "POST", path: "/extensions/{id}/rotate-secret", tags })

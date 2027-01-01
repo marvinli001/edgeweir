@@ -18,6 +18,7 @@ import {
   putSiteExtensionData,
   removeExtensionKey,
   rotateExtensionSecret,
+  siteExtensionStats,
   uninstallExtension,
   updateExtension,
   updateExtensionSettings,
@@ -52,9 +53,10 @@ export const extensionsRouter = {
       await uninstallExtension(context.app.db, input.id, context.actor);
       return { ok: true as const };
     }),
-    settings: authed.extensions.settings.handler(({ context }) =>
-      getExtensionSettings(context.app.db),
-    ),
+    settings: authed.extensions.settings.handler(async ({ context }) => ({
+      ...(await getExtensionSettings(context.app.db)),
+      cacheOnly: true as const,
+    })),
     updateSettings: authed.extensions.updateSettings.handler(({ input, context }) =>
       updateExtensionSettings(context.app.db, input, context.actor),
     ),
@@ -69,6 +71,9 @@ export const extensionsRouter = {
     ),
     forSite: authed.extensions.forSite.handler(({ input, context }) =>
       listSiteExtensions(context.app.db, input.siteId),
+    ),
+    siteStats: authed.extensions.siteStats.handler(({ input, context }) =>
+      siteExtensionStats(context.app.db, input),
     ),
     updateSite: authed.extensions.updateSite.handler(({ input, context }) =>
       updateSiteExtension(context.app.db, input, context.actor),

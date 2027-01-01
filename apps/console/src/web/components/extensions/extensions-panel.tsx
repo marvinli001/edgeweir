@@ -90,7 +90,11 @@ function Names({
   if (list.length === 0) return <span className="text-muted-foreground">—</span>;
   return list.map((name) => (
     <Badge key={name} size="sm" tone="neutral" className="font-mono">
-      {capabilities && name === "early_hints" ? m.extensions_capability_early_hints() : name}
+      {capabilities && name === "cache_only"
+        ? m.extensions_capability_cache_only()
+        : capabilities && name === "early_hints"
+          ? m.extensions_capability_early_hints()
+          : name}
     </Badge>
   ));
 }
@@ -288,6 +292,11 @@ function InstallDialog({
             </Fact>
             <Fact label={m.extensions_capabilities()}>
               <Names list={manifest.capabilities} capabilities />
+              {manifest.cache_only && (
+                <code>
+                  {manifest.cache_only.header} {JSON.stringify(manifest.cache_only.member)}
+                </code>
+              )}
             </Fact>
             <Fact label={m.extensions_scope()}>
               {manifest.scope === "node" ? m.extensions_scope_node() : m.extensions_scope_site()}

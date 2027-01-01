@@ -1,0 +1,15 @@
+Upstream license files omitted from npm tarballs and the Tini package.
+Paths below are relative to https://raw.githubusercontent.com/.
+
+better-auth.txt   better-auth/utils/v0.5.1/LICENSE
+                  Both 0.5.0 and 0.5.1 declare MIT. The LICENSE file is from 0.5.1.
+connect-es.txt    connectrpc/connect-es/378bb8fde1209afc3ab6a9b0aa97c00d0db58c24/LICENSE
+drizzle-orm.txt   drizzle-team/drizzle-orm/0.45.3/LICENSE
+protobuf-es.txt   bufbuild/protobuf-es/f72f5295c853b7be8c0828f350e4f2803c8afdde/LICENSE
+protobuf.txt      protocolbuffers/protobuf/v34.0/LICENSE
+sigstore.txt      sigstore/sigstore-js/@sigstore/verify@3.1.1/LICENSE
+CC0-1.0.txt       spdx/license-list-data/v3.27.0/text/CC0-1.0.txt
+CC-BY-3.0.txt     spdx/license-list-data/v3.27.0/text/CC-BY-3.0.txt
+ISC.txt           spdx/license-list-data/v3.27.0/text/ISC.txt
+                  @npmcli/agent 4.0.2 declares ISC without a separate license file.
+tini.txt          krallin/tini/v0.19.0/LICENSE

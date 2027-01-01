@@ -317,7 +317,7 @@ describe("independent node extension settings", async () => {
     expect(await rpcError(admin.extensions.updateSettings({ disabled: false }))).toMatchObject({
       code: "PORT_BINDING_CONFLICT",
     });
-    expect(await admin.extensions.settings()).toEqual({ disabled: true });
+    expect(await admin.extensions.settings()).toEqual({ disabled: true, cacheOnly: true });
     await admin.clusters.setListenPorts({ clusterId, httpPorts: [], httpsPorts: [] });
     await admin.extensions.updateSettings({ disabled: false });
     await admin.extensions.update({ id, enabled: false });

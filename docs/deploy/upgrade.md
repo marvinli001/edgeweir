@@ -2,6 +2,14 @@
 
 控制台镜像的版本与渠道、版本固定、签名校验、各部署方式的升级步骤、启动时迁移与节点兼容。
 
+## 带网站扩展的集群
+
+先保留数据库、主密钥与独立解密材料的可恢复备份。升级控制台后确认迁移 0096、0097 已完成。访问 `GET /api/v1/extensions/settings` 核对 `cacheOnly: true`。节点逐台升级，先确认每个入口的实际能力和健康回执，再启用需要 `extensions-cache-only-v1` 或 `extensions-early-hints-v1` 的包。未报告所需能力的节点不得接入对应流量。
+
+核对签名包摘要、发布者、作用范围和每个目标平台。新版清单必须容纳所有已保存的网站数据。按[扩展协议](../reference/extensions.md)逐站核对加载摘要，离线、旧修订、回执缺失时暂停放量。用带标记的冷缓存请求验证本机返回 503、`Cache-Control: no-store` 且源站请求数不变，再检查普通导航。
+
+在隔离的原生 Linux amd64 和 arm64 主机分别加载已核对摘要的旧版、候选与 PostgreSQL 18 镜像。运行 `bash scripts/verify-extension-upgrade.sh "$OLD" "$CANDIDATE" "$POSTGRES"`，在无网络容器内验证旧库、已知明文清退、迁移、重启、非空逻辑恢复、旧库回退和再次升级。数据面仍需独立验证。
+
 ## 版本规则
 
 | 项目 | 规则 |

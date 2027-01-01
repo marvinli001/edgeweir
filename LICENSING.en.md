@@ -24,6 +24,7 @@ Edgeweir follows the design principle of **"no gates on the open core, a clear b
 | `edgeweir` (console) | AGPL-3.0-only |
 | `edgeweir-node` (node) | AGPL-3.0-only |
 | Third-party components | Their own licenses |
+| Console image | `/app/THIRD-PARTY-NOTICES` includes license texts for production npm dependencies, Node.js and bundled tools, Tini, Go and modules linked into certd. `/app/THIRD-PARTY-NOTICES.json` lists each component, version, license and text SHA-256. For base system packages see the APK database in the image. |
 | GeoIP data bundled in node release images, [IPinfo Lite](https://ipinfo.io/lite) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), redistributed unmodified, not AGPL code; attribution: IP address data is powered by [IPinfo](https://ipinfo.io) |
 
 ## Product boundary

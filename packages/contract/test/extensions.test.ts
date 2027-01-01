@@ -35,6 +35,28 @@ const binding = { port: 9145, allow: ["10.1.2.3/8"] };
 const clusterId = "00000000-0000-4000-8000-000000000001";
 
 describe("extension scope", () => {
+  it("binds local reads to an exact signed marker", () => {
+    const m = {
+      ...site,
+      requires: { lua_api: 2 },
+      hooks: ["cache_check"],
+      capabilities: ["cache_only"],
+      cache_only: { header: "Example-Load-Tags", member: "read-local-v1" },
+    };
+    expect(extensionRequiredFeatures(extensionManifest.parse(m))).toContain(
+      "extensions-cache-only-v1",
+    );
+    for (const bad of [
+      { hooks: [] },
+      { scope: "node" },
+      { requires: { lua_api: 1 } },
+      { capabilities: ["cache_only", "http_client"] },
+      { cache_only: { ...m.cache_only, header: "Authorization" } },
+      { cache_only: { ...m.cache_only, member: "*" } },
+    ]) {
+      expect(extensionManifest.safeParse({ ...m, ...bad }).success).toBe(false);
+    }
+  });
   it("gates informational responses independently of Lua API 2 and only for site scope", () => {
     const hints = { ...site, requires: { lua_api: 2 }, capabilities: ["early_hints"] };
     const manifest = extensionManifest.parse(hints);
