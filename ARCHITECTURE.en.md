@@ -109,11 +109,13 @@ Unmatched requests under `/api`, `/rpc`, and `/downloads`, and other methods on 
 | --- | --- | --- |
 | `/api/auth/*` | Email and password, TOTP, backup codes, passkeys | Only the methods and paths in `AUTH_HTTP_ROUTES` (`lib/auth.ts`) are served (session, sign-in, sign-out, password change, two-factor, passkeys); everything else returns 404; `x-api-key` is dropped; public sign-up is disabled, the only account is created by the setup wizard; passwords have at least 12 characters |
 | `/rpc/*` | Session cookie + `x-csrf-token` | `x-api-key` is dropped |
-| `/api/v1/*` | `x-api-key` (AccessKey or service account key) | Cookies are dropped; an AccessKey acts as the account with the same permissions as a session; a read-only AccessKey can call GET procedures and `rules.validate` only; a service account can call only the procedures listed in `serviceAccountProcedures` that its scopes allow |
+| `/api/v1/*` | `x-api-key` (AccessKey or service account key) | Cookies are dropped; an AccessKey acts as the account subject to its scope and session-only operations; a read-only AccessKey can call GET procedures and `rules.validate` only; a service account can call only the procedures listed in `serviceAccountProcedures` that its scopes allow |
 | `:8443` | Client certificate | See [Node channel](#node-channel) |
 | `/node-channel` | The WebSocket handshake is not authenticated; the node channel TLS inside it is the same as on `:8443` | 404 by default; 403 with an `Origin` header; see [Node channel](#node-channel) |
 
 Endpoints, the OpenAPI document, and AccessKey details: [API and endpoints](docs/reference/api.en.md). The console has one operator account, with no organizations or roles: every procedure except `system.status` and `system.setup` goes through `authed` in `rpc/base.ts` (a valid session, an enabled AccessKey or a service account key).
+
+API key lookups read the current network policy from PostgreSQL before recording use or accessing idempotency records. Only an operator session can edit policies. The transaction locks the credential, checks the revision, tags restricted digests with `ip1:` to prevent legacy lookups, and audits the change.
 
 The client IP (audit log, sign-in rate limiting) is the TCP peer; `X-Forwarded-For` and `X-Real-IP` are used only when the peer is in `EDGEWEIR_TRUSTED_PROXIES` (`resolveClientIp`). Rate-limit counters for the authentication endpoints live in the `rate_limit` table and are shared by all instances. Sign-ins and account changes completed by better-auth are audited by the hooks in `lib/auth-audit.ts`.
 
@@ -197,7 +199,7 @@ Behavior: [Challenges and CC mitigation](docs/guide/challenges.en.md).
 Nodes compress and run CRS with OpenResty built for Edgeweir (`edgeweir-openresty`, optional module package `edgeweir-openresty-modsecurity`) and report `brotli-v1`, `zstd-v1` and `modsecurity-v1` according to their build. The console holds the settings, the capability gate and the match statistics:
 
 1. A site's Brotli and Zstandard settings live with Gzip in `site.tls_settings` and are compiled into `TlsOptions`; only algorithms that are on carry their level, minimum length and types (types sorted and unique), so the content hash stays the same while they are off. Enabled sites with them on add `brotli-v1` / `zstd-v1` to `required_features`.
-2. A site's CRS settings live in `site_waf`; unless the mode is off they compile into `Site.waf` (excluded rule ids ascending and unique) and add `modsecurity-v1`.
+2. A site's CRS settings live in `site_waf`; unless the mode is off they compile into `Site.waf` (excluded rule ids ascending and unique) and add `modsecurity-v1`. Nonempty overrides compile into `SiteWaf.category_policy` (7) sorted by category. `scripts/waf-catalog.mjs` verifies the pinned CRS archive and generates the catalog. Active nodes must support the module and catalog. Observation requires a separate scoring capability.
 3. As with other capabilities, a service account or background publish that introduces a capability an active node of the cluster lacks gets `NODE_CAPABILITY_REQUIRED`; the operator may publish it. `sites.features` tells per site whether each feature can be turned on (reason `nodes` when not), and the UI disables the switches accordingly. Rollback recomputes the three capabilities from the sites it ships.
 4. `waf_rules` of `ReportStats` (rule id → requests) keeps at most 50 rules per node, site and minute (nodes report only the 20 most-matched), rolls up into hours and days with the other per-minute statistics and is copied to ClickHouse `minute_stats`; `waf.topRules` sums a range. Access logs keep the matched rule ids (at most 16, ascending) and `waf_blocked` (PostgreSQL, ClickHouse, CSV). Rules with the log action likewise: `MinuteStats.logged_rules` (proto v0.18.0, node capability `rule-log-v1`; rule id → requests, UUIDs only) keeps at most 50 rules per node, site and minute (nodes report 20 as well) as `logged_rules`, with the same rollups and ClickHouse copy; `rules.topLogged` sums a range, joins the rules' current names (the site's own rules and global rules) and counts the active nodes of the site's cluster that lack `rule-log-v1`.
 
@@ -484,12 +486,15 @@ Alerts (`alerts.sweep`, every minute) detect offline nodes, skewed node clocks (
 | `dns.reconcile` | Every minute | Deletes expired old CNAME prefixes and publishes the DNS of their clusters; DNS steering publishing and external record maintenance |
 | `traffic.rollup` | Every minute | Traffic rollup and cleanup (L4 app minute statistics included), usage rollup and retention (then every site's usage protection, with an immediate alert sweep when its alerts change), access log partition maintenance, upgrade expiry; one failing part does not stop the others |
 | `certificates.sweep` | Every minute | Certificate issuance and renewal |
+| `certificates.batch` | Every minute | Dispatch initial orders and verify TLS delivery |
+| `certificates.ari` | Every minute | Check due renewal windows independently |
 | `tiers.select` | Every minute | Chooses the tiered cache's upper tiers again and publishes when they change |
 | `maintenance.recompile` | At start; skipped while `config_recompiled` in `system_setting` matches the current marker | Republishes every cluster once when an upgrade changes what stored data compiles to |
 | `maintenance.check-certificates` | At start | Checks uploaded certificates not marked yet and marks those nodes cannot load (EC keys with explicit curve parameters) as failed |
 | `maintenance.link-acme-accounts` | At start | Links certificates to the ACME account that issued them; records certificates of the environment-variable era as the custom ACME directory |
 | `maintenance.prune-revisions` | Minute 17 of every hour | Deletes revisions and DNS revisions beyond the retention count |
 | `maintenance.prune-idempotency-keys` | Minute 29 of every hour | Deletes expired idempotency keys (older than 24 hours) |
+| `maintenance.diagnostics` | Every minute and at startup | Expire diagnostic results and mark interrupted runs unknown without replay |
 | `maintenance.expire-cache-tasks` | Minute 43 of every hour | Fails purge and prefetch deliveries past their deadline; deletes tasks older than 90 days (purges a node has yet to make up stay) |
 | `maintenance.prune-oauth` | Minute 47 of every hour | Deletes expired MCP access tokens, refresh tokens expired or revoked more than a day ago, and OAuth clients nobody authorized within 30 days |
 | `maintenance.expire-enrollment-tokens` | Every 30 minutes | Deletes enrollment tokens expired or used more than 7 days ago |
@@ -523,6 +528,7 @@ Tables are defined in `packages/db/src/schema`; migrations are plain SQL generat
 | `oauth_client_assertion` | Used `private_key_jwt` assertion ids (replay protection) |
 | `service_account` | Service accounts: name, scopes, enabled (cannot sign in) |
 | `service_account_key` | Service account keys: SHA-256, prefix, last use, revocation |
+| `key_network_policy` | Per-credential source networks, revision and most recent denials by reason. The key type and ID identify the current row. |
 | `idempotency_key` | Idempotency keys of `/api/v1` writes: caller, method, path, body hash and final response, kept 24 hours |
 | `rate_limit` | Rate-limit counters of the authentication endpoints |
 
@@ -553,8 +559,10 @@ Tables are defined in `packages/db/src/schema`; migrations are plain SQL generat
 | `site_domain` | Site domains: name and form (`kind`: exact, wildcard, suffix, pattern); a name in one form is unique across the console |
 | `site_star` | Per-user stars |
 | `tag` | Site tags: a name (1–32 characters) and a `key` (NFC, lower case, unique: names differing only in case are one tag); console only, never sent to nodes |
+| `site_template`, `site_template_version` | Local library, archive flag and append-only portable snapshots. Saving a version never publishes a site. |
+| `site_template_run`, `site_template_item` | Caller-scoped request IDs, bindings, pre-images and results. Each group of up to ten sites uses one savepoint per site. Receipts commit with cluster publication. Reverting compares the original, applied and current values of changed parts. |
 | `site_tag` | Sites and their tags (at most 10 per site) |
-| `origin_pool` | Origin pools: timeouts, keepalive, failure thresholds, origin TLS verification, HTTP version towards the origins and gRPC, active health check and session affinity (kept while off) |
+| `origin_pool` | Origin pools: timeouts, keepalive, failure thresholds, origin TLS verification, HTTP version towards the origins and gRPC, streaming policies, active health check and session affinity (kept while off) |
 | `origin` | Origins and their origin group (empty for the default group) |
 | `origin_credential` | S3 origin keys, envelope-encrypted |
 | `site_secret` | Other site secrets (the PURGE method's key), envelope-encrypted, delivered over the node channel only |
@@ -735,6 +743,18 @@ The view `traffic_hour_stats` combines hourly rollups with minute data not rolle
 | `0091_oauth_mcp` | The OAuth authorization server of MCP: `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_consent`, `oauth_access_token`, `oauth_refresh_token`, `oauth_client_assertion` |
 | `0096_careful_gabe_jones` | Store per-minute extension counters in `node_minute_stats.ext_counters` |
 | `0097_marvelous_puck` | Add `cache_guard` with unique header and marker pairs per site |
+| `0098_next_sabra` | Store bounded site checks and the approved target snapshot in `site_diagnostic`. Deleting the site or domain binding removes the run. |
+| `0099_talented_spencer_smythe` | Nullable `site_waf.category_policy` stores the catalog version and category overrides |
+| `0100_numerous_polaris` | `origin_pool.stream_policies` stores streaming policies by host, path and method, defaulting to an empty array |
+| `0101_spotty_switch` | Adds `key_network_policy` without changing existing keys or the Better Auth schema |
+| `0102_strange_ink` | Independent site JA3 recording and aggregation flags, nullable digest and state on access logs, bounded per-site rankings and state counts |
+| `0103_bored_zaran` | Adds `builtin_kind` and `alternative` to `challenge_provider`. Local puzzles require `challenge-v4` and use `ChallengeProvider` fields 9 and 10 without credentials. The default image still omits `SiteProtection.interactive` |
+| `0104_rapid_doctor_octopus` | Add the site template library, immutable versions, runs and site receipts. Existing site rows stay unchanged. |
+| `0105_complex_smasher` | Add the cluster relay pool, L4 source policies, bandwidth, relay settings and separate diagnostic counters |
+| `0106_slippery_pet_avengers` | Add nullable `origin.obs` metadata and `origin.obs_secret_envelope`. Bind AK, SK and optional token to the origin row, site and endpoint. `Origin.obs` uses field 12 and `OriginCredential.security_token` field 5. |
+| `0107_chilly_lily_hollister` | Directed tier probes, sample windows per address family and per-site routing decisions |
+| `0108_daffy_nuke` | Site policy and membership epoch in `defense_policy`, deduplicated five-second reports in `defense_bucket`, decisions and transactional delivery in `defense_event` |
+| `0109_many_robin_chapel` | `certificate_batch`, `certificate_batch_item`, `certificate_budget`, `certificate.order_envelope` |
 
 ## Build output
 

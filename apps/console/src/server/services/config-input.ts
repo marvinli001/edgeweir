@@ -22,6 +22,7 @@ import {
   patternOrder,
   ruleAction,
   ruleValueSources,
+  streamPolicies,
   tlsSettings,
 } from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
@@ -89,11 +90,12 @@ export async function loadOfflineHosts(
  * (compileStoredRules); a served site with a refused one that has no
  * compiled form is left out (not enabled).
  */
-async function loadSiteModels(
+export async function loadSiteModels(
   db: Executor,
   clusterId: string,
   opts: {
     strictSiteId?: string;
+    previewSiteId?: string;
     previous?: () => Promise<NodeConfig | undefined>;
     invalid?: InvalidRule[];
   } = {},
@@ -101,7 +103,12 @@ async function loadSiteModels(
   const sites = await db
     .select()
     .from(schema.site)
-    .where(eq(schema.site.clusterId, clusterId))
+    .where(
+      and(
+        eq(schema.site.clusterId, clusterId),
+        opts.previewSiteId ? eq(schema.site.id, opts.previewSiteId) : undefined,
+      ),
+    )
     .orderBy(asc(schema.site.id));
   if (sites.length === 0) return [];
   const siteIds = sites.map((s) => s.id);
@@ -166,7 +173,12 @@ async function loadSiteModels(
   const previous = opts.previous ?? previousConfig(db, clusterId);
   const compiled = new Map<string, Awaited<ReturnType<typeof compileStoredRules>>>();
   const bindings = listBindings(lists);
-  for (const site of sites.filter((s) => s.enabled)) {
+  for (const site of sites.filter(
+    (s) =>
+      s.enabled ||
+      opts.previewSiteId === s.id ||
+      pools.some((p) => p.siteId === s.id && p.streamPolicies.length),
+  )) {
     const last = async () => (await previous())?.sites.find((s) => s.id === site.id);
     compiled.set(
       site.id,
@@ -270,6 +282,8 @@ async function loadSiteModels(
         logQuery: s.logQuery,
         logHeaders: s.logHeaders,
         logPeer: s.logPeer,
+        logJa3: s.logJa3,
+        aggregateJa3: s.aggregateJa3,
         imageConvert: imageConvertModel(s.imageConvert),
         markdown: markdownModel(s.markdown),
         domains: served(
@@ -278,6 +292,9 @@ async function loadSiteModels(
         ),
         originPool: {
           id: pool?.id ?? s.id,
+          streamPolicies: pool?.streamPolicies.length
+            ? streamPolicies.parse(pool.streamPolicies)
+            : undefined,
           policy: (pool?.policy ?? "weighted_random") as SiteModel["originPool"]["policy"],
           origins: origins
             .filter((o) => o.poolId === pool?.id)
@@ -294,6 +311,7 @@ async function loadSiteModels(
                 sni: o.sni,
                 group: o.groupName,
                 proxyProtocolVersion: o.proxyProtocolVersion,
+                obs: o.obs ? { ...o.obs, credentialId: o.id } : undefined,
                 s3: credential
                   ? {
                       region: o.s3Region,
@@ -394,7 +412,12 @@ async function loadSiteModels(
         })(),
       };
     })
-    .filter((site) => site.domains.length > 0);
+    .filter(
+      (site) =>
+        site.domains.length > 0 ||
+        !!site.originPool.streamPolicies?.length ||
+        site.id === opts.previewSiteId,
+    );
 }
 
 /**
@@ -871,7 +894,21 @@ export async function loadConfigInput(
     offlineHosts: await loadOfflineHosts(tx, clusterId),
     l4Apps,
     edge: await loadEdgeModel(tx, clusterId),
-    greylistChallenges: await greylistChallenges(tx, clusterId),
+    greylistChallenges:
+      (await greylistChallenges(tx, clusterId)) ||
+      !!(
+        await tx
+          .select({ id: schema.defensePolicy.siteId })
+          .from(schema.defensePolicy)
+          .where(
+            and(
+              eq(schema.defensePolicy.clusterId, clusterId),
+              eq(schema.defensePolicy.paused, false),
+              sql`${schema.defensePolicy.settings}->>'action' = 'challenge'`,
+            ),
+          )
+          .limit(1)
+      ).length,
     aiCrawlers: ai.catalogue,
     tieredCache: await loadTieredCacheModel(tx, clusterId),
     ...(await loadExtensionInput(tx, sites, clusterId)),

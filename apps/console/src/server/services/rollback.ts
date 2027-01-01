@@ -12,6 +12,7 @@ import {
   encodeApiSecurity,
   refreshDerived,
   type SiteModel,
+  streamConflicts,
   usesSessionTickets,
 } from "@edgeweir/config-compiler";
 import { certificateUnloadable, extensionManifest, tlsSettings } from "@edgeweir/contract";
@@ -151,6 +152,10 @@ async function restoreSites(
       if (opts.strict)
         fail("ROLLBACK_RESOURCE_UNAVAILABLE", "rollback references a removed site or domain");
       site.domains = site.domains.filter(live);
+      if (site.originPool)
+        site.originPool.streamPolicies = site.originPool.streamPolicies.filter((p) =>
+          site.domains.some((d) => !d.wildcard && d.name === p.host),
+        );
       if (!site.domains.length) continue;
     }
     site.cacheGeneration = BigInt(current.cacheGeneration);
@@ -162,6 +167,10 @@ async function restoreSites(
     site.logBlocked = opts.strict ? current.logBlocked : site.logBlocked && current.logBlocked;
     site.logQuery = opts.strict ? current.logQuery : site.logQuery && current.logQuery;
     site.logPeer = opts.strict ? current.logPeer : site.logPeer && current.logPeer;
+    site.logJa3 = opts.strict ? current.logJa3 : site.logJa3 && current.logJa3;
+    site.aggregateJa3 = opts.strict
+      ? current.aggregateJa3
+      : site.aggregateJa3 && current.aggregateJa3;
     site.logHeaders = opts.strict
       ? [...current.logHeaders].sort()
       : site.logHeaders.filter((name) => current.logHeaders.includes(name));
@@ -269,6 +278,19 @@ async function restoreSites(
   for (const site of bindings) for (const guard of site.cacheGuards ?? []) guard.ready = false;
   if (opts.strict) {
     compileExtensions(out, { sites: bindings, ...input });
+    for (const site of out.sites) {
+      const [conflict] = streamConflicts(
+        site,
+        [],
+        input.extensionsDisabled ? [] : input.extensions,
+      );
+      if (conflict)
+        fail(
+          "STREAM_POLICY_CONFLICT",
+          "Restored stream policy conflicts with current settings",
+          conflict,
+        );
+    }
     return { config: out, currentSites, edge };
   }
   const currentNodes = new Map(
@@ -463,6 +485,15 @@ export async function rollbackContent(
   restored.platformRules = compileRules(
     await platformRuleModels(tx, currentLists, previousConfig(tx, clusterId), []),
   );
+  for (const site of restored.sites) {
+    const [conflict] = streamConflicts(site, restored.platformRules);
+    if (conflict)
+      fail(
+        "STREAM_POLICY_CONFLICT",
+        "Restored stream policy conflicts with current rules",
+        conflict,
+      );
+  }
   restored.platformErrorPages = compilePlatformErrorPages(await loadPlatformErrorPages(tx));
   restored.originAllowedCidrs = await loadOriginAllowList(tx);
   // Challenge tokens are short-lived issuance state, never rollback content.
@@ -508,7 +539,12 @@ async function restoreProtection(
   const challenges =
     platform.underAttack ||
     rules.some((rule) => rule.action?.kind === "challenge" || rule.action?.underAttack === true) ||
-    restored.sites.some((site) => site.protection?.underAttack || site.protection?.cc?.enabled);
+    restored.sites.some(
+      (site) =>
+        site.protection?.underAttack ||
+        site.protection?.cc?.enabled ||
+        site.protection?.interactive?.kind === "builtin",
+    );
   const affinity = restored.sites.some((site) => site.originPool?.sessionAffinity);
   const keys = challenges || affinity ? await ensureChallengeKeys(tx, clusterId) : [];
   restored.challengeKeys = keys.map((key) => create(ChallengeKeyRefSchema, key));

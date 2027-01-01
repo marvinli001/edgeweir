@@ -14,6 +14,7 @@ import { durationLabel } from "@/components/ban-dialog";
 import { FormSelect } from "@/components/form-select";
 import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/layout/form";
 import { PresetSelect, usePreset } from "@/components/preset-select";
+import { Ja3Available } from "@/components/site/expression-editor";
 import { IntegerField, NumberField, SwitchField } from "@/components/site/fields";
 import { StatusSelect } from "@/components/site/rules/fields/common";
 import { HEADER_KEY, keyChoice, LocksContext } from "@/components/site/rules/labels";
@@ -40,6 +41,7 @@ export function RateLimitFields({
   onChange: (action: Action) => void;
 }) {
   const locks = React.useContext(LocksContext);
+  const ja3 = React.useContext(Ja3Available);
   const preset = usePreset(
     RATE_LIMIT_PRESETS,
     { limit: a.limit, windowSeconds: a.windowSeconds },
@@ -79,7 +81,9 @@ export function RateLimitFields({
         label={m.rules_key()}
         value={keyChoice(a.key)}
         options={[
-          ...rateLimitKeys.map((key) => ({ value: key, label: key })),
+          ...rateLimitKeys
+            .filter((key) => key !== "tls.ja3" || ja3 || a.key === key)
+            .map((key) => ({ value: key, label: key })),
           { value: "header", label: m.rules_key_header() },
         ]}
         onChange={(choice) =>

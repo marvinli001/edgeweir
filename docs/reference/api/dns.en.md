@@ -197,6 +197,7 @@ Response:
 | `revision` | [DNS revision](#dns-revision-object) | Target revision, or `null` |
 | `applied` | boolean | The target revision is written and read back |
 | `records` | [DNS record](#dns-record-object)[] | Records of the target revision; `[]` without a revision |
+| `plannedRecords` | [DNS record](#dns-record-object)[] | The held plan when `blocked` is present, otherwise `records`. Check `applied` for provider confirmation in automatic mode |
 | `blocked` | object | The latest revision held back by the mass removal protection, or `null`: the fields of a [DNS revision](#dns-revision-object) plus `removedRecords` (integer, address records it would remove) and `previousRecords` (integer, address records in the target revision) |
 
 | Error | Status | Condition |
@@ -787,7 +788,7 @@ Credential fields (`secret` and `textarea` fields are never displayed after savi
 | --- | --- | --- | --- | --- |
 | `name` | string | yes | 1–32 lowercase letters, digits, `-`, starting and ending with a letter or digit, not `all` | Line name; its record is `<name>.<domain>` |
 | `nodeGroupId` | uuid | yes | A node group of this cluster | The line's node group |
-| `overrides` | `array<object>` | no | At most 1000 `{ nodeId, addresses }`, default `[]`; `nodeId` a node of that node group, unique; `addresses` 1–8 IP addresses (normalized), not loopback, link-local, multicast, documentation or other special-purpose addresses (private `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7` excepted) | Addresses the node uses on this line |
+| `overrides` | `array<object>` | no | At most 1000 `{ nodeId, addresses }`, default `[]`; `nodeId` a node of that node group, unique; `addresses` 1–32 distinct IP addresses (normalized), not loopback, link-local, multicast, documentation or other special-purpose addresses (private `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7` excepted) | Addresses the node uses on this line |
 | `resolutionLine` | enum | no | `default` / `telecom` / `unicom` / `mobile` / `edu` / `overseas`, default `default` | Resolution line on which the all-lines record answers with this line's addresses |
 | `backupNodeGroupIds` | `array<uuid>` | no | At most 4 node groups of this cluster, unique, not `nodeGroupId`, default `[]` | Backup node groups |
 | `minHealthyIps` | integer | no | 1–64, default `1` | While the line's node group has fewer healthy addresses, the first backup group with at least this many answers |

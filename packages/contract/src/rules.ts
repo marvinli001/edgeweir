@@ -24,6 +24,7 @@ import * as z from "zod";
 import { addExpressionIssue, expressionKinds } from "./expressions";
 import type { PresetLevel } from "./protection";
 import { analyticsRange, isoDateTime, optionalHostname, uuid } from "./schemas";
+import { assumptions, replaySample, replaySource, simulationResult } from "./simulation";
 
 const text = z
   .string()
@@ -407,7 +408,7 @@ export const ruleAction = z.discriminatedUnion("kind", [
     statusCode: z.union([z.literal(403), z.literal(429)]).default(429),
     limit: z.number().int().min(1).max(100000),
     windowSeconds: z.number().int().min(1).max(3600),
-    /** ip.src, http.host, tls.ja4 or http.request.headers.<name>. */
+    /** ip.src, http.host, tls.ja3, tls.ja4 or http.request.headers.<name>. */
     key: z.string().refine(isRateLimitKey).default("ip.src"),
     /** Ban the address over the limit at site scope for this long (waf-v2); 0 is off. */
     banSeconds: z
@@ -542,7 +543,42 @@ const ruleVersion = z.object({
   createdAt: isoDateTime,
 });
 const ruleRestoreInput = z.object({ version: z.number().int().min(1) });
+const simulationRule = siteRuleInput.strict().safeExtend({
+  action: z.discriminatedUnion("kind", [
+    ruleAction.options[0].strict(),
+    ...ruleAction.options.slice(1).map((option) => option.strict()),
+  ]),
+});
+const simulationInput = z
+  .strictObject({
+    id: uuid,
+    mode: z.enum(["single", "pipeline"]),
+    source: replaySource,
+    baseRevision: z.number().int().positive().optional(),
+    ruleId: uuid.optional(),
+    candidate: z
+      .union([simulationRule, z.strictObject({ ruleId: uuid, enabled: z.boolean() })])
+      .optional(),
+    sampleOverrides: replaySample.optional(),
+    assumptions: assumptions.optional(),
+  })
+  .refine((input) => input.mode !== "single" || !!input.ruleId || !!input.candidate)
+  .refine(
+    (input) =>
+      !input.ruleId ||
+      !input.candidate ||
+      ("ruleId" in input.candidate
+        ? input.candidate.ruleId === input.ruleId
+        : !input.candidate.id || input.ruleId === input.candidate.id),
+  )
+  .refine((input) => new TextEncoder().encode(JSON.stringify(input)).length <= 65536);
+export type SimulationInput = z.infer<typeof simulationInput>;
+
 export const rulesContract = {
+  simulate: oc
+    .route({ method: "POST", path: "/sites/{id}/rules/simulate", tags: ["rules"] })
+    .input(simulationInput)
+    .output(simulationResult),
   get: oc
     .route({ method: "GET", path: "/sites/{id}/rules", tags: ["rules"] })
     .input(z.object({ id: uuid }))

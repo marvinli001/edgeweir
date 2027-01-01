@@ -274,7 +274,11 @@ function useSaveExclusions(siteId: string) {
     const saved: SiteWaf =
       JSON.stringify(next) === JSON.stringify(waf.exclusions)
         ? waf
-        : await client.waf.update({ id: siteId, exclusions: next });
+        : await client.waf.update({
+            id: siteId,
+            expectedUpdatedAt: waf.updatedAt,
+            exclusions: next,
+          });
     queryClient.setQueryData(orpc.waf.get.queryKey({ input: { id: siteId } }), saved);
     toast.success(done, {
       action: {

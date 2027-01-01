@@ -22,17 +22,17 @@ Unmatched requests under `/api/*`, `/rpc/*`, `/downloads/*`, `/install.sh`, `/he
 
 ## Resources
 
-`/api/v1` and `/rpc` come from the same oRPC contract in `packages/contract`: 275 procedures.
+`/api/v1` and `/rpc` come from the same oRPC contract in `packages/contract`: 295 procedures.
 
 | Page | Resources | Procedures |
 | --- | --- | --- |
-| [Sites](api/sites.en.md) | Sites, enabling and disabling sites, tags and batch operations, copying and cloning, cache tasks, error pages and maintenance, access authentication, access control, image format conversion, usage protection, automatic mitigation | 51 |
+| [Sites](api/sites.en.md) | Sites, enabling and disabling sites, tags and batch operations, copying and cloning, cache tasks, error pages and maintenance, access authentication, access control, image format conversion, usage protection, automatic mitigation | 71 |
 | [Access control](api/security.en.md) | Site rules, platform rules, bulk redirects, IP lists, IP check, bans, greylist, challenges and CC mitigation, OWASP CRS | 32 |
-| [Certificates](api/certificates.en.md) | Certificates, ACME accounts, DNS credentials, origin client CA, Origin CA, origin certificates | 28 |
+| [Certificates](api/certificates.en.md) | Certificates, ACME accounts, DNS credentials, origin client CA, Origin CA, origin certificates | 36 |
 | [Clusters and nodes](api/clusters.en.md) | Clusters, revisions and canary, cluster network settings, enrollment tokens, node groups, nodes, node logs, regions, node upgrades, port pools and L4 apps | 60 |
 | [DNS and scheduling](api/dns.en.md) | DNS providers, DNS bindings and records, DNS revisions and reconciliation, regional probes, scheduling rules | 28 |
 | [Overview, analytics and alerts](api/monitoring.en.md) | Overview, analytics, access logs, usage, audit log, alerts | 29 |
-| [System and account](api/system.en.md) | Setup and status, account, AccessKeys, service accounts, system settings | 47 |
+| [System and account](api/system.en.md) | Setup and status, account, AccessKeys, service accounts, system settings | 53 |
 
 ## OpenAPI document
 
@@ -56,6 +56,8 @@ curl -fsS https://cdn-admin.example.com/api/v1/openapi.json
 - AccessKeys are created and changed only in a signed-in session (`accessKeys.create`, `accessKeys.update`); through `/api/v1` they answer 403 `ACCESS_KEY_SESSION_REQUIRED`.
 - The login IP allow list limits sessions (`/rpc`, `/api/auth`) only, not keys on `/api/v1`.
 
+The [key network policy](api/system.en.md#key-network-policy) is checked on every request, including retries and downloads. A denial returns 401 `UNAUTHORIZED` before any idempotency lookup or usage update. The audit log records `key.network_denied` at most once a minute per key and reason. Changes affect new requests on all instances. Work already accepted keeps its existing authorization. Console login, OAuth, webhooks and node mTLS use separate checks.
+
 ### AccessKey
 
 AccessKeys are managed in the "Access keys" card of **Personal settings** (user menu), or with `accessKeys.*` over `/rpc` in a signed-in session.
@@ -74,7 +76,8 @@ Procedures and fields: [System and account](api/system.en.md#accesskey). better-
 
 | Level | Procedures | Callers |
 | --- | --- | --- |
-| Read | Every `GET` procedure and `rules.validate` | Sessions, every AccessKey, the demo account |
+| Read | Every `GET` procedure, `rules.validate`, `apiSecurity.importOpenApi`, `siteTemplates.exportSnapshot` and `siteTemplates.preview` | Sessions, every AccessKey, the demo account |
+| Read | `rules.simulate` | Operator session or AccessKey, including read-only |
 | Write | Every other procedure | Sessions and "Read and write" AccessKeys; a "Read only" AccessKey gets 403 `ACCESS_KEY_READ_ONLY`, the demo account 403 `DEMO_READ_ONLY` |
 
 An AccessKey's scope is "Read only" or "Read and write" (a key without one counts as read and write). The resource pages mark each procedure **read** or **write**.
@@ -166,6 +169,8 @@ The sign-in endpoints of `/api/auth` have better-auth's own rate limiting (`NODE
 - Kept 24 hours; expired records are removed hourly.
 - 5xx responses are not stored, so the same key can be retried; neither are 401 and 429 (the procedure never ran). 4xx responses are stored and replay the same error.
 - A record still running after 10 minutes counts as abandoned; the next request takes it over and runs again.
+
+For restricted keys a retry must have the same normalized source IP. A different allowed source or an earlier unbound response returns 422 `IDEMPOTENCY_KEY_MISMATCH` without repeating the write. A denied source receives 401 before lookup.
 
 ## Optimistic concurrency
 

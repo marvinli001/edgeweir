@@ -1,4 +1,5 @@
 import { BlockList, isIP } from "node:net";
+import { normalizeClientCidr } from "@edgeweir/contract";
 
 /**
  * Header the console sets on requests it hands to better-auth (and to server
@@ -67,26 +68,36 @@ export class TrustedProxies {
  * the client. Otherwise the socket address is the client, whatever the
  * headers say.
  */
-export function resolveClientIp(peer: string, headers: Headers, trusted: TrustedProxies): string {
-  const socket = normalizeIp(peer);
+export function resolveClientIp(
+  peer: string,
+  headers: Headers,
+  trusted: TrustedProxies,
+  strict = false,
+): string {
+  // API policies cannot use a proxy address as a fallback for a missing or ambiguous client.
+  const address = (value: string) => {
+    const ip = normalizeIp(value);
+    return strict ? (normalizeClientCidr(ip)?.split("/")[0] ?? "") : ip;
+  };
+  const socket = address(peer);
   if (!socket || !trusted.has(socket)) return socket;
-  const chain = (headers.get("x-forwarded-for") ?? "")
-    .split(",")
-    .map((hop) => hop.trim())
-    .filter(Boolean);
-  if (chain.length > 0) {
-    let client = socket;
-    for (let i = chain.length - 1; i >= 0; i--) {
-      const hop = normalizeIp(chain[i] ?? "");
-      // A malformed hop ends what can be believed; keep the last good one.
-      if (!hop) return client;
-      client = hop;
-      if (!trusted.has(hop)) return hop;
-    }
-    return client;
+  const forwarded = headers.get("x-forwarded-for");
+  const real = headers.get("x-real-ip");
+  const hops = forwarded?.split(",").map((v) => v.trim()) ?? [];
+  const chain = strict ? hops : hops.filter(Boolean);
+  if (chain.length === 0) {
+    const client = address(real ?? "");
+    return strict ? client : client || socket;
   }
-  const real = normalizeIp(headers.get("x-real-ip") ?? "");
-  return real || socket;
+  if (strict && chain.length > 32) return "";
+  let client = socket;
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const hop = address(chain[i] ?? "");
+    if (!hop) return strict ? "" : client;
+    client = hop;
+    if (!trusted.has(hop)) return strict && real !== null && address(real) !== hop ? "" : hop;
+  }
+  return strict ? "" : client;
 }
 
 /** A copy of the headers without any client-supplied forwarding claims, carrying the resolved IP. */

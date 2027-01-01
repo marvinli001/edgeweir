@@ -330,6 +330,23 @@ With **gRPC** on, requests with `Content-Type: application/grpc` (also with a su
 | Timeouts | The **Read** timeout bounds the time between two receipts of data; streams that stay quiet longer need a longer **Read** timeout (up to 3600 seconds) or a config rule for their paths |
 | gRPC-Web | `application/grpc-web` is not a gRPC request; it is proxied like any HTTP request |
 
+### Streaming
+
+In **Origins → Streaming**, add a policy, choose an exact bound host, methods and path, then preview with a sample request. Exact matches take priority over the longest segment prefix. `/events` covers `/events/live` and excludes `/eventstream`. Enter the effective path after rewrites. Internal endpoints, ACME, WebSocket upgrades and native gRPC keep their own handlers.
+
+| Preset | Method | Buffer request | Buffer response | Idle time |
+| --- | --- | --- | --- | --- |
+| SSE | GET | On | Off | 120 s |
+| AI generation | POST | On | Off | 300 s |
+| Bidirectional | POST | Off | Off | 300 s |
+| Custom | GET | On | On | 300 s |
+
+Presets are editable and start with cache bypass. Disabling either buffer requires bypass. The idle timeout applies between upstream reads or writes on both hops. Heartbeats can keep a stream alive. Connection establishment and slow-client limits stay separate. No total duration is set here.
+
+Keep request buffering for body inspection by CRS, body or form rules, matching API schema and GraphQL checks or extensions reading the body. JWT alone does not require it. Unbuffered responses cannot use body rewriting extensions. Separate cacheable GET/HEAD traffic from bypass policies. A cache expression or rewrite whose scope cannot be proven separate is treated as a conflict.
+
+Check `stream-policies-v1` on all active nodes and follow the revision receipts after saving. To revert, disable streaming, preview and save, then check new requests after the revision applies. Verify cached objects or purge the affected URLs before resuming cache reads. Clear policies before downgrading.
+
 ### PROXY protocol
 
 When an origin needs the visitor's address but does not read `X-Real-IP` or `X-Forwarded-For` (HAProxy, nginx with `proxy_protocol`, mail or other services that log addresses per connection), the nodes send a PROXY protocol header at the start of every origin connection.
@@ -404,6 +421,14 @@ Origins cannot point at special-purpose addresses.
 | Node | Applies the same list to configured addresses and to every DNS answer; special-purpose addresses in an answer are dropped, and when all are dropped the attempt fails with `address_forbidden` |
 | Allow list | Ranges are allowed in **System settings → Origin allow list**; saving publishes to every cluster, see [Origin allow list](system.en.md#origin-allow-list); `localhost` cannot be allowed |
 | Loop detection | Nodes send `CDN-Loop` (RFC 8586) to origins; a request that already carries the node's identifier gets 508 (`X-Edgeweir-Error: loop-detected`) |
+
+## Huawei Cloud OBS
+
+Select Huawei Cloud OBS on an origin. Use a lowercase, dot-free bucket name and select its public region. Every active node needs `origin-obs-v1`. The endpoint is fixed to `https://<bucket>.obs.<region>.myhuaweicloud.com:443` with system trust. Disable client certificates, gRPC, PROXY protocol and Host, SNI or port overrides.
+
+Grant read access only to the intended prefix. Enter the key pair and, for temporary credentials, the security token. Leave all three blank to retain the same credentials. Changing bucket or region requires a new pair. A prefix such as `public/` maps `/photo.jpg` to `public/photo.jpg`. A default object such as `index.html` enables `/` and a signed HEAD check. Automatic anonymous probes skip OBS. A 403 alone cannot identify an expired key.
+
+Only GET and HEAD are signed using [OBS header authentication](https://support.huaweicloud.com/api-obs/obs_04_0010.html). Object versions and response overrides vary the cache. Multiple origins in the same OBS group bypass caching. Wait for node acknowledgements and verify an uncached request before revoking the previous credential. To downgrade, explicitly replace or remove all OBS origins first. Cloning a site with OBS is refused.
 
 ## S3-compatible object storage
 

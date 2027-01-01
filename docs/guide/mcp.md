@@ -41,7 +41,7 @@
 
 缺少 `edgeweir:write` 时调用修改，`/mcp` 返回 403 `insufficient_scope`，客户端可重新请求授权。
 
-MCP 客户端不能调用：AccessKey、服务账号、扩展发布者密钥、MCP 设置、登录白名单、演示账号、初始化，以及只返回一次凭据的过程（`MCP_PROCEDURE_FORBIDDEN`）。
+MCP 客户端不能调用：网站诊断、AccessKey、服务账号、扩展发布者密钥、MCP 设置、登录白名单、演示账号、初始化，以及只返回一次凭据的过程（`MCP_PROCEDURE_FORBIDDEN`）。
 
 ## 工具
 

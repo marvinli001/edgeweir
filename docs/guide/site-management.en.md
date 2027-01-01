@@ -136,6 +136,14 @@ The overview and analytics views keep the time range in `?range=`.
 | "Tags" | The site's tags and the edit button, see [tags](#tags) |
 | "Updated" | When the site was last changed |
 
+### Site diagnostics
+
+Choose **Diagnose** in Overview or expand an access log row. Supply a concrete host for a wildcard, suffix or pattern. The passive run reads DNS, routing, rollout targets, certificate bindings, origin reports and request samples. It sends no request to an edge or origin. Select by method and time when request IDs repeat. An upstream 403 and an edge refusal have separate evidence. An unexplained 403 stays unknown. A cache MISS alone does not indicate a fault. Current policies do not establish which rules ran in the past.
+
+After checking the preview, confirm an active probe to test up to three configured edge addresses in distinct regions. A TLS handshake uses the actual SNI. Only a trusted matching certificate allows a HEAD request on an enabled HTTP health path. No credentials, query, body or redirect. This can generate traffic and logs. Private addresses require both outbound and origin approval. A step has three seconds, a run twenty. One run per site and host at a time.
+
+The JSON summary omits addresses, log references and raw evidence. Results expire within 24 hours, sooner at log expiry or when the domain binding is removed. Interrupted runs become unknown after the deadline and are never replayed automatically. [API](../reference/api/sites.en.md#sitesdiagnose)
+
 ### Launch check
 
 The "Launch check" card checks every 30 seconds; "Check again" at its top right checks at once. Each row links to the page that fixes it.
@@ -174,6 +182,34 @@ The "Launch check" card checks every 30 seconds; "Check again" at its top right 
 
 Enabling, disabling, tags and deleting complete for every site or change none (for example when one of the selected sites has been deleted meanwhile, `SITE_NOT_FOUND`).
 
+## Site templates
+
+Open **Sites → Site templates**. Create an empty template or select a source and its parts, capture the settings and save. Editing appends a version. Choose an older version to compare with the current one, copy it into a separate template or restore it as a new version. Editing and archiving leave sites unchanged. Archived history remains readable.
+
+Choose 1–100 targets, bind each dependency per site and preview. Expand a change for both values and counts. Omitted parts stay untouched. Lists are replaced, including an explicit empty list. Confirm removals, HSTS, disabling Host isolation, logging and access changes. Resolve blocked targets or explicitly deselect them and preview again within ten minutes. A target that cannot be backed up safely is blocked.
+
+**Run history** shows saved revisions, separate from node delivery. Resume interrupted runs or preview a failed site again and retry it. Reverting compares the original, applied and current values of each changed part. A later edit to a changed part stops the entire site's revert. Other parts stay as they are.
+
+| Part | Portable settings and limits |
+| --- | --- |
+| `cacheRules` | Actions, TTLs and simple conditions. One IP list reference becomes a slot. Complex expressions are excluded. |
+| `cacheKey` | Query policy, selected parameter names, device, Host isolation and slicing. Target header and cookie settings stay. |
+| `cacheTag` | Forwarding switch. |
+| `compression` | Codings, levels, sizes and approved MIME types. |
+| `https` | HTTPS options and HSTS. When certificates are required, preview and application both check that the target's certificates are current, loadable and cover its domains. Client certificate settings and excluded domains stay unchanged. |
+| `rules` | Site rules and body limit. Simple conditions with block, allow, close or origin selection. Lists and groups become slots. Custom headers, managed rules and other actions are excluded. |
+| `bulkRedirects` | Simple local paths only. No domains, external URLs or query parameters. |
+| `errorPages` | Interception, status, limited fixed text and placeholders or local redirects. No arbitrary HTML, scripts or external URLs. |
+| `waf` | Mode, paranoia level, score threshold, body limit and category overrides. Check catalog version and keep target exclusions. |
+| `protection` | Manual protection, CC and challenge parameters. Bind the target provider. Keep local text and credentials. No active bans. |
+| `accessControl` | Only allow and block list slots. Keep other controls including custom headers. |
+| `authRules` | Excluded entirely to avoid reading or persisting passwords, signing keys or ciphertext. |
+| `originSettings` | Balancing, timeouts, retries, protocols, connection reuse and streaming policies with an exact-domain slot. No addresses, origin credentials (including OBS), trust settings, health checks or session affinity. |
+| `logs` | Sampling and logging switches. Keep target request header names and JA3 logging and aggregation settings. |
+| `imageConvert` | Formats, quality, size and pixel limits. |
+| `markdown` | Switch and simple path prefixes. |
+| `aiCrawl` | Crawler actions, challenges, status and robots settings. Bind the target provider for interactive challenges. Keep response body and payment settings. |
+
 ## Copying settings
 
 1. Click "Copy settings" under **⋯** in the site page's header and choose the "Target sites"; or select the target sites in the site list, click "Copy settings" under "More" in the bar and choose the "Source site".
@@ -203,7 +239,7 @@ Enabling, disabling, tags and deleting complete for every site or change none (f
 | Access control | Site lists, hotlink protection, user agents, CORS, regions, WebSocket origins, security headers, encoded path exemptions | |
 | Access authentication | Every authentication rule; password hashes and signing keys are encrypted again for the target | |
 | Origin pool settings (no origins) | Load balancing, timeouts, keep-alive, origin protocol, gRPC, active health checks, session affinity, retries, WebSocket | The origins |
-| Log settings | The access log sample rate, logging blocked requests, the query string, request headers, the peer address and JA4 | |
+| Log settings | The access log sample rate, logging blocked requests, the query string, request headers, the peer address, JA3 logging and aggregation, and JA4 | |
 | Image format conversion | On or off, formats and qualities, source types, the size range and the most pixels | |
 | Markdown for Agents | On or off, include and exclude path prefixes | |
 

@@ -11,7 +11,7 @@ Regional probes, node metrics, scheduling addresses with backup IP levels, and s
 | Region | A geographic label for node groups and probes (for example East China), see [Regions](clusters.en.md#regions). |
 | Regional probe | A process running `edgeweir-node probe` in a region that probes every node's scheduling addresses from there. It runs no OpenResty and listens on no port. |
 | Prober | A regional probe, or a node with **Also probes** on. |
-| Scheduling address | A node address DNS and probes use, with a level: primary, backup 1, backup 2. |
+| Scheduling address | A node address DNS and probes use, with a level: primary 0 and up to ten backup levels. |
 | Node metrics | CPU, load, memory, egress bandwidth, and active connections from the node's heartbeat. |
 | Scheduling rule | A rule that acts on a cluster's DNS records by node metrics or probe results. |
 
@@ -168,7 +168,7 @@ The two rates are 0 in a node's first heartbeat. For a node in a container, CPU,
 
 ## Scheduling addresses and backup IPs
 
-The **Scheduling addresses** table in a node's details: **Address**, **Level** (Primary / Backup 1 / Backup 2), **Source** (Reported / Configured), **Reachability** (Reachable / Unreachable); the level DNS uses now is marked **In use**.
+The **Scheduling addresses** table in a node's details: **Address**, **Level** (Primary / Backup 1–10), **Source** (Reported / Configured), **Reachability** (Reachable / Unreachable); **Auto-selected** marks candidates based on probe results. Actual answers also depend on the line, rules and publication status.
 
 | Source | Addresses |
 | --- | --- |
@@ -178,7 +178,7 @@ The **Scheduling addresses** table in a node's details: **Address**, **Level** (
 Configure addresses:
 
 1. Open the node's details and click **Edit addresses** under **Scheduling addresses**.
-2. Click **Add address**, enter a single IP, and select its level. At most 8; a primary address is required.
+2. Click **Add address**, enter a single IP, and select its level. Up to 32 addresses, including a primary. Bulk edit accepts one IP and an optional level per line, e.g. `192.0.2.10 0`.
 3. Click **Save**. **Use reported addresses** clears every configured address.
 
 ### Nodes without a public address
@@ -206,14 +206,18 @@ Only results of enabled probes and of enabled nodes that still probe count.
 
 ### Level switching
 
+Edit the cluster to set the highest backup level (0–10, default 2). Zero allows primary only. Gaps such as 0/3/7 are valid. Existing lists without a primary keep their lowest level until edited. Auto DNS now selects A and AAAA independently. If only IPv6 fails, IPv4 stays on 0 while IPv6 can use 3. All reachable peers at the selected level answer. The preview assumes unmeasured addresses are reachable. Check the provider read-back and allow for the record TTL. Tier links still use a single lowest reachable level, preferring IPv4 within it.
+
+Before reducing the limit, review the affected nodes, DNS lines and backup rules, then move addresses explicitly. Before downgrading, export clusters, nodes and DNS bindings, including overrides. Reorder to levels 0–2 with at most eight addresses per node and override, restore the limit to 2, verify applied A/AAAA records at the authoritative server and compare an old reader with the export. Keep a database backup. Each listening port probes every address, up to 10,000 targets per round.
+
 | Case | Addresses DNS uses |
 | --- | --- |
 | Normal | The reachable addresses of the lowest level that has any |
 | Primary unreachable | The next level with a reachable address; back to primary once it is reachable again |
 | Every level unreachable | The node has no address; its line may fall below its minimum of healthy addresses and use its [backup node groups](dns.en.md#backup-node-groups); if still empty, the [mass removal protection](dns.en.md#mass-removal-protection) keeps the previous records |
-| A **Switch to backup IP** action in effect | At least backup 1; the higher of the two levels applies. Unchanged when the node has no reachable backup address |
+| A **Switch to backup IP** action in effect | Advance once from each family’s automatic level to its next reachable level. Unchanged when the node has no reachable backup address |
 
-A level change publishes the cluster's DNS revision (reason **Node health changed**) without another audit entry. **Target addresses** entered for a node in the DNS binding take precedence over scheduling addresses: on that line the node does not switch levels. **Manual** mode lists primary addresses only and does not follow reachability.
+Address health changes are audited under `node.address_health`. An unchanged DNS plan does not create a revision. **Target addresses** entered for a node in the DNS binding take precedence over scheduling addresses: on that line the node does not switch levels. **Manual** mode lists primary addresses only and does not follow reachability.
 
 Example: a node has `203.0.113.10` (primary) and `198.51.100.10` (backup 1). After most probers fail to reach `203.0.113.10` for 30 seconds, DNS answers with `198.51.100.10`; after `203.0.113.10` answers again for 60 seconds, DNS moves back.
 
@@ -352,7 +356,7 @@ Node metrics show **No data** when the node lacks `metrics-v1` or sent no heartb
 | --- | --- | --- |
 | Remove the node | A matching node leaves the records of the rule's line (every line with **All lines**), and with that `all.<cluster domain>` | — |
 | Switch to backup groups | When a node of the line's node group matches, the line answers with its backup node groups (the first with **Minimum healthy IPs**) | A line, with backup node groups |
-| Switch to backup IP | A matching node uses at least its backup 1 addresses on the rule's line (or every line) | A reachable backup address on the node |
+| Switch to backup IP | A matching node advances to the next reachable level per family on the rule's line (or every line) | A reachable backup address on the node |
 
 ### States and timing
 

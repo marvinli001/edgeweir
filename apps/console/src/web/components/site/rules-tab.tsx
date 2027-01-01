@@ -1,11 +1,17 @@
-import type { RuleDto, Site } from "@edgeweir/contract";
+import { JA3_FEATURE, type RuleDto, type Site } from "@edgeweir/contract";
 import { useQuery } from "@tanstack/react-query";
-import { GeoLocks } from "@/components/site/expression-editor";
+import { useState } from "react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/arc/dialog/dialog";
+import { ChallengeScope } from "@/components/challenge-select";
+import { InteractiveProviderCard } from "@/components/protection-settings";
+import { GeoLocks, Ja3Available } from "@/components/site/expression-editor";
 import { RulesEditor } from "@/components/site/rules/editor";
 import { ContentLock, LocksContext, type SiteFeatures } from "@/components/site/rules/labels";
 import { RulesBodyLimitCard } from "@/components/site/rules-body-limit-card";
+import { InteractiveChallengeCard } from "@/components/site/security-tab";
 import { QueryView } from "@/components/states";
 import { platformGeoLocks, siteGeoLocks } from "@/lib/geoip";
+import { m } from "@/lib/i18n";
 import { orpc } from "@/lib/orpc";
 
 /**
@@ -24,6 +30,11 @@ export function RulesTab({
   originGroups?: string[];
   site?: Site;
 }) {
+  const [editing, setEditing] = useState(false);
+  const protection = useQuery({
+    ...orpc.protection.get.queryOptions({ input: { id: siteId ?? "" } }),
+    enabled: editing && !!siteId,
+  });
   const query = useQuery(
     siteId
       ? orpc.rules.get.queryOptions({ input: { id: siteId } })
@@ -59,27 +70,56 @@ export function RulesTab({
   );
   return (
     <div className="flex flex-col gap-5">
-      <QueryView query={query}>
-        {(rules) =>
-          siteId ? (
-            <QueryView query={features}>
-              {(available) => (
-                <GeoLocks.Provider value={siteGeoLocks(available)}>
-                  {editor(rules, available)}
-                </GeoLocks.Provider>
-              )}
+      <ChallengeScope.Provider value={{ global: !siteId, edit: () => setEditing(true) }}>
+        <QueryView query={query}>
+          {(rules) =>
+            siteId ? (
+              <QueryView query={features}>
+                {(available) => (
+                  <GeoLocks.Provider value={siteGeoLocks(available)}>
+                    <Ja3Available.Provider value={available.ja3.available}>
+                      {editor(rules, available)}
+                    </Ja3Available.Provider>
+                  </GeoLocks.Provider>
+                )}
+              </QueryView>
+            ) : (
+              <QueryView query={nodes}>
+                {(list) => (
+                  <GeoLocks.Provider value={platformGeoLocks(list)}>
+                    <Ja3Available.Provider
+                      value={
+                        list.some((n) => n.status === "active") &&
+                        list.every(
+                          (n) => n.status !== "active" || n.supportedFeatures.includes(JA3_FEATURE),
+                        )
+                      }
+                    >
+                      {editor(rules)}
+                    </Ja3Available.Provider>
+                  </GeoLocks.Provider>
+                )}
+              </QueryView>
+            )
+          }
+        </QueryView>
+      </ChallengeScope.Provider>
+      <Dialog open={editing} onOpenChange={setEditing}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {siteId ? m.challenge_builtin_site_settings() : m.challenge_builtin_global_settings()}
+            </DialogTitle>
+          </DialogHeader>
+          {siteId ? (
+            <QueryView query={protection}>
+              {(data) => <InteractiveChallengeCard siteId={siteId} protection={data} />}
             </QueryView>
           ) : (
-            <QueryView query={nodes}>
-              {(list) => (
-                <GeoLocks.Provider value={platformGeoLocks(list)}>
-                  {editor(rules)}
-                </GeoLocks.Provider>
-              )}
-            </QueryView>
-          )
-        }
-      </QueryView>
+            <InteractiveProviderCard />
+          )}
+        </DialogContent>
+      </Dialog>
       {site ? <RulesBodyLimitCard site={site} /> : null}
     </div>
   );

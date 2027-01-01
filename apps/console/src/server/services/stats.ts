@@ -124,11 +124,11 @@ export async function ingestMinuteStats(
         auth_failures: s.authFailures ?? 0,
         image_bytes_saved: s.imageBytesSaved ?? 0,
         markdown_responses: s.markdownResponses ?? 0,
-        ...cleanDimensions(s.dimensions),
+        ...cleanDimensions(s.dimensions, s.requests),
       });
       continue;
     }
-    Object.assign(b, mergeDimensions(b, cleanDimensions(s.dimensions)));
+    Object.assign(b, mergeDimensions(b, cleanDimensions(s.dimensions, s.requests)));
     b.requests = addTrafficCounter(b.requests, s.requests);
     b.bytes_sent = addTrafficCounter(b.bytes_sent, s.bytesSent);
     b.bytes_received = addTrafficCounter(b.bytes_received, s.bytesReceived);
@@ -155,7 +155,7 @@ export async function ingestMinuteStats(
     insert into ${t} (minute, node_id, site_id, requests, bytes_sent, bytes_received, cache_hits, cache_misses, status_codes, top_urls, top_ips, waf_rules, logged_rules, ext_counters, auth_failures, image_bytes_saved, markdown_responses, ${dimensionList})
     select b.minute, ${node.id}::uuid, b.site_id, b.requests, b.bytes_sent, b.bytes_received,
            b.cache_hits, b.cache_misses, coalesce(b.status_codes, '{}'::jsonb), b.top_urls, b.top_ips, b.waf_rules, b.logged_rules,
-           b.ext_counters, b.auth_failures, b.image_bytes_saved, b.markdown_responses, ${dimensionList}
+           b.ext_counters, b.auth_failures, b.image_bytes_saved, b.markdown_responses, ${dimensionValues}
     from jsonb_to_recordset(${JSON.stringify([...buckets.values()])}::jsonb) as b(
       minute timestamptz, site_id uuid, requests bigint, bytes_sent bigint, bytes_received bigint,
       cache_hits bigint, cache_misses bigint, status_codes jsonb, top_urls jsonb, top_ips jsonb, waf_rules jsonb, logged_rules jsonb,
@@ -209,6 +209,14 @@ export async function ingestMinuteStats(
 }
 
 const dimensionList = sql.raw(DIMENSION_COLUMNS.join(", "));
+const dimensionValues = sql.join(
+  DIMENSION_COLUMNS.map((column) =>
+    column === "top_ja3" || column === "ja3_states"
+      ? sql`case when ${schema.site.aggregateJa3} then b.${sql.raw(column)} else '{}'::jsonb end`
+      : sql.raw("b." + column),
+  ),
+  sql`, `,
+);
 const dimensionTypes = sql.raw(
   DIMENSION_COLUMNS.map((c) => `${c} ${c.startsWith("challenges_") ? "bigint" : "jsonb"}`).join(
     ", ",
@@ -279,6 +287,18 @@ function mergeTop(left: Record<string, number>, right: Record<string, number>) {
 export interface ReportedL4MinuteStats {
   minute: Date;
   appId: string;
+  sourceRefused?: number;
+  listRefused?: number;
+  geoRefused?: number;
+  nodeRefused?: number;
+  ipRefused?: number;
+  capacityRefused?: number;
+  waitMs?: number;
+  udpDrops?: number;
+  relayFailures?: number;
+  directFallbacks?: number;
+  relayBytes?: number;
+
   connections: number;
   refused: number;
   peakConcurrent: number;
@@ -302,7 +322,24 @@ export async function ingestL4MinuteStats(
   const perApp = new Map<string, number>();
   for (const s of reported.slice(0, MAX_STATS_PER_REPORT)) {
     if (!UUID_RE.test(s.appId) || Number.isNaN(s.minute.getTime())) continue;
-    const counters = [s.connections, s.refused, s.peakConcurrent, s.bytesReceived, s.bytesSent];
+    const counters = [
+      s.connections,
+      s.refused,
+      s.peakConcurrent,
+      s.bytesReceived,
+      s.bytesSent,
+      s.sourceRefused ?? 0,
+      s.listRefused ?? 0,
+      s.geoRefused ?? 0,
+      s.nodeRefused ?? 0,
+      s.ipRefused ?? 0,
+      s.capacityRefused ?? 0,
+      s.waitMs ?? 0,
+      s.udpDrops ?? 0,
+      s.relayFailures ?? 0,
+      s.directFallbacks ?? 0,
+      s.relayBytes ?? 0,
+    ];
     if (!counters.every((n) => Number.isSafeInteger(n) && n >= 0)) continue;
     const appId = s.appId.toLowerCase();
     const minute = new Date(s.minute);
@@ -315,6 +352,17 @@ export async function ingestL4MinuteStats(
       continue;
     }
     b.connections = addTrafficCounter(b.connections, s.connections);
+    b.sourceRefused = addTrafficCounter(b.sourceRefused ?? 0, s.sourceRefused ?? 0);
+    b.listRefused = addTrafficCounter(b.listRefused ?? 0, s.listRefused ?? 0);
+    b.geoRefused = addTrafficCounter(b.geoRefused ?? 0, s.geoRefused ?? 0);
+    b.nodeRefused = addTrafficCounter(b.nodeRefused ?? 0, s.nodeRefused ?? 0);
+    b.ipRefused = addTrafficCounter(b.ipRefused ?? 0, s.ipRefused ?? 0);
+    b.capacityRefused = addTrafficCounter(b.capacityRefused ?? 0, s.capacityRefused ?? 0);
+    b.waitMs = addTrafficCounter(b.waitMs ?? 0, s.waitMs ?? 0);
+    b.udpDrops = addTrafficCounter(b.udpDrops ?? 0, s.udpDrops ?? 0);
+    b.relayFailures = addTrafficCounter(b.relayFailures ?? 0, s.relayFailures ?? 0);
+    b.directFallbacks = addTrafficCounter(b.directFallbacks ?? 0, s.directFallbacks ?? 0);
+    b.relayBytes = addTrafficCounter(b.relayBytes ?? 0, s.relayBytes ?? 0);
     b.refused = addTrafficCounter(b.refused, s.refused);
     b.peakConcurrent = Math.max(b.peakConcurrent, s.peakConcurrent);
     b.bytesReceived = addTrafficCounter(b.bytesReceived, s.bytesReceived);
@@ -328,23 +376,45 @@ export async function ingestL4MinuteStats(
     app_id: b.appId,
     connections: b.connections,
     refused: b.refused,
+    source_refused: b.sourceRefused ?? 0,
+    list_refused: b.listRefused ?? 0,
+    geo_refused: b.geoRefused ?? 0,
+    node_refused: b.nodeRefused ?? 0,
+    ip_refused: b.ipRefused ?? 0,
+    capacity_refused: b.capacityRefused ?? 0,
+    wait_ms: b.waitMs ?? 0,
+    udp_drops: b.udpDrops ?? 0,
+    relay_failures: b.relayFailures ?? 0,
+    direct_fallbacks: b.directFallbacks ?? 0,
+    relay_bytes: b.relayBytes ?? 0,
     peak_concurrent: b.peakConcurrent,
     bytes_received: b.bytesReceived,
     bytes_sent: b.bytesSent,
   }));
   const result = await db.execute<{ app_id: string }>(sql`
-    insert into ${t} (minute, node_id, app_id, connections, refused, peak_concurrent, bytes_received, bytes_sent)
-    select b.minute, ${node.id}::uuid, b.app_id, b.connections, b.refused, b.peak_concurrent, b.bytes_received, b.bytes_sent
+    insert into ${t} (minute, node_id, app_id, connections, refused, peak_concurrent, bytes_received, bytes_sent, source_refused, list_refused, geo_refused, node_refused, ip_refused, capacity_refused, wait_ms, udp_drops, relay_failures, direct_fallbacks, relay_bytes)
+    select b.minute, ${node.id}::uuid, b.app_id, b.connections, b.refused, b.peak_concurrent, b.bytes_received, b.bytes_sent, b.source_refused, b.list_refused, b.geo_refused, b.node_refused, b.ip_refused, b.capacity_refused, b.wait_ms, b.udp_drops, b.relay_failures, b.direct_fallbacks, b.relay_bytes
     from jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) as b(
       minute timestamptz, app_id uuid, connections bigint, refused bigint, peak_concurrent bigint,
-      bytes_received bigint, bytes_sent bigint)
+      bytes_received bigint, bytes_sent bigint, source_refused bigint, list_refused bigint, geo_refused bigint, node_refused bigint, ip_refused bigint, capacity_refused bigint, wait_ms bigint, udp_drops bigint, relay_failures bigint, direct_fallbacks bigint, relay_bytes bigint)
     join ${schema.l4App} on ${schema.l4App.id} = b.app_id and ${schema.l4App.clusterId} = ${node.clusterId}::uuid
     on conflict (minute, node_id, app_id) do update set
       connections = least(9007199254740991::numeric, ${t}.connections::numeric + excluded.connections),
       refused = least(9007199254740991::numeric, ${t}.refused::numeric + excluded.refused),
       peak_concurrent = greatest(${t}.peak_concurrent, excluded.peak_concurrent),
       bytes_received = least(9007199254740991::numeric, ${t}.bytes_received::numeric + excluded.bytes_received),
-      bytes_sent = least(9007199254740991::numeric, ${t}.bytes_sent::numeric + excluded.bytes_sent)
+      bytes_sent = least(9007199254740991::numeric, ${t}.bytes_sent::numeric + excluded.bytes_sent),
+      source_refused = least(9007199254740991::numeric, ${t}.source_refused::numeric + excluded.source_refused),
+      list_refused = least(9007199254740991::numeric, ${t}.list_refused::numeric + excluded.list_refused),
+      geo_refused = least(9007199254740991::numeric, ${t}.geo_refused::numeric + excluded.geo_refused),
+      node_refused = least(9007199254740991::numeric, ${t}.node_refused::numeric + excluded.node_refused),
+      ip_refused = least(9007199254740991::numeric, ${t}.ip_refused::numeric + excluded.ip_refused),
+      capacity_refused = least(9007199254740991::numeric, ${t}.capacity_refused::numeric + excluded.capacity_refused),
+      wait_ms = least(9007199254740991::numeric, ${t}.wait_ms::numeric + excluded.wait_ms),
+      udp_drops = least(9007199254740991::numeric, ${t}.udp_drops::numeric + excluded.udp_drops),
+      relay_failures = least(9007199254740991::numeric, ${t}.relay_failures::numeric + excluded.relay_failures),
+      direct_fallbacks = least(9007199254740991::numeric, ${t}.direct_fallbacks::numeric + excluded.direct_fallbacks),
+      relay_bytes = least(9007199254740991::numeric, ${t}.relay_bytes::numeric + excluded.relay_bytes)
     returning app_id
   `);
   // Persist billing windows in the same transaction as the batch cursor. Usage survives app deletion.

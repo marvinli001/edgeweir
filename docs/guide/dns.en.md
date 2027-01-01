@@ -64,7 +64,7 @@ Clusters may use different provider accounts and cluster domains. The **Cluster 
 | Resolution line | Default / China Telecom / China Unicom / China Mobile / Education network / Overseas, only those the account's provider supports | Default | `all.<cluster domain>` answers with this line's addresses on that resolution line, see [Records per resolution line](#records-per-resolution-line) |
 | Minimum healthy IPs | 1–64 | 1 | Below this many healthy addresses in the line's node group, the backup node groups answer |
 | Backup node groups | Other node groups of this cluster, at most 4, ordered | None | See [Backup node groups](#backup-node-groups) |
-| Target addresses | Up to 8 IPs per node, comma-separated | Empty (the node's scheduling addresses) | Replace the node's scheduling addresses on this line, without level switching; may be private, never loopback, link-local, multicast, or other special-purpose addresses |
+| Target addresses | Up to 32 IPs per node, comma-separated | Empty (the node's scheduling addresses) | Replace the node's scheduling addresses on this line, without level switching; may be private, never loopback, link-local, multicast, or other special-purpose addresses |
 
 A binding has at most 128 lines and 10,000 system-managed records. Two bindings with the same cluster domain in the same zone cannot share line names or the all-lines record name, and a line name cannot equal a CNAME prefix (old prefixes within 24 hours of a change included) (`DNS_BINDING_CONFLICT`).
 

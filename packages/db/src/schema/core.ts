@@ -80,6 +80,7 @@ export const cluster = pgTable("cluster", {
   name: text("name").notNull().unique(),
   description: text("description").notNull().default(""),
   /** HTTP and HTTPS ports the nodes listen on besides 80 and 443, sorted. */
+  l4RelayPool: jsonb("l4_relay_pool").$type<{ port: number; nodeIds: string[] }>(),
   extraHttpPorts: integer("extra_http_ports").array().notNull().default(sql`'{}'::integer[]`),
   extraHttpsPorts: integer("extra_https_ports").array().notNull().default(sql`'{}'::integer[]`),
   /** The client address setting; null is direct. */
@@ -370,7 +371,7 @@ export const nodeIp = pgTable(
      * use instead of the reported ones.
      */
     source: text("source").notNull().default("reported"),
-    /** Scheduling level of a configured address: 0 primary, 1 backup 1, 2 backup 2. */
+    /** Scheduling level of a configured address: 0 primary, positive levels are backups. */
     level: integer("level").notNull().default(0),
     createdAt: createdAt(),
   },
@@ -415,6 +416,8 @@ export const site = pgTable(
     logQuery: boolean("log_query").notNull().default(false),
     logHeaders: text("log_headers").array().notNull().default(sql`'{}'`),
     logPeer: boolean("log_peer").notNull().default(false),
+    logJa3: boolean("log_ja3").notNull().default(false),
+    aggregateJa3: boolean("aggregate_ja3").notNull().default(false),
     /**
      * WebP / AVIF conversion of cached images (contract `imageConvertSettings`,
      * image-convert-v1); `{}` means never set (off, the defaults).
@@ -694,6 +697,31 @@ export const siteDomain = pgTable(
   ],
 );
 
+export const siteDiagnostic = pgTable(
+  "site_diagnostic",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => site.id, { onDelete: "cascade" }),
+    domainId: uuid("domain_id")
+      .notNull()
+      .references(() => siteDomain.id, { onDelete: "cascade" }),
+    host: text("host").notNull(),
+    mode: text("mode").notNull(),
+    state: text("state").notNull().default("running"),
+    checks: jsonb("checks").$type<unknown[]>().notNull().default([]),
+    plan: jsonb("plan").notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index("site_diagnostic_created_idx").on(t.createdAt),
+    index("site_diagnostic_expires_idx").on(t.expiresAt),
+    index("site_diagnostic_site_idx").on(t.siteId, t.host),
+  ],
+);
+
 export const originPool = pgTable(
   "origin_pool",
   {
@@ -725,6 +753,7 @@ export const originPool = pgTable(
     protocol: text("protocol").notNull().default("http1"),
     /** Proxy gRPC requests over HTTP/2 end to end (protocol http2 only). */
     grpc: boolean("grpc").notNull().default(false),
+    streamPolicies: jsonb("stream_policies").$type<unknown[]>().notNull().default([]),
     /** Active health check (contract `activeHealthCheck`), kept while off; `{}` means the defaults. */
     activeHealthCheck: jsonb("active_health_check")
       .$type<Record<string, unknown>>()
@@ -785,6 +814,14 @@ export const origin = pgTable(
     credentialId: uuid("credential_id").references(() => originCredential.id, {
       onDelete: "set null",
     }),
+    obs: jsonb("obs").$type<{
+      bucket: string;
+      region: string;
+      prefix: string;
+      defaultObject: string;
+      credentialVersion: number;
+    }>(),
+    obsSecretEnvelope: text("obs_secret_envelope"),
     s3Region: text("s3_region").notNull().default(""),
     /** Path-style bucket; empty for virtual-hosted endpoints. */
     s3Bucket: text("s3_bucket").notNull().default(""),
@@ -914,6 +951,10 @@ export const nodeConfigStatus = pgTable("node_config_status", {
   /** applying | applied | failed */
   state: text("state").notNull().default("applying"),
   message: text("message").notNull().default(""),
+  tierProbes: jsonb("tier_probes")
+    .$type<{ id: string; host: string; port: number; upperNodeId: string; planVersion: string }[]>()
+    .notNull()
+    .default([]),
   dataPlaneHealthy: boolean("data_plane_healthy").notNull().default(false),
   appliedAt: timestamp("applied_at", { withTimezone: true }),
   reportedAt: timestamp("reported_at", { withTimezone: true }).defaultNow().notNull(),
@@ -1027,6 +1068,24 @@ export const serviceAccount = pgTable("service_account", {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
+
+/** Only the current revision is live. Legacy keys have no row (revision zero). */
+export const keyNetworkPolicy = pgTable(
+  "key_network_policy",
+  {
+    kind: text("kind").$type<"access" | "service">().notNull(),
+    keyId: text("key_id").notNull(),
+    revision: integer("revision").notNull(),
+    mode: text("mode").$type<"unrestricted" | "allow">().notNull(),
+    cidrs: text("cidrs").array().notNull(),
+    lastDeniedAt: timestamp("last_denied_at", { withTimezone: true }),
+    lastUnknownAt: timestamp("last_unknown_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kind, t.keyId, t.revision] }),
+    uniqueIndex("key_network_policy_current").on(t.kind, t.keyId),
+  ],
+);
 
 /** Keys of a service account; only the SHA-256 of a key is stored, shown once at creation. */
 export const serviceAccountKey = pgTable(
@@ -1223,6 +1282,8 @@ export const tierLatency = pgTable(
       .notNull()
       .references(() => node.id, { onDelete: "cascade" }),
     targetId: text("target_id").notNull(),
+    samples: jsonb("samples").$type<{ at: number; rttMs: number }[]>(),
+    family: integer("family"),
     /** 0 when no attempt connected. */
     rttMs: integer("rtt_ms").notNull(),
     ok: boolean("ok").notNull(),
@@ -1248,6 +1309,7 @@ export const tierSelection = pgTable("tier_selection", {
     .references(() => site.id, { onDelete: "cascade" }),
   /** off | smart | generic | regional | custom, as effective when chosen. */
   topology: text("topology").notNull(),
+  pathState: jsonb("path_state").$type<Record<string, unknown>>(),
   hops: jsonb("hops").$type<TierHopData[]>().notNull().default([]),
   /** The latency target the choice is for; "" for topologies without one. */
   targetId: text("target_id").notNull().default(""),

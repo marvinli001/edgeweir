@@ -21,6 +21,7 @@
 | [`rules.restore`](#rulesrestore) | `POST /sites/{id}/rules/{ruleId}/restore` | 写 |
 | [`rules.topLogged`](#rulestoplogged) | `GET /sites/{id}/rules/logged` | 读 |
 | [`rules.validate`](#rulesvalidate) | `POST /rules/validate` | 读 |
+| [`rules.simulate`](#rulessimulate) | `POST /sites/{id}/rules/simulate` | 读 |
 
 ### `rules.get`
 
@@ -133,6 +134,39 @@
 | 错误 | 状态 | 条件 |
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | 网站不存在 |
+
+### `rules.simulate`
+
+`POST /sites/{id}/rules/simulate` · 读
+
+运营者会话和有规则、日志读权限的 AccessKey 可用，演示账号、服务账号与 MCP 不可用。试算不保存、不发布、不回源，不执行扩展或 ModSecurity。不要发送 `Idempotency-Key`。每次一条样本，请求上限 64 KiB，合成正文上限 16 KiB（UTF-8）。
+
+```json
+{
+  "mode": "pipeline",
+  "source": {
+    "kind": "synthetic",
+    "sample": {
+      "host": "test.example", "method": "GET", "scheme": "http",
+      "rawPath": "/a%2Fb", "query": "k=one&k=two", "body": ""
+    }
+  },
+  "assumptions": { "admission": "pass", "bans": "pass" },
+  "candidate": {
+    "name": "deny", "enabled": true, "phase": "waf-custom",
+    "expression": "http.request.uri.path eq \"/a/b\"",
+    "action": { "kind": "block", "statusCode": 451 }
+  }
+}
+```
+
+- `single` 只判断条件，已停用规则也能试算。提供站点 `ruleId`、草稿或两者。`pipeline` 按阶段执行，每阶段先全局再站点。放行只结束当前 WAF 作用域，仍需检查限速。
+- `candidate` 接受完整站点规则（有 ID 则替换，无 ID 则追加），也接受 `{ "ruleId": "<uuid>", "enabled": false }`。新规则默认关闭。`baseRevision` 为集群修订号正整数，使用保留的规则和名单。省略或过期时使用最新发布配置。`revision` 表示实际试算版本，不能证明节点已应用。
+- 日志来源传 `source: { "kind": "log", "ref": "<entry.id>", "time": "<entry.time>" }`，两个字段取自本站日志查询。`observed` 单列历史状态码、规则 ID 与 `wafRuleIds`、`wafBlocked`。日志只有规范化路径，缺少编码前的原始 URI、正文和响应头。旧节点的空列可能表示未知。不重新查询 GeoIP。
+- `sampleOverrides` 和 `sample` 使用相同字段。还可传 `ip`、`peerIp`、`port`、`version`、`requestId`、Unix 秒 `timestamp`、`ja4`、`country`、`subdivision`、`asn`、`asName`、`headers`、`response: { "status": 200, "headers": {}, "cacheStatus": "MISS" }`。查询串不带问号，重复参数取首值。只填合成数据，拒绝认证头、Cookie 和 API 密钥头。
+- 未知字段省略，空字符串是实值。`unavailable` 将 `http.request.body.raw` 等字段标为 `missing`、`disabled`、`masked` 或 `truncated`。`assumptions` 可为 `admission`、`bans`、`auth`、`rate_limit`、`challenge` 等动态步骤指定 `pass` 或 `stop`。未知时分支推演。响应规则需要手填响应或试算生成的状态码，不自动使用历史响应。
+- 用 `firstDifference`、`differences`、`missingFields`、`overrides`、`limitations` 比较 `baseline` 和 `candidate`。每条轨迹至多 16 个分支，两条合计 256 步。先看 `truncated` 再解读差异。`continue` 表示模拟范围内没有终止动作，`unknown` 表示无法确定。轨迹仅供运营者查看。
+- 输入错误或携带幂等键返回 400，站点、规则或样本不可见返回 404，HTTP 请求体过大返回 413。旧服务没有该路由时返回 404。停用入口无需迁移或回滚策略。
 
 ### `rules.validate`
 
@@ -550,7 +584,8 @@
 | --- | --- | --- | --- | --- | --- |
 | `id` | path | uuid | 是 | — | 网站 ID |
 | `underAttack` | body | boolean | 否 | 省略时不变 | 网站的 Under Attack |
-| `underAttackChallenge` | body | enum | 否 | `cookie302` / `js` / `pow` / `captcha`；省略时不变 | Under Attack 的挑战类型 |
+| `underAttackChallenge` | body | enum | 否 | `cookie302` / `js` / `pow` / `captcha` / `managed`；省略时不变 | Under Attack 的挑战类型 |
+| `interactive` | body | object | 否 | 与 `provider` 互斥 | [节点内置交互验证](#节点内置交互验证) |
 | `passTtlSeconds` | body | integer | 否 | 300–86400；省略时不变 | 通行凭证有效期（秒） |
 | `powDifficulty` | body | integer | 否 | 8–24；省略时不变 | 工作量证明难度（前导零位数） |
 | `powHighDifficulty` | body | integer | 否 | 8–26，合并后不低于 `powDifficulty`；省略时不变 | 高难度工作量证明 |
@@ -614,6 +649,19 @@
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | 网站不存在 |
 
+### 节点内置交互验证
+
+以下请求体用于 `PATCH /sites/{id}/protection`。`PUT /settings/protection` 还须提供三个必填平台字段。
+
+```json
+{"interactive":{"provider":"builtin","kind":"rotate","alternative":"image"}}
+```
+
+- `interactive` 替换服务商。站点自动选择 `interactiveProvider: "site"`，可省略选择器或显式传 `site`。不能同时传同级 `provider`。服务商表单也可使用 `provider.kind: "builtin"` 和同结构的 `provider.interactive`。
+- `interactive` 内的 `provider` 固定为 `builtin`，`kind` 必填，取 `image`、`slider`、`click`、`rotate`。`alternative` 可选，取 `image`（新题型默认）或 `pow_high`（级别 4，图片的唯一备用方式和默认值）。额外字段、URL、密钥、低等级备用方式返回 400。整体省略保持原服务商。只传 `{"provider":{"kind":"builtin"}}` 恢复原图片。
+- 从 `provider.interactive` 或 `globalProvider.interactive` 读取规范化后的内置设置。`interactiveProvider: "builtin"` 始终强制使用原图片。替换服务商会清除被替换的密钥。仅更改选择器会保留本站原服务商。
+- 网站查 `sites.features` 的 `challengeV4.available`，全局查 `settings.protection` 的 `challengeV4Available`。每个受影响集群须有活动节点，且均支持 `challenge-v1`、`challenge-v3` 和 `challenge-v4`。能力不足返回 409 `NODE_CAPABILITY_REQUIRED`，设置不生效。相同设置不产生新修订，鉴权与审计沿用原接口。
+
 ### 托管挑战与验证码服务商
 
 | 字段 | 说明 |
@@ -621,7 +669,7 @@
 | `underAttackChallenge` | 网站与全局另可取 `managed`（托管挑战）；CC 级别与灰名单不接受 |
 | `interactiveProvider` | `PATCH /sites/{id}/protection`：`global`（默认，跟随全局）、`builtin`（内置图片验证码）、`site`（本站的 `provider`） |
 | `provider` | `PATCH /sites/{id}/protection` 为本站服务商，`PUT /settings/protection` 为全局服务商：`kind`（`builtin`、`turnstile`、`recaptcha_v2`、`recaptcha_v3`、`recaptcha_enterprise`、`tencent`、`aliyun`、`geetest`）、`siteKey`（1–128 个字母、数字、`_.-`，`builtin` 以外必填）、`minScore`（1–100，默认 50，`recaptcha_v3` 与 `recaptcha_enterprise`）、`projectId`（`recaptcha_enterprise` 必填）、`region`（`cn` / `sgp`）与 `prefix`（`aliyun`，`prefix` 必填）、`secret`（见下表；省略的字段保留同类服务商已保存的值） |
-| 响应 | `protection.*` 另有 `interactiveProvider`、`provider`、`globalProvider`，`settings.protection` 另有 `provider`：`{ kind, siteKey, minScore, projectId, region, prefix, secretSet, updatedAt }`，从不返回密钥 |
+| 响应 | `protection.*` 另有 `interactiveProvider`、`provider`、`globalProvider`，`settings.protection` 另有 `provider`：`{ kind, siteKey, minScore, projectId, region, prefix, interactive?, secretSet, updatedAt }`，从不返回密钥 |
 
 | `kind` | `secret` 字段 |
 | --- | --- |
@@ -651,6 +699,7 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 
 | 过程 | 方法与路径 | 权限 |
 | --- | --- | --- |
+| [`waf.catalog`](#wafcatalog) | `GET /sites/{id}/waf/catalog` | 读 |
 | [`waf.get`](#wafget) | `GET /sites/{id}/waf` | 读 |
 | [`waf.update`](#wafupdate) | `PATCH /sites/{id}/waf` | 写 |
 | [`waf.topRules`](#waftoprules) | `GET /sites/{id}/waf/rules` | 读 |
@@ -669,6 +718,30 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | 网站不存在 |
 
+### `waf.catalog`
+
+`GET /sites/{id}/waf/catalog` · 读
+
+读取对应网站的目录。响应含 `catalogVersion`（`crs-4.29.0-v1`）、`crsVersion`（`4.29.0`）、`modSecurityVersion`（`3.0.19`）、`availableModes` 和 `categories`。版本描述目录要求。可用档位取全部活动节点的交集。无活动节点或任一节点缺少 `modsecurity-v1` 或 `waf-categories-crs-4-29-0-v1` 时为空。观察另需 `waf-observe-crs-4-29-0-v1`。
+
+目录还返回网站 WAF 的 `updatedAt`。以相同网站设置下的全部继承为基准，`categoryDiff` 返回已保存覆盖的新增、移除、降级规则 ID 数组（`added`、`removed`、`downgraded`）。已保存的目录版本不匹配时返回 `null`。
+
+每项含 `category`、`levels`（从 PL1 到 PL4 各级新增规则 ID 数组）、`hits24h` 和 `lastHit`（近 24 小时近似规则命中数和最近统计桶时间，无数据为 `null`）。分类键为 `protocol`、`scanner`、`lfi`、`rfi`、`rce`、`generic`、`xss`、`sqli`、`session`。
+
+`waf.get` 与 `waf.update` 在有覆盖时返回 `categoryPolicy`。PATCH 省略字段保留原值。提交分类时必须回传读取时的 `updatedAt` 作为 `expectedUpdatedAt`（首次为 `null`），并完整替换 `overrides`。未列出的分类继承，空对象全部恢复。值限可用的 `standard`、`strict`、`observe`。对照[按分类](../../guide/waf.md#按分类)后提交，例如
+
+```json
+{
+  "expectedUpdatedAt": null,
+  "categoryPolicy": {
+    "catalogVersion": "crs-4.29.0-v1",
+    "overrides": { "sqli": "strict", "xss": "standard" }
+  }
+}
+```
+
+配置过期或缺少版本返回 `WAF_SETTINGS_CHANGED`，目录不匹配返回 `WAF_CATALOG_MISMATCH`，节点不支持返回 `WAF_CATEGORY_UNAVAILABLE`（均为 409）。重新读取配置与目录后再提交。未知分类和档位返回 400。
+
 ### `waf.update`
 
 `PATCH /sites/{id}/waf` · 写
@@ -686,7 +759,7 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 
 | 错误 | 状态 | 条件 |
 | --- | --- | --- |
-| `WAF_RULE_NOT_EXCLUDABLE` | 400 | `ruleIds` 含初始化与判定规则（901xxx、949xxx、959xxx、980xxx）；`data.ids` 为前 5 个，逗号分隔 |
+| `WAF_RULE_NOT_EXCLUDABLE` | 400 | `ruleIds` 含等级跳转等结构规则或初始化与判定规则（900xxx、901xxx、949xxx、959xxx、980xxx）；`data.ids` 为前 5 个，逗号分隔 |
 | `SITE_NOT_FOUND` | 404 | 网站不存在 |
 
 ### `waf.topRules`
@@ -699,7 +772,7 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 | `range` | query | enum | 否 | `1h` / `6h` / `24h` / `7d` / `30d`，默认 `24h` | 时间范围 |
 | `limit` | query | integer | 否 | 1–50，默认 `10` | 返回的规则数 |
 
-响应：`{ approximate: true, items: [{ ruleId, requests }] }`，按命中次数降序，近似值；只含检测规则，不含 901xxx、949xxx、959xxx、980xxx。
+响应：`{ approximate: true, items: [{ ruleId, requests }] }`，按命中次数降序，近似值；只含检测规则，不含 900xxx、901xxx、949xxx、959xxx、980xxx。
 
 | 错误 | 状态 | 条件 |
 | --- | --- | --- |
@@ -840,7 +913,7 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 | `statusCode` | integer | `429`（默认）或 `403` |
 | `limit` | integer | 1–100000，必填 |
 | `windowSeconds` | integer | 1–3600，必填 |
-| `key` | string | 计数键，默认 `ip.src`：`ip.src`、`http.host`、`tls.ja4`（`ja4-v1`）或 `http.request.headers.<名称>`（名称为 `[a-z0-9-]{1,64}`） |
+| `key` | string | 计数键，默认 `ip.src`：`ip.src`、`http.host`、`tls.ja3`（`ja3-v1`）、`tls.ja4`（`ja4-v1`）或 `http.request.headers.<名称>`（名称为 `[a-z0-9-]{1,64}`） |
 | `banSeconds` | integer | 可选；`0` 关闭，或 60–86400：超额后在网站范围封禁该地址（IPv4 /32、IPv6 /64，来源 `rule`，原因 `rate_limit`）这么多秒（`waf-v2`） |
 
 ### 规则版本对象
@@ -1001,5 +1074,5 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 | --- | --- | --- |
 | `path` | string | `""`（默认，整站）或以 `/` 开头的路径，最多 1024 字节，不含 `?`、`#`、空白与控制字符；按规范化后的路径匹配（`waf-v2`） |
 | `exact` | boolean | 默认 `false`（前缀匹配）；`true` 为精确匹配 |
-| `ruleIds` | `array<integer>` | 1–200 个不重复的 CRS 规则 ID（900000–999999），不能是 901xxx、949xxx、959xxx、980xxx |
+| `ruleIds` | `array<integer>` | 1–200 个不重复的 CRS 规则 ID（900000–999999），不能是结构规则或 900xxx、901xxx、949xxx、959xxx、980xxx |
 | `targets` | `array<string>` | 最多 16 个不重复的目标，默认 `[]`：`ARGS:<名称>`、`REQUEST_COOKIES:<名称>`（名称为 1–64 个 `A-Za-z0-9_.-[]`）或 `REQUEST_HEADERS:<名称>`（名称为 1–64 个 `A-Za-z0-9-`）（`waf-v2`） |

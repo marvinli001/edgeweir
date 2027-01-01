@@ -10,6 +10,7 @@ import { siteSecretBinding } from "../lib/site-secrets";
 import { caKeyBinding } from "../pki/store";
 import { ACME_DIRECTORY_KEY, acmeDirectoryBinding } from "./acme-directory";
 import { BOOTSTRAP_BINDING, BOOTSTRAP_KEY } from "./bootstrap";
+import { orderBinding } from "./certificate-worker";
 import {
   acmeAccountBinding,
   certificateAccountBinding,
@@ -26,6 +27,7 @@ import {
 } from "./external-probes";
 import { INTEGRATION_GRANT_BINDING, INTEGRATION_GRANT_KEY } from "./integration-authorization";
 import { channelBinding, SMTP_KEY, smtpBinding } from "./notification-delivery";
+import { obsSecretBinding } from "./obs";
 import { originClientKeyBinding } from "./origin-pki";
 import type { Executor } from "./revisions";
 import { sessionTicketKeyBinding } from "./session-ticket-keys";
@@ -49,6 +51,12 @@ export interface EnvelopeSetting {
 
 /** Every column that stores envelopes. A new one has to be added here (a test checks). */
 export const ENVELOPE_COLUMNS: EnvelopeColumn[] = [
+  {
+    table: schema.origin,
+    id: schema.origin.id,
+    column: schema.origin.obsSecretEnvelope,
+    binding: obsSecretBinding,
+  },
   {
     table: schema.originCredential,
     id: schema.originCredential.id,
@@ -114,6 +122,12 @@ export const ENVELOPE_COLUMNS: EnvelopeColumn[] = [
     id: schema.certificate.id,
     column: schema.certificate.accountEnvelope,
     binding: certificateAccountBinding,
+  },
+  {
+    table: schema.certificate,
+    id: schema.certificate.id,
+    column: schema.certificate.orderEnvelope,
+    binding: orderBinding,
   },
   {
     table: schema.acmeAccount,

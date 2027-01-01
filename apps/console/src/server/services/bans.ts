@@ -427,7 +427,7 @@ export async function deleteBan(db: Database, id: string, ctx: { actor: Actor })
       .from(schema.ipBan)
       .where(and(eq(schema.ipBan.id, id), active(now), isBan()))
       .for("update");
-    if (!row) fail("BAN_NOT_FOUND", "ban not found");
+    if (!row || row.source === "defense") fail("BAN_NOT_FOUND", "ban not found");
     const seq = await nextSeq(tx);
     await tx.update(schema.ipBan).set({ removedAt: now, seq }).where(eq(schema.ipBan.id, id));
     // A ban never distributed is lifted on the node that created it.

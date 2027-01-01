@@ -141,3 +141,21 @@ pg-boss 任务 `mitigation.evaluate` 每分钟检查所有已启用、正在保�
 | `authRules.failures` | `GET /sites/{id}/auth-rules/failures?range=…` | 鉴权失败数 |
 
 `range` 为 `1h`、`6h`、`24h`（默认）、`7d`、`30d`。字段见 [API 与端点](../reference/api/sites.md#自动缓解)。
+
+## 跨节点联防
+
+在网站的「攻击」页选择「跨节点联防」。每站一条策略，默认只观察。可限定已绑定的精确域名、路径或路径前缀及方法。按单 IP、规范化路径（不含查询串）、IPv4 /24 或 IPv6 /48、ASN、JA4 分别计数。缺失维度只计缺失量。节点须支持 `defense-v1`，自动处置至少需要两个活动节点。首次开启挑战会准备集群通行密钥。
+
+每 5 秒结算一次最近 10、30 或 60 秒的完整子桶，允许迟到 5 秒。连续 1–6 个窗口互不重叠。覆盖率按完整上报节点数除以活动节点数计算，最低 50%。已收总数达到阈值且非零贡献节点数达标时，缺报仍可触发。未达标且缺报、溢出、时钟异常、节点重启或修订变化时只观察。计数来自通过前置检查的入口请求，包含缓存命中，排除内部请求、预热、挑战资源、ACME 和上层转发。原始桶保留约 15 分钟，事件按安全日志期限保留。
+
+挑战仅对匹配的 GET/HEAD HTML 请求生效。单 IP 封禁作用于整个网站。每站最多 32 个同时动作，持续 60–1800 秒，到期退出，再冷却 10–3600 秒。节点断联时按本地截止时间解除。暂停会撤回该站联防处置，单独撤回只解除该事件。人工封禁和其他规则继续独立生效。降级前暂停并等待节点同步或动作到期。
+
+### API
+
+使用 AccessKey 调用 `GET /api/v1/sites/{id}/defense` 查看策略、修订和事件。`PUT` 同路径提交 `expectedRevision`（首次为 null）及 `settings`。例如：
+
+```json
+{"expectedRevision":null,"settings":{"dimension":"path","windowSeconds":10,"threshold":100,"minNodes":2,"action":"challenge","ttlSeconds":300}}
+```
+
+`POST …/defense/pause` 提交 `expectedRevision` 和 `paused`。`POST …/defense/events/{eventId}/revoke` 提交 `{"owner":"defense"}`。收到 409 `DEFENSE_CONFLICT` 时重新读取并核对修订、域名、动作状态和节点能力。

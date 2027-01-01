@@ -1,4 +1,5 @@
 import { decodeNodeConfig } from "@edgeweir/config-compiler";
+import { BUILTIN_CHALLENGE_FEATURES } from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
 import { eq, isNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -299,5 +300,163 @@ describe("interactive challenge providers", async () => {
     expect((await config()).requiredFeatures).toEqual(
       expect.arrayContaining(["challenge-v1", "challenge-v3"]),
     );
+  });
+
+  const supported = [...BUILTIN_CHALLENGE_FEATURES];
+  const change = (kind: "slider" | "click" | "rotate" | "image") =>
+    admin.protection.update({ id: siteId, interactive: { provider: "builtin", kind } });
+
+  it("07a rejects absent or mixed support, signs no credentials and keeps level four", async () => {
+    const dormant = await rpcError(
+      admin.protection.update({
+        id: builtinSiteId,
+        provider: { kind: "builtin", interactive: { provider: "builtin", kind: "rotate" } },
+      }),
+    );
+    expect(dormant.code).toBe("NODE_CAPABILITY_REQUIRED");
+    const before = await revision();
+    expect((await rpcError(change("slider"))).code).toBe("NODE_CAPABILITY_REQUIRED");
+    await ctx.db.insert(schema.node).values([
+      { clusterId, name: "capable", supportedFeatures: supported },
+      { clusterId, name: "legacy", supportedFeatures: ["challenge-v1", "challenge-v3"] },
+    ]);
+    expect((await admin.sites.features({ id: siteId })).challengeV4.available).toBe(false);
+    expect(await rpcError(change("click"))).toMatchObject({
+      status: 409,
+      code: "NODE_CAPABILITY_REQUIRED",
+    });
+    expect(await revision()).toBe(before);
+    expect((await admin.protection.get({ id: siteId })).provider.kind).toBe("tencent");
+    await ctx.db
+      .update(schema.node)
+      .set({ supportedFeatures: supported })
+      .where(eq(schema.node.clusterId, clusterId));
+    await admin.protection.update({
+      id: siteId,
+      underAttackChallenge: "captcha",
+      cc: { enabled: true, maxLevel: "captcha" },
+    });
+    for (const kind of ["slider", "click", "rotate"] as const) {
+      const saved = await change(kind);
+      expect(saved.provider).toMatchObject({
+        kind: "builtin",
+        secretSet: false,
+        interactive: { provider: "builtin", kind, alternative: "image" },
+      });
+      const current = await config();
+      expect(current.requiredFeatures).toContain("challenge-v4");
+      expect(current.sites.find((s) => s.id === siteId)?.protection).toMatchObject({
+        underAttackChallenge: "captcha",
+        cc: { maxLevel: "captcha" },
+        interactive: { kind: "builtin", builtinKind: kind, alternative: "image", credentialId: "" },
+      });
+      const row = (await rows()).find((r) => r.siteId === siteId);
+      expect(row?.secretEnvelope).toBeNull();
+      expect(
+        await nodeProviderSecrets(ctx.db, ctx.masterKey, clusterId, [row?.id ?? ""], noLog),
+      ).toEqual([]);
+      const rev = await revision();
+      await change(kind);
+      expect(await revision()).toBe(rev);
+    }
+  });
+
+  it("07b applies the global choice only to followers and rechecks admission", async () => {
+    const platform = {
+      underAttack: false,
+      underAttackChallenge: "js",
+      eventRetentionDays: 30,
+    } as const;
+    const setGlobal = () =>
+      admin.settings.setProtection({
+        ...platform,
+        interactive: { provider: "builtin", kind: "click", alternative: "pow_high" },
+      });
+    const near = await revision();
+    expect((await rpcError(setGlobal())).code).toBe("NODE_CAPABILITY_REQUIRED");
+    expect((await admin.settings.protection()).provider.kind).toBe("turnstile");
+    await ctx.db
+      .insert(schema.node)
+      .values({ clusterId: otherClusterId, name: "remote", supportedFeatures: supported });
+    expect((await setGlobal()).challengeV4Available).toBe(true);
+    expect(await revision()).toBe(near);
+    expect(
+      (await config(otherClusterId)).sites.find((s) => s.id === farSiteId)?.protection?.interactive,
+    ).toMatchObject({ kind: "builtin", builtinKind: "click", alternative: "pow_high" });
+    const [old] = await ctx.db
+      .insert(schema.node)
+      .values({
+        clusterId,
+        name: "too-old",
+        status: "disabled",
+        supportedFeatures: ["challenge-v1", "challenge-v3"],
+      })
+      .returning();
+    expect((await rpcError(admin.nodes.enable({ id: old?.id ?? "" }))).code).toBe(
+      "NODE_CAPABILITY_REQUIRED",
+    );
+    expect(
+      (await config()).sites.find((s) => s.id === builtinSiteId)?.protection?.interactive,
+    ).toBeUndefined();
+    await admin.settings.setProtection({ ...platform, provider: { kind: "builtin" } });
+    expect((await config(otherClusterId)).requiredFeatures).not.toContain("challenge-v4");
+  });
+
+  it("blocks promotion when a stable node loses puzzle support", async () => {
+    const group = await admin.nodeGroups.create({ clusterId, name: "preview", isCanary: true });
+    await ctx.db.insert(schema.node).values({
+      clusterId,
+      name: "preview-edge",
+      nodeGroupId: group.id,
+      lastSeenAt: new Date(),
+      supportedFeatures: supported,
+    });
+    const policy = {
+      id: clusterId,
+      enabled: true,
+      windowSeconds: 300,
+      autoPromote: false,
+      errorRatioMultiplier: 2,
+      errorRatioFloor: 0.05,
+      minRequests: 10,
+    };
+    await admin.clusters.setRolloutPolicy(policy);
+    await change("click");
+    const candidate = await revision();
+    expect((await admin.clusters.rollout({ id: clusterId })).candidateRevision).toBe(candidate);
+    const features = (supportedFeatures: string[]) =>
+      ctx.db.update(schema.node).set({ supportedFeatures }).where(eq(schema.node.name, "legacy"));
+    await features(["challenge-v1", "challenge-v3"]);
+    expect((await rpcError(admin.clusters.promoteRollout({ id: clusterId }))).code).toBe(
+      "NODE_CAPABILITY_REQUIRED",
+    );
+    await features(supported);
+    await admin.clusters.promoteRollout({ id: clusterId });
+    await admin.clusters.setRolloutPolicy({ ...policy, enabled: false });
+  });
+
+  it("07c accepts the public PATCH, refuses weak alternatives and permits recovery after capability loss", async () => {
+    const { key } = await admin.accessKeys.create({ name: "puzzles", scope: "write" });
+    const patch = (alternative: string) =>
+      app.request(`${origin}/api/v1/sites/${siteId}/protection`, {
+        method: "PATCH",
+        headers: { "x-api-key": key, "content-type": "application/json" },
+        body: JSON.stringify({ interactive: { provider: "builtin", kind: "slider", alternative } }),
+      });
+    expect((await patch("pow")).status).toBe(400);
+    expect((await patch("pow_high")).status).toBe(200);
+    expect((await admin.protection.get({ id: siteId })).provider.interactive?.alternative).toBe(
+      "pow_high",
+    );
+    await ctx.db
+      .update(schema.node)
+      .set({ supportedFeatures: ["challenge-v1", "challenge-v3"] })
+      .where(eq(schema.node.clusterId, clusterId));
+    expect((await rpcError(change("rotate"))).code).toBe("NODE_CAPABILITY_REQUIRED");
+    await change("image");
+    expect((await config()).requiredFeatures).not.toContain("challenge-v4");
+    expect(
+      (await config()).sites.find((s) => s.id === siteId)?.protection?.interactive,
+    ).toBeUndefined();
   });
 });

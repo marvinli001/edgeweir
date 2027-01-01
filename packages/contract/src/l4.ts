@@ -1,6 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { isoDateTime, originAddress, port, revision, uuid } from "./schemas";
+import { cidr, isoDateTime, originAddress, port, revision, uuid } from "./schemas";
 import { cnamePrefixInput, cnamePrefixState } from "./unknown-hosts";
 
 /** Ports layer-4 applications and port pools may use. */
@@ -37,6 +37,53 @@ const l4Protocol = z.enum(["tcp", "udp"]);
 /** `both` counts for TCP and UDP. */
 const portPoolProtocol = z.enum(["tcp", "udp", "both"]);
 
+const limit = z.number().int().min(0).max(10_000_000);
+const bytes = z.number().int().min(0).max(4_294_967_295);
+const action = z.enum(["allow", "deny"]);
+const geo = z.strictObject({
+  mode: action,
+  countries: z
+    .array(z.string().regex(/^[A-Z]{2}$/))
+    .min(1)
+    .max(249),
+  unknown: action.default("deny"),
+  missingDatabase: action.default("deny"),
+});
+const access = z.strictObject({
+  maxConnections: limit.default(0),
+  newConnectionsPerSecond: limit.max(1_000_000).default(0),
+  trustedProxyCidrs: z.array(cidr).max(64).default([]),
+  geo: geo.optional(),
+});
+const bandwidth = z
+  .strictObject({
+    uploadBytesPerSecond: bytes.default(0),
+    uploadBurst: bytes.default(0),
+    downloadBytesPerSecond: bytes.default(0),
+    downloadBurst: bytes.default(0),
+  })
+  .refine(
+    (b) =>
+      (b.uploadBytesPerSecond > 0 || b.uploadBurst === 0) &&
+      (b.downloadBytesPerSecond > 0 || b.downloadBurst === 0),
+  );
+const relay = z
+  .strictObject({
+    mode: z.enum(["auto", "fixed"]),
+    nodeId: uuid.optional(),
+    fallback: z.enum(["directAllowed", "relayRequired"]),
+  })
+  .refine((r) => (r.mode === "fixed") === !!r.nodeId);
+const relayPool = z.strictObject({ port: l4Port, nodeIds: z.array(uuid).max(32) });
+const enhancements = {
+  access: access.nullable().optional(),
+  bandwidth: bandwidth.nullable().optional(),
+  relay: relay.nullable().optional(),
+};
+export type L4RelayPool = z.infer<typeof relayPool>;
+export type L4Access = z.infer<typeof access>;
+export type L4Bandwidth = z.infer<typeof bandwidth>;
+
 /** A range of ports, inclusive. */
 const portPool = z
   .object({ protocol: portPoolProtocol, from: l4Port, to: l4Port })
@@ -52,11 +99,14 @@ const portPool = z
  * (L4_PORT_IN_USE).
  */
 export const portPoolsInput = z.object({
+  relayPool: relayPool.nullable().optional(),
   clusterId: uuid,
   pools: z.array(portPool).max(MAX_PORT_POOLS),
 });
 
 const clusterPortPools = z.object({
+  relayPool: relayPool.nullable().optional(),
+  l4Features: z.array(z.string()).optional(),
   clusterId: uuid,
   /** Sorted by first port, then protocol. */
   pools: z.array(
@@ -140,6 +190,7 @@ const fields = {
 };
 
 export const l4AppCreateInput = z.object({
+  ...enhancements,
   clusterId: uuid,
   name: fields.name,
   protocol: fields.protocol,
@@ -165,6 +216,7 @@ export const l4AppCreateInput = z.object({
 
 /** Changes the fields given; `origins` replaces the list. */
 export const l4AppUpdateInput = z.object({
+  ...enhancements,
   id: uuid,
   /** Optimistic concurrency: the `updatedAt` last read (UPDATED_AT_MISMATCH). */
   expectedUpdatedAt: isoDateTime.optional(),
@@ -204,6 +256,7 @@ const l4Origin = z.object({
 });
 
 const l4App = z.object({
+  ...enhancements,
   id: uuid,
   clusterId: uuid,
   clusterName: z.string(),
@@ -278,6 +331,21 @@ const l4Counters = {
 };
 
 const l4Stats = z.object({
+  diagnostics: z
+    .object({
+      sourceRefused: z.number().int(),
+      listRefused: z.number().int(),
+      geoRefused: z.number().int(),
+      nodeRefused: z.number().int(),
+      ipRefused: z.number().int(),
+      capacityRefused: z.number().int(),
+      waitMs: z.number().int(),
+      udpDrops: z.number().int(),
+      relayFailures: z.number().int(),
+      directFallbacks: z.number().int(),
+      relayBytes: z.number().int(),
+    })
+    .optional(),
   appId: uuid,
   from: isoDateTime,
   to: isoDateTime,

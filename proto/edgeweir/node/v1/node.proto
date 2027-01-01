@@ -56,6 +56,10 @@ service NodeService {
   // by sequence. Bans never travel in NodeConfig and never create a
   // revision. Added in v0.9.0 (feature bans-v1).
   rpc GetBans(GetBansRequest) returns (GetBansResponse);
+  // Full defense-v1 snapshot. Omission revokes an earlier action.
+  rpc GetDefense(GetDefenseRequest) returns (GetDefenseResponse);
+  // One immutable five-second bucket, including empty buckets.
+  rpc ReportDefense(ReportDefenseRequest) returns (ReportDefenseResponse);
   // ReportBans uploads bans the node created itself (automatic mitigation).
   // Idempotent: the console keys them by (node, site, cidr). Added in v0.9.0.
   rpc ReportBans(ReportBansRequest) returns (ReportBansResponse);
@@ -490,6 +494,9 @@ message ReportStatusResponse {
   // Empty when it has no public address. The node reports where it is in
   // the next ReportStatusRequest.location.
   string locate_address = 8;
+  // tier-path-v1: private to this node, expires after 90s without a heartbeat.
+  // At most three upper tiers, plus configured origin targets.
+  repeated TierLatencyTarget tier_probes = 9;
 }
 
 // MinuteStats is traffic of one site during one minute on one node.
@@ -562,6 +569,10 @@ message MinuteStats {
   // failed (a wrong or rejected answer), escalated (a managed challenge
   // turned interactive) or fallback (a provider replaced by the built-in
   // image captcha). Added in v1.9.0 (feature challenge-v3).
+  // challenge-v4 adds slider, click and rotate. failed counts wrong answers
+  // only; fallback counts switches to the alternative. Additional outcomes:
+  // expired, used, unsupported, overload, error, alternative (user request),
+  // solve_ms (sum of elapsed milliseconds for successful solutions).
   map<string, uint64> challenge_outcomes = 28;
   // Requests that claimed a crawler of NodeConfig.ai_crawlers, per crawler
   // and verification, at most 256. Added in v1.9.0 (feature ai-crawlers-v1).
@@ -580,6 +591,10 @@ message MinuteStats {
   // Extension counters and faults of the site by "<id>.<name>" (counters
   // declared by the manifest, and "<id>.faults"). Added in v1.9.0.
   map<string, uint64> ext_counters = 60;
+  // Only with Site.aggregate_ja3. Approximate, at most 50 present digests.
+  repeated TopCounter top_ja3 = 82;
+  // Exact request counts by AccessLog.ja3_state, including requests without a digest.
+  map<string, uint64> ja3_states = 83;
 }
 
 // CrawlerCounter is a minute of one crawler's requests on a node.
@@ -709,6 +724,17 @@ message L4MinuteStats {
   // connection or session ends, and at least once a minute for long ones).
   uint64 bytes_received = 6;
   uint64 bytes_sent = 7;
+  uint64 source_refused = 8;
+  uint64 list_refused = 9;
+  uint64 geo_refused = 10;
+  uint64 node_refused = 11;
+  uint64 ip_refused = 12;
+  uint64 capacity_refused = 13;
+  uint64 wait_ms = 14;
+  uint64 udp_drops = 15;
+  uint64 relay_failures = 16;
+  uint64 direct_fallbacks = 17;
+  uint64 relay_bytes = 18;
 }
 
 // ReportStatsV2Response acknowledges the sequence (or returns the durable cursor).
@@ -734,6 +760,7 @@ message OriginCredential {
   uint64 version = 2;
   string access_key_id = 3;
   string secret_access_key = 4;
+  string security_token = 5;
 }
 
 // GetOriginCredentialsResponse carries the credentials the node may use.
@@ -977,6 +1004,11 @@ message AccessLog {
   // Bounded, redacted API endpoint template and check outcomes (api-security-v1).
   // No query values, headers, credentials or body data.
   string api_security_json = 43;
+  // Only with Site.log_ja3. Lowercase 32-hex digest iff state is present.
+  string ja3 = 44;
+  // present, notApplicable (plaintext), unsupported, incomplete or disabled.
+  // Empty from older nodes. Missing values never enter rate limit buckets.
+  string ja3_state = 45;
   // Requests the edge fetched through the tiered cache: the upper tier's
   // node id and cache status ("<id> HIT"), "origin" when it fell back to
   // the origins; "" otherwise (cache hits included). Added in v1.9.0.
@@ -1240,6 +1272,23 @@ message TierLatency {
   uint32 rtt_ms = 2;
   bool ok = 3;
   google.protobuf.Timestamp measured_at = 4;
+  // Empty for legacy measurements. TCP samples are oldest first over five minutes.
+  string plan_version = 5;
+  string upper_node_id = 6;
+  uint32 address_family = 7;
+  uint32 attempts = 8;
+  uint32 successes = 9;
+  uint32 latency_p50_ms = 10;
+  double jitter_ms = 11;
+  double failure_ratio = 12;
+  repeated TierProbeSample samples = 13;
+}
+
+// TierProbeSample is one TCP connection attempt, never a cache response.
+message TierProbeSample {
+  google.protobuf.Timestamp measured_at = 1;
+  // Zero denotes failure, never a timed sample.
+  uint32 rtt_ms = 2;
 }
 
 // GetExtensionPackageRequest names a package by digest.
@@ -1315,3 +1364,59 @@ message ExtensionStatus {
   // hex). The entire object including receipts is at most 64 KiB.
   string details_json = 8;
 }
+
+// DefenseRule identifies one site's exact counters in one membership epoch.
+message DefenseRule {
+  string site_id = 1;
+  string revision = 2;
+  string epoch = 3;
+  string dimension = 4;
+  string host = 5;
+  string path = 6;
+  bool prefix = 7;
+  repeated string methods = 8;
+  uint64 config_revision = 9;
+}
+
+// DefenseAction is a scoped challenge. IP blocks travel through GetBans.
+message DefenseAction {
+  string id = 1;
+  string site_id = 2;
+  string revision = 3;
+  string value = 4;
+  int64 expires_unix = 5;
+  string owner = 6;
+}
+
+// GetDefenseRequest acknowledges actions installed in the data plane.
+message GetDefenseRequest {
+  repeated string applied_ids = 1;
+}
+
+// GetDefenseResponse replaces the previous generation, including on reset.
+message GetDefenseResponse {
+  uint64 generation = 1;
+  repeated DefenseRule rules = 2;
+  repeated DefenseAction actions = 3;
+  int64 server_unix = 4;
+}
+
+// ReportDefenseRequest is a single bounded shard in v1, never a delta.
+message ReportDefenseRequest {
+  string site_id = 1;
+  string revision = 2;
+  string epoch = 3;
+  string boot_id = 4;
+  uint64 sequence = 5;
+  uint32 shard = 6;
+  int64 start_unix = 7;
+  int64 sent_unix = 8;
+  map<string, uint32> counts = 9;
+  bool complete = 10;
+  bool overflow = 11;
+  uint64 config_revision = 12;
+  uint32 missing = 13;
+}
+
+// ReportDefenseResponse acknowledges storage or a retired bucket.
+message ReportDefenseResponse {}

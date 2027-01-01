@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -45,6 +46,9 @@ export const certificate = pgTable("certificate", {
     onDelete: "set null",
   }),
   lastError: text("last_error").notNull().default(""),
+  orderEnvelope: text("order_envelope").notNull().default(""),
+  orderUncertain: boolean("order_uncertain").notNull().default(false),
+  batchItemId: uuid("batch_item_id"),
   operationStartedAt: timestamp("operation_started_at", { withTimezone: true }),
   /** When to ask the CA for its suggested renewal window again (ARI, RFC 9773). */
   renewalInfoAt: timestamp("renewal_info_at", { withTimezone: true }),
@@ -110,4 +114,62 @@ export const dnsChallengeLease = pgTable(
   (t) => [
     uniqueIndex("dns_challenge_attempt_uq").on(t.certificateId, t.operationStartedAt, t.token),
   ],
+);
+
+export const certificateBatch = pgTable(
+  "certificate_batch",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    siteId: uuid("site_id").notNull(),
+    creator: text("creator").notNull(),
+    requestKey: uuid("request_key").notNull(),
+    digest: text("digest").notNull(),
+    revision: text("revision").notNull(),
+    grouping: text("grouping").$type<"perDomain" | "siteSan" | "manual">().notNull(),
+    bind: boolean("bind").notNull(),
+    supervised: boolean("supervised").notNull(),
+    previous: text("previous").array().notNull(),
+    replaceIds: text("replace_ids").array().notNull(),
+    total: integer("total").notNull(),
+    createdAt: now(),
+  },
+  (t) => [uniqueIndex("certificate_batch_key").on(t.creator, t.requestKey)],
+);
+
+export const certificateBatchItem = pgTable(
+  "certificate_batch_item",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => certificateBatch.id),
+    certificateId: uuid("certificate_id"),
+    names: text("names").array().notNull(),
+    lines: integer("lines").array().notNull(),
+    status: text("status").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    error: text("error").notNull().default(""),
+    retryAt: timestamp("retry_at", { withTimezone: true }),
+    revision: integer("revision"),
+    confirmed: integer("confirmed").notNull().default(0),
+    targets: integer("targets").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index("certificate_batch_queue").on(t.status, t.retryAt),
+    index("certificate_batch_items").on(t.batchId),
+  ],
+);
+
+export const certificateBudget = pgTable(
+  "certificate_budget",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    keys: text("keys").array().notNull(),
+    createdAt: now(),
+  },
+  (t) => [index("certificate_budget_time").on(t.createdAt)],
 );

@@ -18,9 +18,17 @@ import { md5Hex, sha1Hex, sha256Hex } from "./digest.ts";
 import { ipMatches } from "./ip.ts";
 import { controlCharacter, MAX_VALUE_BYTES } from "./language.ts";
 import { type Expression, ExpressionError } from "./model.ts";
+import { usesJa3 } from "./parser.ts";
 import { compilePattern } from "./patterns.ts";
 
 type Request = Record<string, string | number | boolean>;
+
+export const JA3_PATTERN = /^[0-9a-f]{32}$/;
+
+function missingJa3(expression: Expression, request: Request) {
+  const digest = request["tls.ja3"];
+  return (typeof digest !== "string" || !JA3_PATTERN.test(digest)) && usesJa3(expression);
+}
 
 const BODY_RAW = "http.request.body.raw";
 const CONTENT_TYPE = "http.request.headers.content-type";
@@ -115,6 +123,7 @@ function evaluateNode(e: Expression, request: Request): string | number | boolea
 
 /** Evaluates a value expression to the string the node computes (UTF-8 decoded). */
 export function evaluateValue(expression: Expression, request: Request): string {
+  if (missingJa3(expression, request)) return "";
   return fromBytes(String(evaluateNode(expression, request)));
 }
 
@@ -124,6 +133,7 @@ export function evaluateValue(expression: Expression, request: Request): string 
  * or a control character.
  */
 export function evaluateHeaderValue(expression: Expression, request: Request): string | null {
+  if (missingJa3(expression, request)) return null;
   let value: string;
   try {
     value = String(evaluateNode(expression, request));
@@ -139,11 +149,19 @@ export function evaluate(
   request: Request,
   lists: Record<string, string[]> = {},
 ): boolean {
-  const e = expression;
+  // An unavailable fingerprint must not turn a negated comparison into a match.
+  return !missingJa3(expression, request) && evaluateCondition(expression, request, lists);
+}
+
+function evaluateCondition(
+  e: Expression,
+  request: Request,
+  lists: Record<string, string[]>,
+): boolean {
   if (e.op === "literal") return e.value === "true";
-  if (e.op === "and") return e.children.every((c) => evaluate(c, request, lists));
-  if (e.op === "or") return e.children.some((c) => evaluate(c, request, lists));
-  if (e.op === "not") return !evaluate(e.children[0] as Expression, request, lists);
+  if (e.op === "and") return e.children.every((c) => evaluateCondition(c, request, lists));
+  if (e.op === "or") return e.children.some((c) => evaluateCondition(c, request, lists));
+  if (e.op === "not") return !evaluateCondition(e.children[0] as Expression, request, lists);
   if (e.op === "call") return evaluateNode(e, request) === true;
   const actual =
     e.field === ""

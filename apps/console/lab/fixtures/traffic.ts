@@ -581,6 +581,7 @@ export function dimensionsOf(range: AnalyticsRange, siteId?: string): StatsDimen
     tlsVersions: keyed(totals.requests, profile.tls),
     blockReasons,
     challenges: { issued, passed: Math.round(issued * 0.41), byKind: challengeKindsOf(issued) },
+    ja3: null,
     unsupportedNodes: !site || PARTIAL_SITES.has(site.name) ? 1 : 0,
   };
 }

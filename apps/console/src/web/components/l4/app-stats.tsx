@@ -133,6 +133,54 @@ function StatsBody({
       aria-busy={stale}
       data-testid="l4-stats"
     >
+      {stats.diagnostics ? (
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div>
+            <dt>{m.l4_control_source_refused()}</dt>
+            <dd>{stats.diagnostics.sourceRefused}</dd>
+          </div>
+          <div>
+            <dt>{m.l4_control_list_refused()}</dt>
+            <dd>{stats.diagnostics.listRefused}</dd>
+          </div>
+          <div>
+            <dt>{m.l4_control_geo_refused()}</dt>
+            <dd>{stats.diagnostics.geoRefused}</dd>
+          </div>
+          <div>
+            <dt>{m.l4_control_node_refused()}</dt>
+            <dd>{stats.diagnostics.nodeRefused}</dd>
+          </div>
+          <div>
+            <dt>{m.l4_control_ip_refused()}</dt>
+            <dd>{stats.diagnostics.ipRefused}</dd>
+          </div>
+          <div>
+            <dt>{m.l4_control_capacity_refused()}</dt>
+            <dd>{stats.diagnostics.capacityRefused}</dd>
+          </div>
+          <div>
+            <dt>{m.l4_control_wait_ms()}</dt>
+            <dd>{stats.diagnostics.waitMs}</dd>
+          </div>
+          <div>
+            <dt>{m.l4_control_udp_drops()}</dt>
+            <dd>{stats.diagnostics.udpDrops}</dd>
+          </div>
+          <div>
+            <dt>{m.l4_control_relay_failures()}</dt>
+            <dd>{stats.diagnostics.relayFailures}</dd>
+          </div>
+          <div>
+            <dt>{m.l4_control_direct_fallbacks()}</dt>
+            <dd>{stats.diagnostics.directFallbacks}</dd>
+          </div>
+          <div>
+            <dt>{m.l4_control_relay_bytes()}</dt>
+            <dd>{stats.diagnostics.relayBytes}</dd>
+          </div>
+        </dl>
+      ) : null}
       <div className="grid gap-3 @lg/main:grid-cols-2 @3xl/main:grid-cols-3 @[72rem]/main:grid-cols-5">
         {TILES.map((tile, index) => (
           <div key={tile.key} {...enter(index)}>

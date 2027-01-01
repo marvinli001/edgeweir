@@ -126,6 +126,12 @@ With **Write access log** on, a **Log** rule of the custom WAF phase writes a li
 
 Access logs need the node capability `access-logs-v1`, JA4 also `ja4-v1`, forced logging and the optional fields also `access-logs-v2`. A configuration rollback keeps the current sample rate and JA4, keeps only the log options both the target and the current configuration have, and never re-enables logging or fields that were turned off.
 
+### JA3
+
+In **Access logs**, **Record JA3 in access logs** and **Aggregate JA3 statistics** are independent and off by default. Recording adds a digest to existing log lines. It does not enable sampling. Search and CSV accept an exact digest and a [state](challenges.en.md#ja3). Only `present` carries a value. Other states have a null digest and a blank CSV cell. The console discards new digests when recording is off. It does not store the handshake, source string or additional headers.
+
+Aggregation counts requests independently of log sampling. Each site and time window shows approximate top values and the fraction of reported requests with a usable digest. The denominator includes plain HTTP and unsupported requests. No samples means unknown coverage. At most 50 values survive each merge, so a value can drop out before a longer window is computed. Digest lists expire with minute and hourly data (7 and 90 days), and do not enter daily rollups.
+
 ### Block reasons
 
 | Reason | Name in the list | When |
@@ -192,7 +198,7 @@ The columns are **Time**, **Client IP**, **Request**, **Status**, **Bytes**, **D
 | Request ID | Each entry shows the request ID the node settled (the same as the `X-Request-Id` response header and the one on [error pages](error-pages.en.md#request-ids)), in the CSV as the `requestId` column; empty for logs of older nodes |
 | Rows | The UI shows at most 100 rows ("First 100 rows only; narrow the search"); CSV holds at most 1,000 rows ("First 1,000 rows only; narrow the time range"); newest first |
 | CSV file | `edgeweir-logs-<site ID>.csv`, UTF-8 with a BOM, CRLF line ends; uses the conditions of the last **Search** |
-| CSV content | Every cell is quoted with quotes escaped; values starting with `=`, `+`, `-`, or `@` after leading white space get a leading `'` so spreadsheets do not treat them as formulas; arrays are joined with spaces. Columns: `time`, `clientIp`, `method`, `host`, `path`, `status`, `bytesSent`, `durationMs`, `cacheStatus`, `sampleRate`, `nodeId`, `requestId`, `ja4`, `wafRuleIds`, `wafBlocked`, `ruleIds`, `userAgent`, `referer`, `httpVersion`, `scheme`, `country`, `asn`, `asName`, `upstreamAddr`, `upstreamStatus`, `upstreamMs`, `requestBytes`, `contentType`, `tlsVersion`, `blockReason`, `blockRuleId`, `query`, `headers` (`name: value` joined with `; `), `peerIp` |
+| CSV content | Every cell is quoted with quotes escaped; values starting with `=`, `+`, `-`, or `@` after leading white space get a leading `'` so spreadsheets do not treat them as formulas; arrays are joined with spaces. Columns: `time`, `clientIp`, `method`, `host`, `path`, `status`, `bytesSent`, `durationMs`, `cacheStatus`, `sampleRate`, `nodeId`, `requestId`, `ja4`, `wafRuleIds`, `wafBlocked`, `ruleIds`, `userAgent`, `referer`, `httpVersion`, `scheme`, `country`, `asn`, `asName`, `upstreamAddr`, `upstreamStatus`, `upstreamMs`, `requestBytes`, `contentType`, `tlsVersion`, `blockReason`, `blockRuleId`, `query`, `headers` (`name: value` joined with `; `), `peerIp`, `crawler`, `crawlerVerification`, `crawlerChargedMicros`, `tier`, `ext`, `ja3`, `ja3State` |
 | Demo account | Client and peer addresses are reduced, and request headers are left out |
 
 ### Jump parameters
@@ -328,8 +334,8 @@ A read-only key can read the log settings, search, export and read analytics; ch
 
 | Request / response | Fields |
 | --- | --- |
-| `GET /sites/{siteId}/logs/settings` | Response `sampleRate`, `storage` (`lite` / `clickhouse`), `retentionDays` (the current mode's retention), `logBlocked`, `logQuery`, `logHeaders`, `logPeer` |
-| `PUT /sites/{siteId}/logs/settings` | Every field optional, omitted ones unchanged: `sampleRate` (0–10000), `logBlocked`, `logQuery`, `logPeer`, `logHeaders`; response `{ ok: true }` |
+| `GET /sites/{siteId}/logs/settings` | Response `sampleRate`, `storage` (`lite` / `clickhouse`), `retentionDays` (the current mode's retention), `logBlocked`, `logQuery`, `logJa3`, `aggregateJa3`, `logHeaders`, `logPeer` |
+| `PUT /sites/{siteId}/logs/settings` | Every field optional, omitted ones unchanged: `sampleRate` (0–10000), `logBlocked`, `logQuery`, `logPeer`, `logJa3`, `aggregateJa3`, `logHeaders`; response `{ ok: true }` |
 | `GET /sites/{siteId}/logs`, `/logs/export` | Required `from`, `to` (ISO 8601); optional `status`, `ip`, `path`, `requestId`, `host`, `method`, `statusClass`, `cacheStatus`, `blockReason`, `country`, `asn`, `ua`, `referer`, `minDuration`, `cidr`; `limit` (1–1000, default 100). Search responds `{ entries, truncated }`, export `{ csv, truncated }` |
 | `PUT /settings/log-retention` | `postgresDays` (1–30), `clickhouseDays` (1–90), both required; the response adds `storage` |
 | `analytics.*` | `range` (`1h`, `6h`, `24h`, `7d`, `30d`, default `24h`); `siteId` for one site (except `analytics.topSites` and `analytics.topNodes`) |

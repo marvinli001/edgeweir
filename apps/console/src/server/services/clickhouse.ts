@@ -5,6 +5,8 @@ import { DIMENSION_COLUMNS } from "./stats-dims";
 
 /** access_log columns of ADR-0041 (ClickHouse types and defaults). */
 const LOG_COLUMNS = [
+  ["ja3", "Nullable(String)"],
+  ["ja3_state", "LowCardinality(String) DEFAULT 'disabled'"],
   ["user_agent", "String DEFAULT ''"],
   ["referer", "String DEFAULT ''"],
   ["http_version", "LowCardinality(String) DEFAULT ''"],
@@ -176,6 +178,8 @@ export async function insertClickHouseLogs(env: Env, rows: LogEntry[]) {
         cache_status: r.cacheStatus,
         sample_rate: r.sampleRate,
         ja4: r.ja4,
+        ja3: r.ja3,
+        ja3_state: r.ja3State,
         waf_rule_ids: r.wafRuleIds,
         waf_blocked: r.wafBlocked,
         request_id: r.requestId,
@@ -210,12 +214,13 @@ export async function insertClickHouseLogs(env: Env, rows: LogEntry[]) {
   await clickhouse(env, "INSERT INTO access_log FORMAT JSONEachRow", {}, data);
 }
 export async function queryClickHouseLogs(env: Env, input: LogFilter): Promise<LogEntry[]> {
-  await ensureClickHouse(env);
+  // A single replay sample is a read, even on a cold process.
+  if (!input.entryId) await ensureClickHouse(env);
   const output = await clickhouse(
     env,
     `SELECT id, formatDateTime(time, '%Y-%m-%dT%H:%i:%S.%fZ', 'UTC') AS timeIso,
     toString(node_id) AS nodeId, toString(site_id) AS siteId, client_ip AS clientIp, method, host, path, status,
-    toFloat64(bytes_sent) AS bytesSent, duration_ms AS durationMs, cache_status AS cacheStatus, sample_rate AS sampleRate, ja4,
+    toFloat64(bytes_sent) AS bytesSent, duration_ms AS durationMs, cache_status AS cacheStatus, sample_rate AS sampleRate, ja4, ja3, ja3_state AS ja3State,
     waf_rule_ids AS wafRuleIds, waf_blocked AS wafBlocked, request_id AS requestId, rule_ids AS ruleIds,
     user_agent AS userAgent, referer, http_version AS httpVersion, scheme, country, asn, as_name AS asName,
     upstream_addr AS upstreamAddr, upstream_status AS upstreamStatus, upstream_ms AS upstreamMs,
@@ -226,7 +231,10 @@ export async function queryClickHouseLogs(env: Env, input: LogFilter): Promise<L
     FROM access_log FINAL WHERE site_id = {site:UUID}
       AND time >= fromUnixTimestamp64Milli({from:Int64}) AND time < fromUnixTimestamp64Milli({to:Int64})
       AND ({status:UInt16} = 0 OR status = {status:UInt16}) AND ({ip:String} = '' OR client_ip = {ip:String})
+      AND ({entryId:String} = '' OR id = {entryId:String})
       AND ({requestId:String} = '' OR request_id = {requestId:String})
+      AND ({ja3:String} = '' OR ja3 = {ja3:String})
+      AND ({ja3State:String} = '' OR ja3_state = {ja3State:String})
       AND startsWith(path, {path:String})
       AND ({host:String} = '' OR lower(host) = {host:String})
       AND ({method:String} = '' OR method = {method:String})
@@ -248,7 +256,10 @@ export async function queryClickHouseLogs(env: Env, input: LogFilter): Promise<L
       status: String(input.status ?? 0),
       ip: input.ip,
       path: input.path,
+      entryId: input.entryId ?? "",
       requestId: input.requestId,
+      ja3: input.ja3 ?? "",
+      ja3State: input.ja3State ?? "",
       host: input.host,
       method: input.method,
       statusClass: String(input.statusClass),

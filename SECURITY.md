@@ -102,7 +102,9 @@ English: [summary](#english) · [full policy](SECURITY.en.md)
 | 自定义 ACME 目录的 EAB HMAC 密钥 | 信封加密 | `system_setting` 的 `acme_directory` |
 | 节点注册 token | SHA-256 | `enrollment_token` |
 | 探针注册 token | SHA-256 | `probe_token` |
-| AccessKey | 哈希（better-auth） | `apikey` |
+| AccessKey | Better Auth 摘要，受限密钥带 `ip1:` 标记 | `apikey` |
+| 服务账号密钥 | SHA-256 摘要，受限密钥带 `ip1:` 标记 | `service_account_key` |
+| 密钥来源策略 | 按密钥类型和 ID 关联，规则仅管理会话可读 | `key_network_policy` |
 | 用户密码 | scrypt 哈希（better-auth） | `account` |
 | TOTP 密钥与备用码 | 以会话 secret 加密（better-auth） | `two_factor` |
 | 会话 secret | 不入库，只存 HMAC-SHA256 校验值；轮换主密钥后，由旧主密钥派生的值信封加密入库 | `system_setting` 的 `auth_secret_check`、`auth_secret` |

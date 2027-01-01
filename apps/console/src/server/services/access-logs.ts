@@ -7,6 +7,9 @@ import {
   type ApiSecuritySettings,
   BLOCK_REASONS,
   HTTP_VERSIONS,
+  JA3_FEATURE,
+  JA3_PATTERN,
+  JA3_STATES,
   LOG_RETENTION_DEFAULTS,
   type LogEntry,
   type LogQuery,
@@ -154,6 +157,7 @@ interface SiteLogPolicy {
   blocked: boolean;
   apiSecurity: ApiSecuritySettings;
   ja4: boolean;
+  ja3: boolean;
   query: boolean;
   headers: ReadonlySet<string>;
   peer: boolean;
@@ -173,9 +177,29 @@ function crawlerFields(l: AccessLog) {
   };
 }
 
+function ja3Fields(
+  line: AccessLog,
+  enabled: boolean,
+  supported: boolean,
+): Pick<LogEntry, "ja3" | "ja3State"> {
+  if (!enabled) return { ja3: null, ja3State: "disabled" };
+  if (line.scheme === "http") return { ja3: null, ja3State: "notApplicable" };
+  if (!supported || line.httpVersion === "3") return { ja3: null, ja3State: "unsupported" };
+  const state = JA3_STATES.find((s) => s === line.ja3State);
+  if (state === "present" && JA3_PATTERN.test(line.ja3) && line.scheme === "https")
+    return { ja3: line.ja3, ja3State: state };
+  return {
+    ja3: null,
+    ja3State:
+      state === "present" || !state || (state === "notApplicable" && line.scheme === "https")
+        ? "incomplete"
+        : state,
+  };
+}
+
 export async function ingestLogs(
   app: AppContext,
-  node: { id: string; clusterId: string },
+  node: { id: string; clusterId: string; supportedFeatures?: readonly string[] },
   sequence: bigint,
   logs: AccessLog[],
   now = Date.now(),
@@ -189,6 +213,7 @@ export async function ingestLogs(
         .select({
           id: schema.site.id,
           logJa4: schema.siteProtection.logJa4,
+          logJa3: schema.site.logJa3,
           logQuery: schema.site.logQuery,
           logHeaders: schema.site.logHeaders,
           logPeer: schema.site.logPeer,
@@ -224,6 +249,7 @@ export async function ingestLogs(
       blocked: s.logBlocked,
       apiSecurity,
       ja4: s.logJa4 === true,
+      ja3: s.logJa3,
       query: s.logQuery,
       headers: new Set(s.logHeaders),
       peer: s.logPeer,
@@ -280,6 +306,7 @@ export async function ingestLogs(
         cacheStatus: CACHE_STATUSES.has(l.cacheStatus) ? l.cacheStatus : "",
         sampleRate: l.sampleRate,
         ja4: policy.ja4 && JA4_RE.test(l.ja4) ? l.ja4 : "",
+        ...ja3Fields(l, policy.ja3, node.supportedFeatures?.includes(JA3_FEATURE) === true),
         wafRuleIds: [...new Set(l.wafRuleIds.filter((id) => id > 0))]
           .sort((a, b) => a - b)
           .slice(0, MAX_WAF_RULE_IDS),
@@ -367,6 +394,8 @@ export async function logSettings(app: AppContext, siteId: string) {
     logQuery: site.logQuery,
     logHeaders: site.logHeaders,
     logPeer: site.logPeer,
+    aggregateJa3: site.aggregateJa3,
+    logJa3: site.logJa3,
   };
 }
 export async function configureLogs(app: AppContext, actor: Actor, input: LogSettingsInput) {
@@ -378,6 +407,8 @@ export async function configureLogs(app: AppContext, actor: Actor, input: LogSet
       logQuery: site.logQuery,
       logHeaders: site.logHeaders,
       logPeer: site.logPeer,
+      aggregateJa3: site.aggregateJa3,
+      logJa3: site.logJa3,
     };
     const after = {
       sampleRate: input.sampleRate ?? before.sampleRate,
@@ -385,6 +416,8 @@ export async function configureLogs(app: AppContext, actor: Actor, input: LogSet
       logQuery: input.logQuery ?? before.logQuery,
       logHeaders: input.logHeaders ?? before.logHeaders,
       logPeer: input.logPeer ?? before.logPeer,
+      aggregateJa3: input.aggregateJa3 ?? before.aggregateJa3,
+      logJa3: input.logJa3 ?? before.logJa3,
     };
     // Only what changed is recorded (the sample rate as before when it is all that changed).
     const changed = Object.fromEntries(
@@ -401,6 +434,8 @@ export async function configureLogs(app: AppContext, actor: Actor, input: LogSet
         logQuery: after.logQuery,
         logHeaders: after.logHeaders,
         logPeer: after.logPeer,
+        aggregateJa3: after.aggregateJa3,
+        logJa3: after.logJa3,
         updatedAt: new Date(),
       })
       .where(eq(schema.site.id, site.id));
@@ -422,6 +457,7 @@ export async function configureLogs(app: AppContext, actor: Actor, input: LogSet
 
 /** A validated query: time bounds in milliseconds, filters normalized ("" / 0 when unset). */
 export interface LogFilter {
+  entryId?: string;
   siteId: string;
   from: number;
   to: number;
@@ -429,6 +465,8 @@ export interface LogFilter {
   ip: string;
   path: string;
   requestId: string;
+  ja3?: string;
+  ja3State?: LogQuery["ja3State"];
   host: string;
   method: string;
   /** 1-5, 0 for any. */
@@ -458,6 +496,8 @@ function toFilter(input: LogQuery, from: number, to: number): LogFilter {
     ip: input.ip,
     path: input.path,
     requestId: input.requestId ?? "",
+    ja3: input.ja3,
+    ja3State: input.ja3State,
     host: (input.host ?? "").toLowerCase(),
     method: (input.method ?? "").toUpperCase(),
     statusClass: input.statusClass ? Number(input.statusClass[0]) : 0,
@@ -478,12 +518,15 @@ function postgresWhere(f: LogFilter): SQL | undefined {
   const t = schema.accessLog;
   return and(
     eq(t.siteId, f.siteId),
+    f.entryId ? eq(t.id, f.entryId) : undefined,
     gte(t.time, new Date(f.from)),
     lt(t.time, new Date(f.to)),
     f.status ? eq(t.status, f.status) : undefined,
     f.ip ? eq(t.clientIp, f.ip) : undefined,
     f.path ? sql`starts_with(${t.path}, ${f.path})` : undefined,
     f.requestId ? eq(t.requestId, f.requestId) : undefined,
+    f.ja3 ? eq(t.ja3, f.ja3) : undefined,
+    f.ja3State ? eq(t.ja3State, f.ja3State) : undefined,
     f.host ? sql`lower(${t.host}) = ${f.host}` : undefined,
     f.method ? eq(t.method, f.method) : undefined,
     f.statusClass ? sql`${t.status} / 100 = ${f.statusClass}` : undefined,
@@ -504,13 +547,14 @@ function postgresWhere(f: LogFilter): SQL | undefined {
   );
 }
 
-export async function queryLogs(app: AppContext, input: LogQuery) {
+export async function queryLogs(app: AppContext, input: LogQuery, entryId?: string) {
   await findSite(app.db, input.siteId);
   const days = await retentionDays(app.db, app.env.EDGEWEIR_ANALYTICS);
   const from = Math.max(Date.parse(input.from), logCutoff(Date.now(), days)),
     to = Math.min(Date.parse(input.to), Date.now() + 300000);
   if (from >= to) return { entries: [], truncated: false };
   const filter = toFilter(input, from, to);
+  if (entryId) filter.entryId = entryId;
   const entries: LogEntry[] =
     app.env.EDGEWEIR_ANALYTICS === "clickhouse"
       ? await queryClickHouseLogs(app.env, filter)
@@ -565,8 +609,11 @@ export function logsCsv(entries: LogEntry[]) {
     "crawlerChargedMicros",
     "tier",
     "ext",
+    "ja3",
+    "ja3State",
   ] as const;
   const cell = (value: unknown) => {
+    if (value === null) return '""';
     let text = Array.isArray(value)
       ? value.join(" ")
       : value !== null && typeof value === "object"

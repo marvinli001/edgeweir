@@ -56,8 +56,12 @@ export const tieredCacheSettings = z.object({
   ...customTiers,
 });
 
+export const TIER_PATH_FEATURE = "tier-path-v1";
+const pathQuality = z.strictObject({ mode: z.enum(["off", "observe", "auto"]) });
+
 /** A site's setting: inherit follows the console-wide one. */
-export const siteTieredCacheSettings = z.object({
+export const siteTieredCacheSettings = z.strictObject({
+  pathQuality: pathQuality.optional(),
   topology: z.enum(["inherit", ...TIER_TOPOLOGIES]),
   ...customTiers,
 });
@@ -119,7 +123,64 @@ const tierHop = z.object({
   uppers: z.array(tierUpper),
 });
 
+const tierSegment = z.object({
+  from: uuid,
+  to: uuid.nullable(),
+  target: z.string(),
+  planVersion: z.string(),
+  family: z.number().nullable(),
+  sampleType: z.literal("tcp"),
+  measuredAt: z.string().nullable(),
+  samples: z.array(z.object({ at: z.string(), rttMs: z.number().nullable() })).max(11),
+  attempts: z.number(),
+  successes: z.number(),
+  latencyP50Ms: z.number().nullable(),
+  smoothedRttMs: z.number().nullable(),
+  jitterMs: z.number().nullable(),
+  failureRatio: z.number().nullable(),
+  costMs: z.number().nullable(),
+  missing: z.enum(["unknown", "stale", "insufficient", "unsupported", "family"]).nullable(),
+});
+export type TierSegment = z.infer<typeof tierSegment>;
+const pathReport = z.object({
+  mode: pathQuality.shape.mode,
+  policyVersion: z.literal(1),
+  probeBudget: z.number(),
+  unsupportedNodes: z.number(),
+  evaluatedAt: z.string().nullable(),
+  inputVersion: z.string().nullable(),
+  candidates: z.array(
+    z.object({
+      from: uuid,
+      via: z.array(uuid),
+      current: z.boolean(),
+      segments: z.array(tierSegment),
+      costMs: z.number().nullable(),
+      windows: z.number(),
+      cooldownSeconds: z.number(),
+      reason: z.enum([
+        "legacy",
+        "current",
+        "unknown",
+        "advantage",
+        "residence",
+        "cooldown",
+        "windows",
+        "suggest",
+        "switch",
+        "invalid",
+        "unavailable",
+      ]),
+    }),
+  ),
+  observed: z.array(
+    z.object({ from: uuid, next: uuid.nullable(), status: z.string(), at: z.string() }),
+  ),
+});
+export type TierPathReport = z.infer<typeof pathReport>;
+
 const tierSelection = z.object({
+  pathQuality: pathReport,
   /** The topology in effect (the console-wide one when the site inherits it). */
   topology: z.enum(TIER_TOPOLOGIES),
   inherited: z.boolean(),

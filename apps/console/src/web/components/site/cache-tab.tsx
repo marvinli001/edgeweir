@@ -46,7 +46,12 @@ import { CachePurgeCard } from "@/components/site/cache-purge-card";
 import { CompressionCard } from "@/components/site/compression-card";
 import { CharsetCard, PurgeMethodCard, XCacheCard } from "@/components/site/content-cards";
 import { DevelopmentModeCard } from "@/components/site/development-mode-card";
-import { ExpressionEditor, expressionFailure, GeoLocks } from "@/components/site/expression-editor";
+import {
+  ExpressionEditor,
+  expressionFailure,
+  GeoLocks,
+  Ja3Available,
+} from "@/components/site/expression-editor";
 import { NumberField, SwitchField } from "@/components/site/fields";
 import { ImageConvertCard, ImageSavingsCard } from "@/components/site/image-convert-card";
 import { MarkdownCard, MarkdownStatsCard } from "@/components/site/markdown-card";
@@ -425,32 +430,38 @@ function CacheRulesCard({ site }: { site: Site }) {
           {rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">{m.sites_no_cache_rules()}</p>
           ) : null}
-          <GeoLocks.Provider value={geo}>
-            <SortableList position={position} onMove={onMove} modifiers={[restrictToVerticalAxis]}>
-              <SortableContext
-                items={rows.map((r) => r.key)}
-                strategy={verticalListSortingStrategy}
+          <Ja3Available.Provider value={features.data?.ja3.available ?? false}>
+            <GeoLocks.Provider value={geo}>
+              <SortableList
+                position={position}
+                onMove={onMove}
+                modifiers={[restrictToVerticalAxis]}
               >
-                {/* Flat rows split by hairlines, edge to edge in the card. */}
-                <ol
-                  className="-mx-(--panel-pad) flex flex-col border-b"
-                  data-testid="cache-rule-list"
+                <SortableContext
+                  items={rows.map((r) => r.key)}
+                  strategy={verticalListSortingStrategy}
                 >
-                  {rows.map((row, index) => (
-                    <SortableRule
-                      key={row.key}
-                      row={row}
-                      index={index}
-                      locked={locked}
-                      contentLocked={contentLocked}
-                      onChange={(change) => patch(row.key, change)}
-                      onRemove={() => setRows(rows.filter((r) => r.key !== row.key))}
-                    />
-                  ))}
-                </ol>
-              </SortableContext>
-            </SortableList>
-          </GeoLocks.Provider>
+                  {/* Flat rows split by hairlines, edge to edge in the card. */}
+                  <ol
+                    className="-mx-(--panel-pad) flex flex-col border-b"
+                    data-testid="cache-rule-list"
+                  >
+                    {rows.map((row, index) => (
+                      <SortableRule
+                        key={row.key}
+                        row={row}
+                        index={index}
+                        locked={locked}
+                        contentLocked={contentLocked}
+                        onChange={(change) => patch(row.key, change)}
+                        onRemove={() => setRows(rows.filter((r) => r.key !== row.key))}
+                      />
+                    ))}
+                  </ol>
+                </SortableContext>
+              </SortableList>
+            </GeoLocks.Provider>
+          </Ja3Available.Provider>
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"

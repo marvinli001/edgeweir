@@ -1,5 +1,11 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import {
+  createPolicyFields,
+  keyPolicyFields,
+  networkPolicy,
+  singlePolicySource,
+} from "./key-network-policy";
 import { isoDateTime, uuid } from "./schemas";
 
 /** What a service account may do; each procedure it can call needs one of these (or none). */
@@ -58,6 +64,7 @@ const serviceAccountKey = z.object({
   /** First characters of the key. */
   prefix: z.string(),
   createdAt: isoDateTime,
+  ...keyPolicyFields,
   lastUsedAt: isoDateTime.nullable(),
   revokedAt: isoDateTime.nullable(),
 });
@@ -109,8 +116,33 @@ export const serviceAccountsContract = {
       tags: ["service-accounts"],
       successStatus: 201,
     })
-    .input(z.object({ id: uuid, name: z.string().trim().max(64).default("") }))
+    .input(
+      z
+        .strictObject({
+          ...createPolicyFields,
+          inheritFromKeyId: uuid.optional(),
+          id: uuid,
+          name: z.string().trim().max(64).default(""),
+        })
+        .refine(singlePolicySource),
+    )
     .output(z.object({ key: serviceAccountKey, secret: z.string() })),
+  updateKey: oc
+    .route({
+      method: "PATCH",
+      path: "/service-accounts/{id}/keys/{keyId}",
+      tags: ["service-accounts"],
+      description: "Requires a signed-in console session through RPC.",
+    })
+    .input(
+      z.strictObject({
+        id: uuid,
+        keyId: uuid,
+        networkPolicy,
+        policyRevision: keyPolicyFields.policyRevision,
+      }),
+    )
+    .output(serviceAccountKey),
   revokeKey: oc
     .route({
       method: "POST",

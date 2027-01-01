@@ -67,6 +67,7 @@ export const siteWaf = pgTable("site_waf", {
    * not inspect the targets, for a path or the whole site (path "").
    */
   exclusions: jsonb("exclusions").$type<StoredWafExclusion[]>().notNull().default([]),
+  categoryPolicy: jsonb("category_policy"),
   /** Request body bytes inspected, 0 to 134217728. */
   requestBodyLimit: integer("request_body_limit").notNull().default(131_072),
   updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -114,7 +115,7 @@ export const siteProtection = pgTable("site_protection", {
 });
 
 /**
- * Third-party widgets of the interactive challenge (challenge-v3): one row per site that has its
+ * Interactive challenge providers: one row per site that has its
  * own and one global default (site_id null). The secret fields of the kind (contract
  * CHALLENGE_PROVIDER_SECRETS) are a JSON document envelope-encrypted with purpose
  * "challenge_provider.secret_envelope" bound to the row id; nodes of clusters whose sites use the row
@@ -128,6 +129,8 @@ export const challengeProvider = pgTable(
     siteId: uuid("site_id").references(() => site.id, { onDelete: "cascade" }),
     /** builtin | turnstile | recaptcha_v2 | recaptcha_v3 | recaptcha_enterprise | tencent | aliyun | geetest */
     kind: text("kind").notNull(),
+    builtinKind: text("builtin_kind").notNull().default("image"),
+    alternative: text("alternative").notNull().default("pow_high"),
     /** Public key: site key, CaptchaAppId, SceneId or captcha_id. */
     siteKey: text("site_key").notNull().default(""),
     /** reCAPTCHA v3 / Enterprise lowest passing score in hundredths. */

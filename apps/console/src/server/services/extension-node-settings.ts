@@ -199,6 +199,9 @@ export async function validateNodeExtensionSettings(
         ...portRange(port),
         owner: "edge/internal",
       })),
+      ...(cluster.l4RelayPool
+        ? [{ ...portRange(cluster.l4RelayPool.port), owner: "l4_relay" }]
+        : []),
       { ...portRange(tier), owner: "tiered_cache" },
       ...pools
         .filter((pool) => pool.clusterId === cluster.id)

@@ -567,7 +567,7 @@ describe("service accounts, scopes and idempotency keys", async () => {
         calls++;
         return Response.json({ ok: true });
       },
-      () => later,
+      { clock: () => later },
     );
     expect(again?.headers.get("idempotent-replayed")).toBeNull();
     expect(calls).toBe(3);

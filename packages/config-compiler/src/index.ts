@@ -28,6 +28,7 @@ export {
   g14Features,
   geoFeatures,
   IMAGE_CONVERT_FEATURE,
+  ja3Rules,
   MARKDOWN_FEATURE,
   MODSECURITY_FEATURE,
   MULTI_CERTIFICATE_FEATURE,
@@ -103,6 +104,7 @@ export {
   decodeNodeConfig,
   diffNodeConfig,
   encodeNodeConfig,
+  previewStreamConflicts,
   siteBytes,
 } from "./node-config";
 export { compileRules, expressionOf, ruleModelOf } from "./rules";
@@ -112,10 +114,12 @@ export {
   parseDomain,
   splitWafExclusions,
 } from "./site";
+export { StreamPolicyConflict, streamConflicts } from "./stream-policies";
 export {
   chooseTiers,
   type TierCandidate,
   type TieredCacheModel,
   type TierHopModel,
   tierTargetId,
+  validTierGraph,
 } from "./tiers";

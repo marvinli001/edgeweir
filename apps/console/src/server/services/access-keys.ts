@@ -1,10 +1,22 @@
 import { createHash } from "node:crypto";
-import { ACCESS_KEY_MAX_REQUESTS_PER_MINUTE } from "@edgeweir/contract";
+import { ACCESS_KEY_MAX_REQUESTS_PER_MINUTE, type NetworkPolicy } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
-import { and, eq, isNull, lt, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { createAuth } from "../lib/auth";
+import { resolveAuthSecret } from "../lib/auth-secret";
 import type { AppContext } from "../lib/context";
 import { fail } from "../lib/errors";
 import { type Actor, recordAudit } from "./audit";
+import {
+  accessPolicyJoin,
+  type CreateKeyPolicy,
+  lookupHashes,
+  policyFields,
+  policyJoin,
+  policySummary,
+  savePolicy,
+  sourceAllowed,
+} from "./key-network-policy";
 
 /** AccessKeys as better-auth's apiKey plugin generates them: defaultPrefix and 64 letters. */
 const ACCESS_KEY_FORMAT = /^ewk_[A-Za-z]{64}$/;
@@ -32,6 +44,7 @@ type UserRow = typeof schema.user.$inferSelect;
 export interface AccessKeyPrincipal {
   key: ApiKeyRow;
   user: UserRow;
+  restricted: boolean;
 }
 
 interface RateWindow {
@@ -94,18 +107,21 @@ export async function findAccessKey(
   db: Database,
   key: string,
   now: Date,
+  ip: string,
 ): Promise<AccessKeyPrincipal | null> {
   if (!ACCESS_KEY_FORMAT.test(key)) return null;
   const [row] = await db
-    .select({ key: schema.apikey, user: schema.user })
+    .select({ key: schema.apikey, user: schema.user, policy: schema.keyNetworkPolicy })
     .from(schema.apikey)
     .innerJoin(schema.user, eq(schema.user.id, schema.apikey.referenceId))
-    .where(eq(schema.apikey.key, hashAccessKey(key)));
+    .leftJoin(schema.keyNetworkPolicy, accessPolicyJoin)
+    .where(inArray(schema.apikey.key, lookupHashes(hashAccessKey(key))));
   if (row?.key.enabled !== true) return null;
   if (row.key.expiresAt && row.key.expiresAt <= now) return null;
   // Usage quotas (remaining, refills) are never set by Edgeweir: such a key fails closed.
   if (row.key.remaining !== null) return null;
-  return row;
+  if (!(await sourceAllowed(db, row.policy, row.key.key, ip))) return null;
+  return { key: row.key, user: row.user, restricted: row.policy?.mode === "allow" };
 }
 
 /**
@@ -116,10 +132,11 @@ export async function findAccessKey(
 export async function authenticateAccessKey(
   app: AppContext,
   key: string,
+  ip: string,
 ): Promise<AccessKeyPrincipal | null> {
   const limiter = app.accessKeyLimits;
   const now = new Date(limiter.now());
-  const found = await findAccessKey(app.db, key, now);
+  const found = await findAccessKey(app.db, key, now, ip);
   if (!found) return null;
   const row = found.key;
   if (row.rateLimitEnabled !== false && row.rateLimitMax !== null && row.rateLimitTimeWindow) {
@@ -170,8 +187,13 @@ function rateLimitColumns(limit: number | null) {
       };
 }
 
-function dto(row: ApiKeyRow) {
+function dto(
+  row: ApiKeyRow,
+  policy: typeof schema.keyNetworkPolicy.$inferSelect | null,
+  showRules = true,
+) {
   return {
+    ...policyFields(policy, row.key, showRules),
     id: row.id,
     name: row.name ?? "",
     prefix: row.start ?? row.prefix ?? "",
@@ -182,31 +204,50 @@ function dto(row: ApiKeyRow) {
     lastUsedAt: row.lastRequest?.toISOString() ?? null,
   };
 }
-export async function listAccessKeys(app: AppContext, userId: string) {
+export async function listAccessKeys(app: AppContext, userId: string, showRules: boolean) {
   return (
     await app.db
-      .select()
+      .select({ key: schema.apikey, policy: schema.keyNetworkPolicy })
       .from(schema.apikey)
+      .leftJoin(schema.keyNetworkPolicy, accessPolicyJoin)
       .where(eq(schema.apikey.referenceId, userId))
       .orderBy(schema.apikey.createdAt)
-  ).map(dto);
+  ).map(({ key, policy }) => dto(key, policy, showRules));
 }
 export async function createAccessKey(
   app: AppContext,
   userId: string,
-  input: { name: string; scope: "read" | "write"; requestsPerMinute: number | null },
+  input: CreateKeyPolicy & {
+    name: string;
+    scope: "read" | "write";
+    requestsPerMinute: number | null;
+  },
   actor: Actor,
 ) {
   if (actor.type !== "user") fail("ACCESS_KEY_SESSION_REQUIRED", "sign in to create an access key");
-  return mintAccessKey(app, userId, input, actor);
+  return app.db.transaction(async (tx) => {
+    const db = tx as unknown as Database;
+    const auth = createAuth({
+      db,
+      secret: resolveAuthSecret(app.env).value,
+      publicUrl: app.env.EDGEWEIR_PUBLIC_URL,
+      rateLimit: false,
+    });
+    return mintAccessKey({ ...app, db, auth }, userId, input, actor);
+  });
 }
 
 /** Called only after the local deployment tool has authorized a private integration grant. */
-export async function createIntegrationAccessKey(app: AppContext, userId: string, actor: Actor) {
+export async function createIntegrationAccessKey(
+  app: AppContext,
+  userId: string,
+  actor: Actor,
+  networkPolicy?: NetworkPolicy,
+) {
   return mintAccessKey(
     app,
     userId,
-    { name: "Managed control service", scope: "write", requestsPerMinute: 600 },
+    { networkPolicy, name: "Managed control service", scope: "write", requestsPerMinute: 600 },
     actor,
   );
 }
@@ -214,9 +255,29 @@ export async function createIntegrationAccessKey(app: AppContext, userId: string
 async function mintAccessKey(
   app: AppContext,
   userId: string,
-  input: { name: string; scope: "read" | "write"; requestsPerMinute: number | null },
+  input: CreateKeyPolicy & {
+    name: string;
+    scope: "read" | "write";
+    requestsPerMinute: number | null;
+  },
   actor: Actor,
 ) {
+  let policy = input.networkPolicy;
+  if (input.inheritFromKeyId) {
+    const [source] = await app.db
+      .select()
+      .from(schema.apikey)
+      .where(
+        and(eq(schema.apikey.id, input.inheritFromKeyId), eq(schema.apikey.referenceId, userId)),
+      )
+      .for("update");
+    if (!source) fail("ACCESS_KEY_NOT_FOUND", "access key not found");
+    const [prior] = await app.db
+      .select()
+      .from(schema.keyNetworkPolicy)
+      .where(policyJoin("access", source.id));
+    policy = policyFields(prior ?? null, source.key).networkPolicy;
+  }
   const created = await app.auth.api.createApiKey({
     body: {
       userId,
@@ -226,31 +287,30 @@ async function mintAccessKey(
       ...rateLimitColumns(input.requestsPerMinute),
     },
   });
-  try {
-    const [row] = await app.db
-      .select()
-      .from(schema.apikey)
-      .where(and(eq(schema.apikey.id, created.id), eq(schema.apikey.referenceId, userId)));
-    if (!row) throw new Error("created API key missing");
-    await recordAudit(app.db, actor, {
-      action: "api_key.create",
-      targetType: "api_key",
-      targetId: row.id,
-      targetName: input.name,
-      // Never the key itself: its public first characters identify it.
-      metadata: {
-        scope: input.scope,
-        prefix: row.start ?? "",
-        requestsPerMinute: requestsPerMinute(row),
-      },
-    });
-    return { ...dto(row), key: created.key };
-  } catch (error) {
-    await app.db
-      .delete(schema.apikey)
-      .where(and(eq(schema.apikey.id, created.id), eq(schema.apikey.referenceId, userId)));
-    throw error;
-  }
+  const [row] = await app.db
+    .select()
+    .from(schema.apikey)
+    .where(and(eq(schema.apikey.id, created.id), eq(schema.apikey.referenceId, userId)));
+  if (!row) throw new Error("created API key missing");
+  const saved = policy
+    ? await savePolicy(app.db, "access", row.id, row.key, null, policy, 0)
+    : null;
+  await recordAudit(app.db, actor, {
+    action: "api_key.create",
+    targetType: "api_key",
+    targetId: row.id,
+    targetName: input.name,
+    // Never the key itself: its public first characters identify it.
+    metadata: {
+      ...(saved
+        ? { policy: policySummary(saved.row), inheritFromKeyId: input.inheritFromKeyId }
+        : {}),
+      scope: input.scope,
+      prefix: row.start ?? "",
+      requestsPerMinute: requestsPerMinute(row),
+    },
+  });
+  return { ...dto({ ...row, key: saved?.hash ?? row.key }, saved?.row ?? null), key: created.key };
 }
 /**
  * Renames a key or changes its request limit. A new limit starts a fresh count. Only the operator's
@@ -259,7 +319,13 @@ async function mintAccessKey(
 export async function updateAccessKey(
   app: AppContext,
   userId: string,
-  input: { id: string; name?: string; requestsPerMinute?: number | null },
+  input: {
+    id: string;
+    networkPolicy?: NetworkPolicy;
+    policyRevision?: number;
+    name?: string;
+    requestsPerMinute?: number | null;
+  },
   actor: Actor,
 ) {
   if (actor.type !== "user") fail("ACCESS_KEY_SESSION_REQUIRED", "sign in to change an access key");
@@ -268,6 +334,21 @@ export async function updateAccessKey(
     const [before] = await tx.select().from(schema.apikey).where(where).for("update");
     if (!before) fail("ACCESS_KEY_NOT_FOUND", "access key not found");
     if (before.enabled !== true) fail("ACCESS_KEY_REVOKED", "access key is revoked");
+    const [prior] = await tx
+      .select()
+      .from(schema.keyNetworkPolicy)
+      .where(policyJoin("access", input.id));
+    const saved = input.networkPolicy
+      ? await savePolicy(
+          tx,
+          "access",
+          input.id,
+          before.key,
+          prior ?? null,
+          input.networkPolicy,
+          input.policyRevision,
+        )
+      : null;
     const limitChanged =
       input.requestsPerMinute !== undefined &&
       input.requestsPerMinute !== requestsPerMinute(before);
@@ -288,11 +369,14 @@ export async function updateAccessKey(
       targetId: row.id,
       targetName: row.name ?? "",
       metadata: {
+        ...(saved
+          ? { policy: { from: policySummary(prior ?? null), to: policySummary(saved.row) } }
+          : {}),
         from: { name: before.name ?? "", requestsPerMinute: requestsPerMinute(before) },
         to: { name: row.name ?? "", requestsPerMinute: requestsPerMinute(row) },
       },
     });
-    return dto(row);
+    return dto(row, saved?.row ?? prior ?? null);
   });
 }
 

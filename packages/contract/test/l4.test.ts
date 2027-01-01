@@ -103,3 +103,26 @@ describe("layer-4 applications", () => {
     expect(reasonText("l4_app_created", { app: "game" })).toBe("L4 application game created");
   });
 });
+
+it("bounds shared budgets, scopes relay selection and defaults unknown countries to deny", () => {
+  const geo = { mode: "allow", countries: ["DE"] };
+  expect(l4AppUpdateInput.parse({ id, access: { geo } }).access?.geo).toEqual({
+    ...geo,
+    unknown: "deny",
+    missingDatabase: "deny",
+  });
+  for (const update of [
+    { access: { geo: { ...geo, deny: ["US"] } } },
+    { bandwidth: { uploadBytesPerSecond: 1.5 } },
+    { bandwidth: { uploadBurst: 1 } },
+    { relay: { mode: "auto", nodeId: list, fallback: "directAllowed" } },
+    { relay: { mode: "fixed", fallback: "relayRequired" } },
+  ])
+    expect(l4AppUpdateInput.safeParse({ id, ...update }).success).toBe(false);
+  expect(l4AppUpdateInput.parse({ id, access: null, bandwidth: null, relay: null })).toEqual({
+    id,
+    access: null,
+    bandwidth: null,
+    relay: null,
+  });
+});

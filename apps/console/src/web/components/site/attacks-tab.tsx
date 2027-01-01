@@ -38,6 +38,7 @@ import { eventKindLabel, levelLabel, metricLabel } from "@/lib/protection";
 import { siteHref } from "@/lib/site-tabs";
 import { groupBuckets } from "@/lib/time-buckets";
 import { workspaceLink } from "@/lib/workspace-link";
+import { DefenseCard } from "./defense-card";
 
 const PAGE_SIZE = 20;
 const ALL = "all";
@@ -101,6 +102,7 @@ export function AttacksTab({
           />
         </div>
       </div>
+      <DefenseCard id={siteId} />
       <AutoMitigationCard siteId={siteId} siteName={siteName} />
       <BlockReasonsCard siteId={siteId} range={range} />
       <NodeLevelsCard siteId={siteId} />

@@ -65,7 +65,7 @@ export function PortPoolsSection({
         <div className="flex flex-col gap-4">
           <L4NodesWarning cluster={clusterName} nodes={data.nodesWithoutL4} />
           {/* Keyed by the saved pools, so a save resets the drafts to what the server stored. */}
-          <PortPoolsCard key={JSON.stringify(data.pools)} data={data} />
+          <PortPoolsCard key={JSON.stringify([data.pools, data.relayPool])} data={data} />
         </div>
       )}
     </QueryView>
@@ -105,7 +105,13 @@ function PortPoolsCard({ data }: { data: ClusterPortPools }) {
     ...orpc.clusters.setPortPools.mutationOptions(),
     meta: { success: m.common_saved },
   });
-  const dirty = serializeDrafts(rows) !== serializeDrafts(initial);
+  const uid = React.useId();
+  const [port, setPort] = React.useState(String(data.relayPool?.port ?? ""));
+  const [nodes, setNodes] = React.useState(data.relayPool?.nodeIds.join(", ") ?? "");
+  const relayChanged =
+    port !== String(data.relayPool?.port ?? "") ||
+    nodes !== (data.relayPool?.nodeIds.join(", ") ?? "");
+  const dirty = relayChanged || serializeDrafts(rows) !== serializeDrafts(initial);
   const reversed = rows.filter((r) => r.from && r.to && Number(r.from) > Number(r.to));
   const edit = (next: PoolDraft[]) => {
     setRows(next);
@@ -128,6 +134,11 @@ function PortPoolsCard({ data }: { data: ClusterPortPools }) {
           try {
             const result = await save.mutateAsync({
               clusterId: data.clusterId,
+              relayPool: relayChanged
+                ? port
+                  ? { port: Number(port), nodeIds: nodes.split(/[,\s]+/).filter(Boolean) }
+                  : null
+                : undefined,
               pools: rows.map((r) => ({
                 protocol: r.protocol,
                 from: Number(r.from),
@@ -212,6 +223,23 @@ function PortPoolsCard({ data }: { data: ClusterPortPools }) {
             <FieldError className="animate-in fade-in" data-testid="port-pools-error">
               {refusal.message}
             </FieldError>
+          ) : null}
+          <Field>
+            <FieldLabel htmlFor={uid}>{m.l4_control_relay_port()}</FieldLabel>
+            <Input
+              id={uid}
+              type="number"
+              min={1024}
+              max={65535}
+              value={port}
+              onChange={(e) => setPort(e.target.value)}
+            />
+          </Field>
+          {port ? (
+            <Field>
+              <FieldLabel htmlFor={uid + "-peers"}>{m.l4_control_relay_nodes()}</FieldLabel>
+              <Input id={uid + "-peers"} value={nodes} onChange={(e) => setNodes(e.target.value)} />
+            </Field>
           ) : null}
         </PanelContent>
         <PanelFooter className="border-t">

@@ -215,7 +215,35 @@ export function DimensionCards({
             {data.unsupportedNodes > 0 ? (
               <SafetyNote data-testid="stats-dims-partial">{m.stats_dims_partial()}</SafetyNote>
             ) : null}
+            {shown.has("protocols") && data.ja3?.enabled && data.ja3.unsupportedNodes > 0 ? (
+              <SafetyNote>{m.ja3_partial({ count: data.ja3.unsupportedNodes })}</SafetyNote>
+            ) : null}
             <div className="grid gap-3 @3xl/main:grid-cols-2 @5xl/main:grid-cols-3">
+              {shown.has("protocols") && data.ja3 && (data.ja3.samples > 0 || data.ja3.enabled) ? (
+                <RankCard
+                  title={
+                    data.ja3.samples === 0
+                      ? m.logs_ja3()
+                      : m.stats_ja3({
+                          samples: formatCompact(data.ja3.samples),
+                          coverage: formatPercent((data.ja3.coverage ?? 0) * 100),
+                          missing: formatPercent((data.ja3.missingRate ?? 0) * 100),
+                        })
+                  }
+                  testId="stats-ja3"
+                  {...enter()}
+                  items={data.ja3.top.slice(0, RANK_SIZE).map(({ key, requests }) => ({
+                    key,
+                    label: (
+                      <span className="font-mono text-xs" title={key}>
+                        {key}
+                      </span>
+                    ),
+                    value: requests,
+                    display: formatCompact(requests),
+                  }))}
+                />
+              ) : null}
               {shown.has("countries") ? (
                 <RankCard
                   title={m.stats_countries()}

@@ -1,0 +1,1 @@
+ALTER TABLE "origin_pool" ADD COLUMN "stream_policies" jsonb DEFAULT '[]'::jsonb NOT NULL;

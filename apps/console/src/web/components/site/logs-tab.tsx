@@ -6,6 +6,7 @@ import {
   CACHE_STATUSES,
   crsDetectionRule,
   type FeatureAvailability,
+  JA3_STATES,
   type LogEntry,
   type LogQuery,
   type LogSettings,
@@ -31,6 +32,7 @@ import {
 import { Field, FieldError, FieldLabel } from "@/components/layout/form";
 import { Panel, PanelContent } from "@/components/layout/panel";
 import { Spinner } from "@/components/layout/spinner";
+import { LinkButton } from "@/components/link-button";
 import { RowMenu } from "@/components/quick-actions";
 import { SafetyNote } from "@/components/safety-note";
 import { ListInput } from "@/components/site/fields";
@@ -64,9 +66,20 @@ import { formatNumber, m } from "@/lib/i18n";
 import { client, errorMessage, orpc } from "@/lib/orpc";
 import { requestUrl } from "@/lib/purge";
 import { rowActivationHandlers, rowLink } from "@/lib/row-link";
+import { siteHref } from "@/lib/site-tabs";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { exclusionPath } from "@/lib/waf-exclusions";
+import { workspaceLink } from "@/lib/workspace-link";
+import { SiteDiagnostics } from "./site-diagnostics";
+
+const ja3Label = {
+  present: m.ja3_present,
+  notApplicable: m.ja3_not_applicable,
+  unsupported: m.ja3_unsupported,
+  incomplete: m.ja3_incomplete,
+  disabled: m.ja3_disabled,
+};
 
 export function LogsTab({ siteId, jump }: { siteId: string; jump?: LogJump }) {
   const settings = useQuery(orpc.logs.settings.queryOptions({ input: { siteId } }));
@@ -80,6 +93,7 @@ export function LogsTab({ siteId, jump }: { siteId: string; jump?: LogJump }) {
               siteId={siteId}
               settings={saved}
               availability={available.accessLogsV2}
+              ja3Available={available.ja3.available}
             />
           )}
         </QueryView>
@@ -119,7 +133,10 @@ function OptionSwitch({
   );
 }
 
-type Options = Pick<LogSettings, "logBlocked" | "logQuery" | "logHeaders" | "logPeer">;
+type Options = Pick<
+  LogSettings,
+  "logBlocked" | "logQuery" | "logHeaders" | "logPeer" | "logJa3" | "aggregateJa3"
+>;
 
 /**
  * The sample rate (saved as it is picked) and the site's options (saved together; only what
@@ -130,10 +147,12 @@ function LogSettingsForm({
   siteId,
   settings,
   availability,
+  ja3Available,
 }: {
   siteId: string;
   settings: LogSettings;
   availability: FeatureAvailability;
+  ja3Available: boolean;
 }) {
   const rate = useMutation({
     ...orpc.logs.configure.mutationOptions(),
@@ -151,6 +170,8 @@ function LogSettingsForm({
     logQuery: settings.logQuery,
     logHeaders: settings.logHeaders,
     logPeer: settings.logPeer,
+    logJa3: settings.logJa3,
+    aggregateJa3: settings.aggregateJa3,
   };
   const { draft, setDraft, dirty } = useDraft(saved);
   const [error, setError] = React.useState<string | null>(null);
@@ -164,6 +185,8 @@ function LogSettingsForm({
     ["logBlocked", "log-blocked", m.logs_log_blocked()],
     ["logQuery", "log-query", m.logs_log_query()],
     ["logPeer", "log-peer", m.logs_log_peer()],
+    ["logJa3", "log-ja3", m.logs_log_ja3()],
+    ["aggregateJa3", "aggregate-ja3", m.logs_aggregate_ja3()],
   ] as const;
   return (
     <DraftForm
@@ -209,7 +232,11 @@ function LogSettingsForm({
               label={label}
               checked={draft[key]}
               onCheckedChange={(checked) => set({ [key]: checked })}
-              disabled={locked(saved[key]) || options.isPending}
+              disabled={
+                (key === "logJa3" || key === "aggregateJa3"
+                  ? !ja3Available && !saved[key]
+                  : locked(saved[key])) || options.isPending
+              }
               testId={id}
             />
           ))}
@@ -239,6 +266,7 @@ function LogSettingsForm({
             {m.feature_unavailable_nodes()}
           </SafetyNote>
         )}
+        {!ja3Available && <SafetyNote>{m.ja3_unavailable()}</SafetyNote>}
         <SafetyNote data-testid="logs-privacy">
           {m.logs_privacy({ days: settings.retentionDays })}
         </SafetyNote>
@@ -253,6 +281,7 @@ const kebab = (key: string) => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}
 
 const INVALID_TEXT: Record<LogFilterError, () => string> = {
   country: m.logs_invalid_country,
+  ja3: m.logs_invalid_ja3,
   asn: m.logs_invalid_asn,
   minDuration: m.logs_invalid_duration,
   cidr: m.logs_invalid_cidr,
@@ -419,6 +448,12 @@ function LogSearch({ siteId, jump }: { siteId: string; jump?: LogJump }) {
                 max: 86400000,
               })}
               {textField("cidr", m.logs_cidr(), { maxLength: 64, mono: true })}
+              {textField("ja3", m.logs_ja3(), { mono: true, maxLength: 32 })}
+              {selectField(
+                "ja3State",
+                m.logs_ja3_state(),
+                JA3_STATES.map((value) => ({ value, label: ja3Label[value]() })),
+              )}
               {selectField("crawler", m.logs_crawler(), [
                 { value: "any", label: m.logs_crawler_any() },
                 ...AI_CRAWLERS.filter(aiCrawlerDetectable).map((c) => ({
@@ -694,7 +729,7 @@ function LogTable({ entries, siteId }: { entries: LogEntry[]; siteId: string }) 
             const row = entries[item.index];
             if (!row) return null;
             const more = details(row);
-            const expanded = more.length > 0 && open.has(row.id);
+            const expanded = open.has(row.id);
             const detailsId = `log-details-${item.index}`;
             return (
               <tr
@@ -708,7 +743,7 @@ function LogTable({ entries, siteId }: { entries: LogEntry[]; siteId: string }) 
                   LOG_COLUMNS,
                 )}
                 style={{ transform: `translateY(${item.start}px)` }}
-                {...(more.length > 0 ? rowActivationHandlers : {})}
+                {...rowActivationHandlers}
                 data-testid="log-row"
               >
                 <td
@@ -724,29 +759,27 @@ function LogTable({ entries, siteId }: { entries: LogEntry[]; siteId: string }) 
                 </td>
                 <td className={cn("order-4 flex min-w-0 basis-full flex-col gap-1", CELL)}>
                   <span className="flex min-w-0 items-start gap-1">
-                    {more.length > 0 ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="icon-button size-6 min-h-6 -my-0.5 -ml-1 shrink-0 font-sans"
-                        aria-label={m.logs_details()}
-                        aria-expanded={expanded}
-                        aria-controls={expanded ? detailsId : undefined}
-                        onClick={() => toggle(row.id)}
-                        {...rowLink}
-                        data-testid="log-details-toggle"
-                      >
-                        <HugeiconsIcon
-                          icon={ArrowRight01Icon}
-                          strokeWidth={2}
-                          className={cn(
-                            "transition-transform motion-reduce:transition-none",
-                            expanded && "rotate-90",
-                          )}
-                        />
-                      </Button>
-                    ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="icon-button size-6 min-h-6 -my-0.5 -ml-1 shrink-0 font-sans"
+                      aria-label={m.logs_details()}
+                      aria-expanded={expanded}
+                      aria-controls={expanded ? detailsId : undefined}
+                      onClick={() => toggle(row.id)}
+                      {...rowLink}
+                      data-testid="log-details-toggle"
+                    >
+                      <HugeiconsIcon
+                        icon={ArrowRight01Icon}
+                        strokeWidth={2}
+                        className={cn(
+                          "transition-transform motion-reduce:transition-none",
+                          expanded && "rotate-90",
+                        )}
+                      />
+                    </Button>
                     <span className="min-w-0 break-all">
                       <span className="text-muted-foreground">{row.method}</span> {row.host}
                       {row.path}
@@ -755,6 +788,7 @@ function LogTable({ entries, siteId }: { entries: LogEntry[]; siteId: string }) 
                   {row.blockReason ||
                   row.crawler ||
                   row.requestId ||
+                  row.ja3State !== "disabled" ||
                   row.ja4 ||
                   row.wafBlocked ||
                   row.wafRuleIds.length > 0 ||
@@ -824,6 +858,12 @@ function LogTable({ entries, siteId }: { entries: LogEntry[]; siteId: string }) 
                           <span className="font-mono" data-testid="log-request-id">
                             {row.requestId}
                           </span>
+                        </span>
+                      ) : null}
+                      {row.ja3State !== "disabled" ? (
+                        <span className="break-all" data-testid="log-ja3">
+                          {m.logs_ja3()}{" "}
+                          <span className="font-mono">{row.ja3 ?? ja3Label[row.ja3State]()}</span>
                         </span>
                       ) : null}
                       {row.ja4 ? (
@@ -971,6 +1011,17 @@ function LogTable({ entries, siteId }: { entries: LogEntry[]; siteId: string }) 
                     data-testid="log-details"
                     data-row-ignore
                   >
+                    <LinkButton
+                      {...workspaceLink(
+                        siteHref(siteId, "rules", { replayRef: row.id, replayTime: row.time }),
+                        true,
+                      )}
+                      className="my-2 font-sans"
+                      size="sm"
+                      data-testid="log-replay"
+                    >
+                      {m.replay_title()}
+                    </LinkButton>
                     <dl className="grid gap-x-4 gap-y-1.5 rounded-md bg-card/60 px-3 py-2.5 sm:grid-cols-[8rem_minmax(0,1fr)]">
                       {more.map((entry) => (
                         <div key={entry.key} className="contents">
@@ -983,6 +1034,7 @@ function LogTable({ entries, siteId }: { entries: LogEntry[]; siteId: string }) 
                         </div>
                       ))}
                     </dl>
+                    <SiteDiagnostics id={siteId} initialHost={row.host} sample={row} />
                   </td>
                 ) : null}
               </tr>

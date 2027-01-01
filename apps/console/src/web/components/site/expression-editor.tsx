@@ -52,6 +52,7 @@ const MAX_LENGTH: Record<ExpressionKind, number> = {
   cacheRule: 16384,
 };
 
+export const Ja3Available = React.createContext(false);
 export const GeoLocks = React.createContext<ReadonlySet<string>>(new Set());
 
 const KEYWORDS = [
@@ -192,6 +193,7 @@ export function ExpressionEditor({
   // Cache rule conditions are judged in the phase cache.
   const fieldPhase = kind === "cacheRule" ? "cache" : phase;
   const geo = React.useContext(GeoLocks);
+  const ja3 = React.useContext(Ja3Available);
   const available = Object.keys(fields).filter(
     (field) =>
       (!field.startsWith("http.response.") || responsePhases.has(fieldPhase)) &&
@@ -200,6 +202,7 @@ export function ExpressionEditor({
       // A value is a string: string fields only.
       (kind !== "value" || fields[field] === "string") &&
       !(hideRulesV3 && rulesV3Fields.has(field)) &&
+      (field !== "tls.ja3" || ja3) &&
       !(hideRulesBody && bodyFields.has(field)) &&
       !(hideBotFields && botFields.has(field)) &&
       !geoFieldLocked(geo, field),

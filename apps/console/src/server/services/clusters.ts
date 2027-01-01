@@ -3,7 +3,7 @@ import type { Cluster, Revision, RollbackPreview } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
 import { and, asc, count, desc, eq, ne, sql } from "drizzle-orm";
 import { fail } from "../lib/errors";
-import { lockListenerPorts } from "../lib/locks";
+import { lockClusterScheduling, lockListenerPorts } from "../lib/locks";
 import { type Actor, recordAudit } from "./audit";
 import { siteChanges } from "./config-changes";
 import { assertBindingReleased } from "./dns";
@@ -11,6 +11,12 @@ import {
   assertNodeExtensionClusterReleased,
   validateEnabledNodeExtensions,
 } from "./extension-node-settings";
+import {
+  addressPolicyKey,
+  addressReferences,
+  readAddressPolicy,
+  writeAddressPolicy,
+} from "./node-addresses";
 import { isOnline, onlineWindowSeconds } from "./nodes";
 import { resolvePlatformAlert } from "./platform-alerts";
 import {
@@ -91,6 +97,8 @@ async function toClusterDto(
   const delivery = await clusterDelivery(db, row.id);
   return {
     id: row.id,
+    ...(await readAddressPolicy(db, row.id)),
+    addressReferences: await addressReferences(db, row.id),
     name: row.name,
     description: row.description,
     nodeCount: totals.nodeCount,
@@ -170,13 +178,18 @@ async function assertNameFree(db: Executor, name: string, exceptId?: string) {
 /** Creates a cluster with its default node group and publishes revision 1. */
 export async function createClusterTx(
   tx: Tx,
-  input: { name: string; description: string },
+  input: { name: string; description: string; maxBackupLevel?: number },
   actor: Actor,
 ) {
   await lockListenerPorts(tx);
   await assertNameFree(tx, input.name);
-  const [row] = await tx.insert(schema.cluster).values(input).returning();
+  const [row] = await tx
+    .insert(schema.cluster)
+    .values({ name: input.name, description: input.description })
+    .returning();
   if (!row) throw new Error("cluster insert failed");
+  if (input.maxBackupLevel !== undefined)
+    await writeAddressPolicy(tx, row.id, input.maxBackupLevel);
   await validateEnabledNodeExtensions(tx);
   await tx.insert(schema.nodeGroup).values({ clusterId: row.id, name: "default", isDefault: true });
   await publishRevision(tx, {
@@ -189,14 +202,14 @@ export async function createClusterTx(
     targetType: "cluster",
     targetId: row.id,
     targetName: row.name,
-    metadata: { name: row.name },
+    metadata: { name: row.name, maxBackupLevel: input.maxBackupLevel ?? 2 },
   });
   return row;
 }
 
 export async function createCluster(
   db: Database,
-  input: { name: string; description: string },
+  input: { name: string; description: string; maxBackupLevel?: number },
   actor: Actor,
 ): Promise<Cluster> {
   const row = await db.transaction((tx) => createClusterTx(tx, input, actor));
@@ -205,15 +218,38 @@ export async function createCluster(
 
 export async function updateCluster(
   db: Database,
-  input: { id: string; name?: string; description?: string },
+  input: {
+    id: string;
+    name?: string;
+    description?: string;
+    maxBackupLevel?: number;
+    expectedAddressPolicyVersion?: string;
+  },
   actor: Actor,
 ): Promise<Cluster> {
   const row = await db.transaction(async (tx) => {
+    await lockClusterScheduling(tx, input.id);
     const before = await findCluster(tx, input.id);
+    const policy = await readAddressPolicy(tx, before.id);
+    if (input.maxBackupLevel !== undefined) {
+      if (input.expectedAddressPolicyVersion !== policy.addressPolicyVersion)
+        fail("NODE_ADDRESS_CONFLICT", "refresh the cluster before changing its address limit");
+      const level = input.maxBackupLevel;
+      if (level < policy.maxBackupLevel) {
+        const ref = (await addressReferences(tx, input.id)).find((a) => a.level > level);
+        if (ref)
+          fail("NODE_ADDRESS_LIMIT", "move higher addresses before lowering the limit", {
+            node: ref.node,
+            level: ref.level,
+          });
+      }
+      if (level !== policy.maxBackupLevel) await writeAddressPolicy(tx, before.id, level);
+    }
     if (input.name !== undefined) await assertNameFree(tx, input.name, input.id);
     const [updated] = await tx
       .update(schema.cluster)
       .set({
+        updatedAt: new Date(),
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
       })
@@ -225,7 +261,14 @@ export async function updateCluster(
       targetType: "cluster",
       targetId: updated.id,
       targetName: updated.name,
-      metadata: { from: { name: before.name, description: before.description }, ...input },
+      metadata: {
+        from: {
+          name: before.name,
+          description: before.description,
+          maxBackupLevel: policy.maxBackupLevel,
+        },
+        ...input,
+      },
     });
     return updated;
   });
@@ -275,6 +318,7 @@ export async function setClusterCache(
 export async function deleteCluster(db: Database, id: string, actor: Actor): Promise<void> {
   await db.transaction(async (tx) => {
     await lockListenerPorts(tx);
+    await lockClusterScheduling(tx, id);
     const row = await findCluster(tx, id);
     const [nodes] = await tx
       .select({ n: count() })
@@ -302,6 +346,9 @@ export async function deleteCluster(db: Database, id: string, actor: Actor): Pro
       "dns_reconcile_failed",
     ] as const)
       await resolvePlatformAlert(tx, kind, id, row.name);
+    await tx
+      .delete(schema.systemSetting)
+      .where(eq(schema.systemSetting.key, addressPolicyKey(row.id)));
     await tx.delete(schema.cluster).where(eq(schema.cluster.id, id));
     await recordAudit(tx, actor, {
       action: "cluster.delete",

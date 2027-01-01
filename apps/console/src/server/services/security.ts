@@ -398,6 +398,16 @@ export async function listSecurityEvents(
 /** Deletes events older than the retention of the protection settings. */
 export async function pruneSecurityEvents(db: Database, now = new Date()): Promise<number> {
   const { eventRetentionDays } = await getProtectionSettings(db);
+  await deleteInBatches(
+    db,
+    schema.defenseBucket,
+    lt(schema.defenseBucket.start, Math.floor(now.getTime() / 1000) - 900),
+  );
+  await deleteInBatches(
+    db,
+    schema.defenseEvent,
+    lt(schema.defenseEvent.end, Math.floor(now.getTime() / 1000) - eventRetentionDays * 86400),
+  );
   return deleteInBatches(
     db,
     schema.securityEvent,

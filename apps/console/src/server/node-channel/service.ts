@@ -21,10 +21,13 @@ import {
 import {
   CHANNEL_FOLLOW_FEATURE,
   formatIp,
+  JA3_FEATURE,
+  JA3_STATES,
   MAX_REPORTED_BANS,
   networkCounters,
   nodeSupportsFeature,
   parseIp,
+  TIER_PATH_FEATURE,
   TIER_UPPER_FEATURE,
   TIERED_CACHE_FEATURE,
 } from "@edgeweir/contract";
@@ -80,6 +83,7 @@ import { nodeCertificates } from "../services/certificates";
 import { challengeKeySecrets } from "../services/challenge-keys";
 import { nodeProviderSecrets } from "../services/challenge-providers";
 import { mirrorMinuteStats } from "../services/clickhouse";
+import { defenseSnapshot, reportDefense } from "../services/defense";
 import { claimEnrollmentToken, findEnrollmentToken } from "../services/enrollment";
 import {
   dataForNode,
@@ -101,11 +105,22 @@ import {
 } from "../services/node-decommission";
 import { ingestNodeLogs, nodeLogCursor } from "../services/node-logs";
 import { accountNodeTraffic } from "../services/node-traffic-limit";
-import { acceptedCertificate, isSerialRevoked, replaceReportedAddresses } from "../services/nodes";
+import {
+  acceptedCertificate,
+  isSerialRevoked,
+  refreshRelayMembers,
+  replaceReportedAddresses,
+} from "../services/nodes";
+import { openObs } from "../services/obs";
 import { replaceOriginHealth } from "../services/origin-health";
 import { nodeOriginClientCertificates } from "../services/origin-pki";
 import { mintRevisionReceipt, verifyRevisionReceipt } from "../services/revision-receipts";
-import { getRevision, latestRevision, nodeTarget } from "../services/revisions";
+import {
+  getRevision,
+  latestRevision,
+  missingAdmissionFeature,
+  nodeTarget,
+} from "../services/revisions";
 import { evaluateAfterHeartbeat } from "../services/rollout";
 import {
   authorizedNodeSecurityState,
@@ -115,6 +130,7 @@ import {
 import { sessionTicketKeySecrets } from "../services/session-ticket-keys";
 import { s3SecretBinding } from "../services/sites";
 import { ingestStatsBatch, MAX_STATS_PER_REPORT } from "../services/stats";
+import { recordPathSamples } from "../services/tier-path";
 import { recordTierLatencies } from "../services/tiered-cache";
 import {
   hasUpgradeTasks,
@@ -669,6 +685,12 @@ export function createNodeService(
                   Object.entries(s.statusCodes).map(([code, n]) => [code, Number(n)]),
                 ),
                 dimensions: {
+                  topJa3: node.supportedFeatures.includes(JA3_FEATURE) ? s.topJa3 : [],
+                  ja3States: node.supportedFeatures.includes(JA3_FEATURE)
+                    ? Object.fromEntries(
+                        JA3_STATES.map((key) => [key, Number(s.ja3States[key] ?? 0n)]),
+                      )
+                    : { unsupported: Number(s.requests) },
                   countries: s.countries.map((c) => ({
                     country: c.country,
                     requests: Number(c.requests),
@@ -753,6 +775,18 @@ export function createNodeService(
                 connections: Number(s.connections),
                 refused: Number(s.refused),
                 peakConcurrent: Number(s.peakConcurrent),
+                sourceRefused: Number(s.sourceRefused),
+                listRefused: Number(s.listRefused),
+                geoRefused: Number(s.geoRefused),
+                nodeRefused: Number(s.nodeRefused),
+                ipRefused: Number(s.ipRefused),
+                capacityRefused: Number(s.capacityRefused),
+                waitMs: Number(s.waitMs),
+                udpDrops: Number(s.udpDrops),
+                relayFailures: Number(s.relayFailures),
+                directFallbacks: Number(s.directFallbacks),
+                relayBytes: Number(s.relayBytes),
+
                 bytesReceived: Number(s.bytesReceived),
                 bytesSent: Number(s.bytesSent),
               },
@@ -827,6 +861,13 @@ export function createNodeService(
         }
         const token = await claimEnrollmentToken(tx, req.token);
         if (!token) throw refused();
+        const missing = await missingAdmissionFeature(
+          tx,
+          token.clusterId,
+          info?.supportedFeatures ?? [],
+        );
+        if (missing)
+          throw new ConnectError("agent upgrade required for " + missing, Code.FailedPrecondition);
         let nodeGroupId = token.nodeGroupId;
         if (!nodeGroupId) {
           const [fallback] = await tx
@@ -866,6 +907,11 @@ export function createNodeService(
               )
           : [];
         await replaceReportedAddresses(tx, nodeRow.id, info?.ipAddresses ?? []);
+        await refreshRelayMembers(tx, nodeRow, {
+          type: "node",
+          id: nodeRow.id,
+          name: nodeRow.name,
+        });
         await tx
           .update(schema.enrollmentToken)
           .set({ usedAt: new Date(), usedByNodeId: nodeRow.id })
@@ -1031,6 +1077,7 @@ export function createNodeService(
     },
 
     async reportStatus(req, ctx) {
+      let tierProbes: (typeof schema.nodeConfigStatus.$inferSelect)["tierProbes"] = [];
       const node = await requireNode(ctx, { accounting: true });
       const peer = ctx.values.get(peerKey);
       const now = new Date();
@@ -1188,7 +1235,10 @@ export function createNodeService(
           req.certificateFailures,
         );
         const [previous] = await tx
-          .select({ certificateFailures: schema.nodeConfigStatus.certificateFailures })
+          .select({
+            certificateFailures: schema.nodeConfigStatus.certificateFailures,
+            tierProbes: schema.nodeConfigStatus.tierProbes,
+          })
           .from(schema.nodeConfigStatus)
           .where(eq(schema.nodeConfigStatus.nodeId, node.id));
         const values = {
@@ -1238,19 +1288,31 @@ export function createNodeService(
           })),
           now,
         );
+        if (info?.supportedFeatures.includes(TIER_PATH_FEATURE) && !node.decommissionRequestedAt) {
+          tierProbes = previous?.tierProbes ?? [];
+          await recordPathSamples(
+            tx,
+            node.id,
+            tierProbes,
+            req.tierLatencies.filter((l) => l.planVersion),
+            now.getTime(),
+          );
+        }
         await recordTierLatencies(
           tx,
           node.id,
-          req.tierLatencies.map((l) => {
-            const at = l.measuredAt ? timestampDate(l.measuredAt) : now;
-            // A node clock ahead of the console's never makes a measurement fresher.
-            return {
-              targetId: l.targetId,
-              rttMs: l.rttMs,
-              ok: l.ok,
-              measuredAt: at > now ? now : at,
-            };
-          }),
+          req.tierLatencies
+            .filter((l) => !l.planVersion && !l.targetId.startsWith("q"))
+            .map((l) => {
+              const at = l.measuredAt ? timestampDate(l.measuredAt) : now;
+              // A node clock ahead of the console's never makes a measurement fresher.
+              return {
+                targetId: l.targetId,
+                rttMs: l.rttMs,
+                ok: l.ok,
+                measuredAt: at > now ? now : at,
+              };
+            }),
         );
       });
       const latest = await currentTarget(node.id);
@@ -1285,6 +1347,7 @@ export function createNodeService(
         consoleTime: timestampFromDate(new Date()),
         // The node answers with where this is in its next heartbeat (location).
         locateAddress,
+        tierProbes,
       };
     },
 
@@ -1422,6 +1485,26 @@ export function createNodeService(
           return [];
         }
       });
+      const obsRows = await app.db
+        .select({ origin: schema.origin, siteId: schema.site.id })
+        .from(schema.origin)
+        .innerJoin(schema.originPool, eq(schema.originPool.id, schema.origin.poolId))
+        .innerJoin(schema.site, eq(schema.site.id, schema.originPool.siteId))
+        .where(
+          and(
+            inArray(schema.origin.id, ids),
+            isNotNull(schema.origin.obs),
+            eq(schema.site.clusterId, node.clusterId),
+          ),
+        );
+      for (const { origin, siteId } of obsRows) {
+        if (origin.obs)
+          credentials.push({
+            id: origin.id,
+            version: BigInt(origin.obs.credentialVersion),
+            ...openObs(app.masterKey, origin, siteId),
+          });
+      }
       // PURGE keys of the cluster's sites travel the same way (no access key id).
       const keys = await app.db
         .select({ secret: schema.siteSecret })
@@ -1597,6 +1680,16 @@ export function createNodeService(
       return {};
     },
 
+    async getDefense(req, ctx) {
+      const node = await requireNode(ctx);
+      if (req.appliedIds.length > 4096)
+        throw new ConnectError("too many defense receipts", Code.InvalidArgument);
+      return defenseSnapshot(app.db, node, req.appliedIds);
+    },
+    async reportDefense(req, ctx) {
+      await reportDefense(app.db, await requireNode(ctx), req);
+      return {};
+    },
     async getBans(req, ctx) {
       const node = await requireNode(ctx);
       const page = await banChanges(

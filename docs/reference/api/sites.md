@@ -1,14 +1,55 @@
 # API：网站
 
-网站、启停、标签与批量操作、复制与克隆、缓存任务、HTTPS、错误页与维护模式、访问鉴权、访问控制、图片转换、用量保护与自动缓解的过程，共 51 个。
+网站、启停、标签与批量操作、复制与克隆、缓存任务、HTTPS、错误页与维护模式、访问鉴权、访问控制、图片转换、用量保护与自动缓解的过程，共 71 个。
 
 权限级别、认证、幂等键与错误格式见 [API 概览](../api.md)。
+
+## 站点模板
+
+下表路径以 `/api/v1` 为前缀。通过 `x-api-key` 传入运营者 AccessKey。服务账号和 MCP 客户端不可调用。控制台通过 `/rpc` 使用会话和 CSRF 头。
+
+| 过程 | 方法与路径 | 权限 |
+| --- | --- | --- |
+| `siteTemplates.list` | `GET /site-templates` | 读 |
+| `siteTemplates.get` | `GET /site-templates/{id}` | 读 |
+| `siteTemplates.create` | `POST /site-templates` | 写 |
+| `siteTemplates.update` | `PUT /site-templates/{id}` | 写 |
+| `siteTemplates.restoreVersion` | `POST /site-templates/{id}/versions` | 写 |
+| `siteTemplates.archive` | `DELETE /site-templates/{id}?version=N` | 写 |
+| `siteTemplates.exportSnapshot` | `POST /site-templates/export` | 读 |
+| `siteTemplates.resources` | `GET /site-templates/resources/{id}` | 读 |
+| `siteTemplates.preview` | `POST /site-templates/preview` | 读 |
+| `siteTemplates.apply` | `POST /site-templates/apply` | 写 |
+| `siteTemplates.start` | `POST /site-templates/runs` | 写 |
+| `siteTemplates.runs` | `GET /site-templates/runs` | 读 |
+| `siteTemplates.run` | `GET /site-templates/runs/{id}` | 读 |
+| `siteTemplates.resume` | `POST /site-templates/runs/{id}/resume` | 写 |
+| `siteTemplates.retry` | `POST /site-templates/runs/{id}/retry` | 写 |
+| `siteTemplates.restore` | `POST /site-templates/runs/{id}/restore` | 写 |
+
+### 本机目录
+
+新建输入 `{name, description, snapshot}`，名称唯一。名称和备注各最多 100 个字符，备注可为空。空模板 `{"schemaVersion":1,"parts":{}}` 不能应用。详情返回模板信息和按版本倒序排列的不可变 `versions`。更新时附当前 `version`。以 `{version, from}` 恢复时，把旧内容追加为新版本。归档保留历史并禁止新应用。修改目录不触发站点变更。
+
+### 可移植快照
+
+名称、备注和路径禁止含凭据标识，规则名称还排除域名和 IPv4 地址。输入校验失败返回 400，不回显未知字段名。不要把秘密写入任何自由文本。
+
+预览按条目统计列表变化。重定向以来源路径、错误页以状态码、缓存规则以优先级、网站规则以阶段和名称匹配。IP 名单和流式策略按目标绑定比较。等量替换也可能同时有新增和删除，删除须确认 `clear`。证书槽使用当前站点绑定，过期返回 `CERTIFICATE_UNAVAILABLE`，预览后替换证书需重新预览。
+
+1. 用 `{siteId, parts:["cacheTag","rules"]}` 导出，检查 `excluded` 中的凭据、代管规则和不安全内容。返回 `snapshot`、`digest`、`requiredFeatures` 和 `slots`，范围见[站点模板](../../guide/site-management.md#站点模板)。两端均无需创建目录条目。
+2. 用目标站点 UUID 查询可绑定资源。每个槽传一次 `{key,value}`。IP 名单使用名单 UUID，源站组使用 `groups` 中该组代表源站的 UUID。流式主机槽（如 `domain1.invalid`）绑定 `domains` 中的 UUID。证书和挑战服务商传 `"current"`，使用该站当前配置。不同实例间不要复用资源 ID。
+3. 用 `{snapshot, targets:[{siteId, bindings:[]}]}` 预览，每个实例每次 1–100 个不同站点。使用本机模板时，预览和应用均附 `library:{id, version}`。每项返回 `changes`、`error`、有效期 10 分钟的 `ticket`。票据绑定调用方、快照、目标、依赖和原设置。阻塞项没有票据，缩小范围前要求用户重新选择。
+4. 应用时沿用原输入，增加 UUID `requestId`。每站附上原 `ticket` 和用户明确接受的 `confirm` 代码数组。可选代码为 `clear`、`hsts`、`host`、`logs`、`access`。空数组不确认任何风险。重放保持顺序、请求 ID 和参数不变，异参返回 `IDEMPOTENCY_KEY_MISMATCH`。请求 ID 按会话账号或单个 AccessKey 隔离。任务回执独立于模板目录。
+5. `apply` 执行整批。`start` 最多处理十站，再调 `resume` 执行余项。失答可在最近 100 次任务中按请求 ID 查找，按任务 ID 轮询各站状态、尝试次数、错误码、变更部件和保存修订。重启后可继续排队项，不重复处理成功项。失败项用原快照单站重新预览，提交带新票据和确认项的 `{target}` 到重试接口。撤回传 `{siteId,confirm:true}`。已改部件后来又被编辑则返回 `conflict`，保留现状。保存修订不代表节点已生效。
+
+`TEMPLATE_NOT_FOUND`（404）表示记录不存在或不可见。`TEMPLATE_CONFLICT` 和 `TEMPLATE_INACTIVE`（409）表示需要核对版本、预览或站点状态。`TEMPLATE_BINDING`、`TEMPLATE_UNSAFE`、`TEMPLATE_CONFIRM`（422）分别表示资源缺失、无法安全移植和未确认风险。分项错误只返回代码，包括 `NODE_CAPABILITY_REQUIRED`、`CLUSTER_SITE_LIMIT`，不回显原始输入。
 
 ## 网站
 
 - 写操作在同一事务内发布网站所在集群的配置版本并写审计：新建 `site_created` / `site.create`，修改 `site_updated` / `site.update`（元数据 `changed` 列出修改的部分），删除 `site_deleted` / `site.delete`。编译后的配置与最新版本相同时不生成新版本，响应中的 `revision` 为最新版本。
 - 写操作要求网站已保存的规则都能编译（否则 400 `RULE_INVALID`）。集群中已启用的网站超过 512 个时 409 `CLUSTER_SITE_LIMIT`。
-- 服务账号调用且新配置需要集群中某个活动节点缺少的节点能力时 409 `NODE_CAPABILITY_REQUIRED`（`data.features`、`data.nodes`），修改不保存；运营者的调用照常保存。
+- 服务账号调用且新配置需要集群中某个活动节点缺少的节点能力时 409 `NODE_CAPABILITY_REQUIRED`（`data.features`、`data.nodes`），修改不保存；流式策略也对运营者执行能力检查。
 - 行为见[网站管理](../../guide/site-management.md)、[源站与缓存](../../guide/origins-and-cache.md)与[域名](../../guide/domains.md)。
 
 | 过程 | 方法与路径 | 权限 |
@@ -16,9 +57,13 @@
 | [`sites.list`](#siteslist) | `GET /sites` | 读；服务账号 `sites:read` |
 | [`sites.get`](#sitesget) | `GET /sites/{id}` | 读；服务账号 `sites:read` |
 | [`sites.create`](#sitescreate) | `POST /sites` | 写 |
+| [`sites.previewStreamPolicies`](#sitespreviewstreampolicies) | `POST /sites/{id}/stream-policies/preview` | 写 |
 | [`sites.update`](#sitesupdate) | `PATCH /sites/{id}` | 写 |
 | [`sites.delete`](#sitesdelete) | `DELETE /sites/{id}` | 写 |
 | [`sites.launch`](#siteslaunch) | `GET /sites/{id}/launch` | 读；服务账号 `sites:read` |
+| [`sites.diagnose`](#sitesdiagnose) | `POST /sites/{id}/diagnostics` | 写 |
+| [`sites.diagnostic`](#sitesdiagnostic) | `GET /sites/{id}/diagnostics/{run}` | 读 |
+| [`sites.cancelDiagnostic`](#sitescanceldiagnostic) | `POST /sites/{id}/diagnostics/{run}/cancel` | 写 |
 | [`sites.originHealth`](#sitesoriginhealth) | `GET /sites/{id}/origin-health` | 读 |
 | [`sites.originQuality`](#sitesoriginquality) | `GET /sites/{id}/origins/quality` | 读 |
 | [`sites.features`](#sitesfeatures) | `GET /sites/{id}/features` | 读 |
@@ -88,6 +133,29 @@
 | `RULE_INVALID` | 400 | 缓存规则的条件不能编译 |
 | `CLUSTER_SITE_LIMIT` | 409 | 集群已启用的网站超过 512 个；`data.limit` |
 
+### `sites.previewStreamPolicies`
+
+`POST /sites/{id}/stream-policies/preview` · 写
+
+传入最多 32 条策略，可附带一条 `request`，路径使用重写后的有效路径。预览不回源、不保存。
+
+```json
+{
+  "streamPolicies": [{
+    "host": "chat.example.test", "pathPrefix": "/events", "methods": ["GET"],
+    "requestBuffering": true, "responseBuffering": false,
+    "bypassCache": true, "idleTimeoutSeconds": 120
+  }],
+  "request": { "host": "chat.example.test", "path": "/events/live", "method": "GET" }
+}
+```
+
+每条策略必填示例中的字段，`path`（精确）与 `pathPrefix`（按段前缀）二选一。Host 为已精确绑定的 ASCII 域名，不带端口。路径为最长 1024 字符的规范 ASCII 绝对路径，禁止查询串、片段、百分号编码和点段，前缀仅根路径可用斜杠结尾。方法从 GET、HEAD、POST、PUT、PATCH、DELETE、OPTIONS 中选 1–7 种，不可重复。空闲超时 15–3600 秒。任一缓冲关闭时须传 `bypassCache: true`。同优先级方法重叠、内部路径、策略多余字段或组合非法返回 400。
+
+返回 `available`、`matchedPolicy`（下标从 0 开始，例中为 0，无样本或未命中为 null）、`conflicts[]`（`policy` 下标、`field` 字段、`source` 设置路径或规则 ID）和 `previewHash`。使用同一身份 PATCH 原数组，并把 `previewHash` 作为 `streamPreviewHash` 传入。建站可直接提供数组。更新省略时保留，包括只替换其他源站池设置的情况。关闭时先预览 `[]` 再提交。
+
+缺少预览或调用方、站点版本、修订、数组变化返回 409 `STREAM_PREVIEW_STALE`，需重新读取和预览。保存会重新检查变更后的配置和节点能力。任一方向的冲突均返回 409 `STREAM_POLICY_CONFLICT`，`data` 指出第一项冲突。新增或修改策略要求至少一个活动节点且全部支持，否则返回 409 `NODE_CAPABILITY_REQUIRED`。清空不受此限。
+
 ### `sites.update`
 
 `PATCH /sites/{id}` · 写
@@ -101,6 +169,8 @@
 | `domains` | body | `array<string>` | 否 | 同[网站输入](#网站输入)；省略时不变 | 整体替换域名。HTTPS 跳转不跳转的域名中不再属于网站的被去掉 |
 | `origins` | body | array<[源站输入](#源站输入)> | 否 | 同[网站输入](#网站输入)；省略时不变 | 整体替换源站。scheme、地址、端口都相同的源站保留原 ID |
 | `cacheRules` | body | array<[缓存规则输入](#缓存规则输入)> | 否 | ≤64；省略时不变 | 整体替换缓存规则；内容不变的规则保留原 ID |
+| `streamPolicies` | body | array | 否 | 0–32 | 整体替换源站池的[流式策略](#sitespreviewstreampolicies)，空数组关闭 |
+| `streamPreviewHash` | body | string | 与 `streamPolicies` 同传 | 64 字符 | 同一调用方的预览哈希 |
 | `originSettings` | body | [源站池设置](#源站池设置) | 否 | 省略时不变 | 整体替换：省略的字段取默认值，但 `activeHealthCheck`、`sessionAffinity`、`protocol`、`grpc`、`tries`、`statusRetry`、`tlsTrust`、`clientCertificate` 省略时保持原值 |
 | `cacheSettings` | body | [缓存设置](#缓存设置) | 否 | 省略时不变 | 整体替换：省略的字段取默认值，但 `keepCacheTag`、`xCache`、`purgeMethod` 省略时保持原值 |
 | `contentSettings` | body | [内容设置](#内容设置) | 否 | 省略时不变 | 整体替换：省略的字段取默认值，但 `rulesBodyLimit` 省略时保持原值 |
@@ -160,6 +230,26 @@
 | 错误 | 状态 | 条件 |
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | 网站不存在 |
+
+### `sites.diagnose`
+
+`POST /sites/{id}/diagnostics` → `{ "run": "<uuid>" }`。需要可写 AccessKey 或运营者会话。三个过程均不向服务账号、演示账号或 MCP 开放。只写入诊断记录和审计。API 每次发起操作使用新的 Idempotency-Key，网络重试复用原键。
+
+```json
+{"host":"shop.example.test","requestId":"example-42","range":15,"families":["ipv4","ipv6"]}
+```
+
+- 必填 `host` 为实际命中本站的具体主机名（1–253 字符，转为 ASCII）。可选 `requestId`（1–128 字符）按时间和方法列出最多 30 条候选。选择单条时改用 `requestRef`（日志内部 ID，1–256 字符）。均未传时取最新样本。`range` 为 1–1440 的整数分钟，默认 15。`families` 选择一种或两种地址族，默认两种。
+- `mode` 默认 `passive`。使用 `active` 前先确认探测目标、端口和路径，`confirmRun` 必须是 60 秒内创建且已完成的被动诊断 UUID。目标由服务端选择。拒绝未声明字段。
+- 400 `DOMAIN_INVALID` 或输入错误，404 `SITE_NOT_FOUND` / `DIAGNOSTIC_NOT_FOUND`（含主机被其他站点接管），409 `SITE_DISABLED` / `DIAGNOSTIC_BUSY` / `DIAGNOSTIC_CHANGED`（重新预览），503 `DIAGNOSTIC_TIMEOUT`, 429 `DIAGNOSTIC_RATE_LIMITED`（控制台滚动一分钟共 5 次）。
+
+### `sites.diagnostic`
+
+`GET /sites/{id}/diagnostics/{run}` 返回 `run, host, mode, createdAt, expiresAt, state, plan, checks`。仅在 `running` 时轮询。终态为 `succeeded, partial, failed, cancelled, unknown`。检查项含 `name, state, reason, source, observedAt, expected, observed, revision, nextAction` 和可选 `requestRef`，状态为 `passed, failed, warning, unknown, skipped`，异常优先。`plan` 含候选节点总数 `total`、抽样 `targets`（节点、区域、地址、是否允许 HTTP）、HTTPS 端口 `port` 和可选 HEAD 路径 `path`。原始结果仅供运营者查看。过期或归属失效返回 404。
+
+### `sites.cancelDiagnostic`
+
+`POST /sites/{id}/diagnostics/{run}/cancel` → `{ "run": "<uuid>" }`。停止后续探测，已发送的请求无法撤回。见[全链路诊断](../../guide/site-management.md#全链路诊断)。
 
 ### `sites.originHealth`
 
@@ -1047,6 +1137,17 @@
 | `SITE_NOT_FOUND` | 404 | 网站不存在 |
 | `USAGE_GUARD_NOT_HELD` | 409 | 没有设置，或没有正在执行的动作 |
 
+## 跨节点联防
+
+| 过程 | 方法与路径 | 权限 |
+| --- | --- | --- |
+| `defense.get` | `GET /sites/{id}/defense` | 读 |
+| `defense.update` | `PUT /sites/{id}/defense` | 写 |
+| `defense.pause` | `POST /sites/{id}/defense/pause` | 写 |
+| `defense.revoke` | `POST /sites/{id}/defense/events/{eventId}/revoke` | 写 |
+
+响应包含 `supported`、`expectedNodes`、`revision`、`paused`、`settings` 和最多 64 条事件。时间为 Unix 秒。`contributions` 给出各节点计数，覆盖不完整时仍可能达到触发条件。管理操作写入 `site.defense_change` 审计。见[设置、默认值和恢复](../../guide/attack-dashboard.md#跨节点联防)。
+
 ## 自动缓解
 
 - 节点对网站的 CC 级别达到 `threshold` 时，系统开启网站的 Under Attack（使用网站自己的挑战类型）并发布（原因 `auto_mitigation_started`，审计 `site.auto_mitigation_apply`）；级别最后一次达到 `threshold` 后保持 `durationMinutes` 分钟，到期时关闭（`auto_mitigation_ended`，`site.auto_mitigation_release`）。未设置时不启用。
@@ -1157,10 +1258,12 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | --- | --- | --- |
 | `tieredCache.get` | `GET /tiered-cache` | 全局设置 `{ topology, port, upperNodeIds, upperNodeGroupIds }`；默认 `off`、`8444` |
 | `tieredCache.update` | `PUT /tiered-cache` | 替换全局设置并发布跟随全局的网站所在的集群。`topology`：`off`、`smart`、`generic`、`regional`、`custom`；`port` 1–65535，不能是监听端口；`upperNodeIds` / `upperNodeGroupIds` 合计 ≤ 32，只用于 `custom`。审计 `system.tiered_cache_update` |
-| `tieredCache.site.get` | `GET /sites/{id}/tiered-cache` | 网站设置 `{ topology, upperNodeIds, upperNodeGroupIds }`；`topology` 多一个 `inherit`（默认，跟随全局） |
-| `tieredCache.site.update` | `PUT /sites/{id}/tiered-cache` | 替换网站设置并发布其集群。审计 `site.tiered_cache_update`（`from`、`to`） |
-| `tieredCache.site.selection` | `GET /sites/{id}/tiered-cache/selection` | `{ topology, inherited, target, idleReason, chosenAt, nodes: [{ nodeId, nodeName, regionName, uppers: [{ nodeId, nodeName, reason, rttMs }] }], unsupportedNodes }`：集群每个活动节点的上层（空为直接回源）与原因（`lowest_latency`、`fallback_region`、`region_upper`、`regional_tier`、`global_upper`、`custom`）；开启但没有上层时 `idleReason` 为 `no_latency`、`no_upper`、`single_node` 或 `no_custom` |
+| `tieredCache.site.get` | `GET /sites/{id}/tiered-cache` | 网站设置 `{ topology, upperNodeIds, upperNodeGroupIds, pathQuality?: { mode } }`；`topology` 多一个 `inherit`（默认，跟随全局） |
+| `tieredCache.site.update` | `PUT /sites/{id}/tiered-cache` | 替换网站设置。`mode` 省略或 `off` 恢复原算法，`observe` 仅观察，有近期可比较样本后才能转 `auto`，否则 409 `TIER_OBSERVATION_REQUIRED`。审计 `site.tiered_cache_update`（`from`、`to`） |
+| `tieredCache.site.selection` | `GET /sites/{id}/tiered-cache/selection` | `{ topology, pathQuality: { mode, policyVersion, probeBudget, unsupportedNodes, evaluatedAt, inputVersion, candidates, observed }, inherited, target, idleReason, chosenAt, nodes: [{ nodeId, nodeName, regionName, uppers: [{ nodeId, nodeName, reason, rttMs }] }], unsupportedNodes }`：集群每个活动节点的上层（空为直接回源）与原因（`lowest_latency`、`fallback_region`、`region_upper`、`regional_tier`、`global_upper`、`custom`）；开启但没有上层时 `idleReason` 为 `no_latency`、`no_upper`、`single_node` 或 `no_custom` |
 | `tieredCache.site.stats` | `GET /sites/{id}/tiered-cache/stats?range=` | `{ fetches, served, hitRatio, fallbacks }`：时间范围内下层向上层的请求按上层缓存状态计数（`origin` 为兜底回源）、作为上层回答下层的请求、上层命中率（0–1，没有请求时为 null）与兜底回源数 |
+
+选路结果中的 `candidates[]` 返回入口 `from`、有序上层 `via`、当前路径标志 `current`、总成本 `costMs`、连续优势轮数 `windows`、冷却秒数 `cooldownSeconds`、原因码 `reason` 和逐段 `segments`。分段 `samples` 按测量时间升序，连接失败的 `rttMs` 为 null。未测到的段和路径成本均为 null。`observed` 最多 32 条，`next` 为 null 且 `status` 为 `origin` 表示兜底回源。
 
 ## AI 爬虫管理
 
@@ -1194,6 +1297,7 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `tags` | `array<object>` | 标签 `{ id, name }` |
 | `origins` | array<[源站](#源站对象)> | 源站，按保存顺序 |
 | `cacheRules` | array<[缓存规则](#缓存规则对象)> | 缓存规则 |
+| `streamPolicies` | array | 无策略时省略 |
 | `originSettings` | [源站池设置](#源站池设置) | 全部字段 |
 | `cacheSettings` | [缓存设置](#缓存设置) | 全部字段；`purgeMethod` 为 `{ enabled, keySet }`，不返回密钥 |
 | `contentSettings` | [内容设置](#内容设置) | 全部字段 |
@@ -1279,6 +1383,7 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `domains` | `array<string>` | 是 | 1–50 个，每个最长 1024；`~正则` 至多 10 个；重复项去掉 | `a.com`、`*.a.com`（左侧一级）、`.a.com`（任意层级子域名，不含 `a.com`）或 `~正则`（对小写 Host 整串匹配）；Unicode 主机名按 UTS #46 转为 Punycode 保存。写法见[域名写法](../../guide/domains.md#域名写法) |
 | `origins` | array<[源站输入](#源站输入)> | 是 | 1–32 个，至少一个在默认组（`group` 为空） | 源站，按顺序保存 |
 | `cacheRules` | array<[缓存规则输入](#缓存规则输入)> | 否 | ≤64 条，默认 `[]` | 缓存规则 |
+| `streamPolicies` | array | 否 | 0–32，默认空 | [流式策略](#sitespreviewstreampolicies) |
 | `originSettings` | [源站池设置](#源站池设置) | 否 | 省略的字段取默认值 | 源站池设置 |
 | `cacheSettings` | [缓存设置](#缓存设置) | 否 | 省略的字段取默认值 | 缓存设置 |
 | `ports` | object | 否 | 默认 `{ "http": [80], "https": [443] }` | 监听端口 |
@@ -1469,6 +1574,8 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `crs` | `modsecurity-v1` | OWASP CRS |
 | `activeHealthCheck` | `active-health-v1` | 主动健康检查 |
 | `sessionAffinity` | `session-affinity-v1` 与 `challenge-v1` | 会话保持 |
+| `streamPolicies` | `stream-policies-v1` | 两跳流式传输 |
+| `originObs` | `origin-obs-v1` | OBS 原生签名 |
 | `originHttp2` | `origin-http2-v1` | 回源 HTTP/2 与 gRPC |
 | `originProxyProtocol` | `origin-proxy-protocol-v1` | 回源 PROXY protocol |
 | `activeHealthGrpc` | `active-health-grpc-v1` | gRPC 主动健康检查 |
@@ -1497,6 +1604,7 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `accessLogsV2` | `access-logs-v2` | 访问日志选项：总记录被拦截的请求、查询串、请求头与对端地址 |
 | `imageConvert` | `image-convert-v1` | 图片格式转换 |
 | `challengeV3` | `challenge-v3` | 托管挑战与第三方交互式挑战 |
+| `challengeV4` | `challenge-v1`, `challenge-v3`, `challenge-v4` | 滑块拼合、文字顺序点选、图片旋转。须有活动节点且全部支持这三项能力 |
 | `markdown` | `markdown-v1` | 面向代理的 Markdown |
 | `aiCrawl` | `ai-crawlers-v1` | AI 爬虫管理：爬虫动作、托管 robots.txt 与按抓取付费 |
 
@@ -1752,3 +1860,9 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `active` | object | 自动缓解开启且仍在保持的 Under Attack `{ since, expiresAt, level }`；级别保持在触发级别时 `expiresAt` 后移；没有时为 `null` |
 | `paused` | boolean | 运营者接管：级别降到触发级别以下之前不再开启 |
 | `lastError` | string | 最近一次不能发布的变更的错误码；没有时为空 |
+
+## sites.verifyObs
+
+写权限。`POST /sites/{id}/origins/{originId}/verify-obs` 仅验证已保存的默认对象。每站每 15 秒一次，返回 `{status,result}`，不跟随重定向。`OBS_INVALID`（409）表示设置冲突或凭据版本过期，`OBS_RATE_LIMITED`（429）表示验证过于频繁。
+
+`sites.create` 和 `sites.update` 传 `kind=obs`、`scheme=https` 及精确桶域名 `address`。`obs` 包含 `bucket`、`region`、可选 `prefix` 和 `defaultObject`。创建时使用 `credentialsAction=replace`，填写 `accessKeyId`、`secretAccessKey` 和可选 `securityToken`。修改现有 OBS 时带上 `originId` 和 `credentialVersion`，保留凭据使用 `keep` 并省略密钥。切换到其他普通地址时使用 `obs={credentialsAction:"clear",originId}`。删除行时把该对象放入顶层 `obsRemovals`，与替换列表一起提交。旧客户端可省略整个源站列表，不允许隐式移除。

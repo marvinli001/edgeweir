@@ -10,8 +10,11 @@ import (
 	"encoding/pem"
 	"io"
 	"log"
+	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/letsencrypt/pebble/v2/ca"
@@ -30,6 +33,9 @@ const pebbleEABKey = "zWNDZM6eQGHWpSRTPal5eIUYFTu7EajVIoguysqZ9wG44nMEtx3MUAsUDk
 // and the PEM of the certificate its HTTPS listener presents, which only
 // certd's rootCa makes trusted: the custom directory of the system settings.
 func pebbleDirectory(t *testing.T, eab map[string]string) (string, string) {
+	return instrumentedDirectory(t, eab, func(h http.Handler) http.Handler { return h })
+}
+func instrumentedDirectory(t *testing.T, eab map[string]string, wrap func(http.Handler) http.Handler) (string, string) {
 	t.Helper()
 	t.Setenv("PEBBLE_VA_ALWAYS_VALID", "1")
 	t.Setenv("PEBBLE_VA_NOSLEEP", "1")
@@ -46,7 +52,7 @@ func pebbleDirectory(t *testing.T, eab map[string]string) (string, string) {
 		}
 	}
 	frontend := wfe.New(logger, store, validator, authority, []string{"pebble.test"}, false, len(eab) > 0, 0, 0)
-	server := httptest.NewTLSServer(frontend.Handler())
+	server := httptest.NewTLSServer(wrap(frontend.Handler()))
 	t.Cleanup(server.Close)
 	root := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
 	return server.URL + wfe.DirectoryPath, string(root)
@@ -199,5 +205,84 @@ func TestPebbleExternalAccountBinding(t *testing.T) {
 	}
 	if account == nil || account["eabKid"] != "kid-g11" || account["registration"] == nil {
 		t.Fatalf("account event: %+v", account)
+	}
+}
+
+func TestResumePebbleOrder(t *testing.T) {
+	var orders atomic.Int32
+	var unavailable atomic.Bool
+	directory, root := instrumentedDirectory(t, nil, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/order-plz" {
+				orders.Add(1)
+			} else if r.Method == http.MethodPost && unavailable.Load() {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				io.WriteString(w, `{"type":"urn:ietf:params:acme:error:serverInternal","status":503,"detail":"temporary"}`)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+	p := map[string]any{"durable": true, "directoryUrl": directory, "rootCa": root, "email": "ops@example.com", "domains": []string{"one.example.test", "two.example.test"}, "challenge": "http01"}
+	request, _ := json.Marshal(map[string]any{"command": "obtain", "params": p})
+	var out bytes.Buffer
+	// Disconnect on order.created before publishing challenges.
+	run(strings.NewReader(string(request)+"\n"+strings.Repeat("{\"ok\":true}\n", 2)), &out)
+	d := json.NewDecoder(&out)
+	for d.More() {
+		var m map[string]any
+		if err := d.Decode(&m); err != nil {
+			t.Fatal(err)
+		}
+		switch m["event"] {
+		case "account":
+			p["account"] = m["account"]
+		case "order.created":
+			p["resume"] = m["checkpoint"]
+		}
+	}
+	if p["resume"] == nil {
+		t.Fatal("missing checkpoint")
+	}
+	unavailable.Store(true)
+	if lines, failed := runObtain(t, p); failed.OK || slices.Contains(events(lines), "order.intent") {
+		t.Fatal("a failed status query must not start another order")
+	}
+	unavailable.Store(false)
+	lines, resp := runObtain(t, p)
+	leaf := issuedLeaf(t, resp)
+	if slices.Contains(events(lines), "order.intent") {
+		t.Fatal("second order")
+	}
+	lines, resp = runObtain(t, p)
+	if !issuedLeaf(t, resp).Equal(leaf) || len(lines) != 0 {
+		t.Fatal("valid order was not recovered")
+	}
+	if orders.Load() != 1 {
+		t.Fatalf("newOrder count %d", orders.Load())
+	}
+	p["domains"] = []string{"changed.example.test"}
+	if _, resp = runObtain(t, p); resp.OK {
+		t.Fatal("accepted different identifiers")
+	}
+}
+
+func TestOrderRateLimit(t *testing.T) {
+	directory, root := instrumentedDirectory(t, nil, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/order-plz" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Retry-After", "120")
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			io.WriteString(w, `{"type":"urn:ietf:params:acme:error:rateLimited","status":429,"detail":"test"}`)
+		})
+	})
+	lines, res := runObtain(t, map[string]any{"durable": true, "directoryUrl": directory, "rootCa": root, "email": "ops@example.com", "domains": []string{"rate.example.test"}, "challenge": "http01"})
+	if res.Code != "acme_rate_limited" || res.RetryAfter < 120 || !slices.Contains(events(lines), "order.rejected") {
+		t.Fatalf("response %s, retry %d, events %v", res.Code, res.RetryAfter, events(lines))
 	}
 }

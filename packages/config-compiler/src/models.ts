@@ -1,4 +1,14 @@
-import type { ApiSecuritySettings, AuthKind as AuthRuleKind } from "@edgeweir/contract";
+import type {
+  ApiSecuritySettings,
+  AuthKind as AuthRuleKind,
+  CategoryPolicy,
+  CHALLENGE_ALTERNATIVES,
+  ChallengeProviderKind,
+  PUZZLE_KINDS,
+  StreamPolicy,
+  L4Access,
+  L4Bandwidth,
+} from "@edgeweir/contract";
 import type { CertificateRef, EdgeRule, HttpChallenge, TlsOptions } from "@edgeweir/proto";
 import type { Expression } from "@edgeweir/rule-engine";
 import type { TieredCacheModel } from "./tiers";
@@ -23,6 +33,16 @@ interface OriginModel {
   hostHeader: string;
   sni: string;
   /** Set for S3-compatible origins (requests signed with AWS Signature V4). */
+  obs?:
+    | {
+        region: string;
+        bucket: string;
+        prefix: string;
+        defaultObject: string;
+        credentialId: string;
+        credentialVersion: number;
+      }
+    | undefined;
   s3?: { region: string; bucket: string; credentialId: string; credentialVersion: number } | null;
   /** Origin group inside the site; omitted or "" is the default group (rules-v2 otherwise). */
   group?: string;
@@ -384,6 +404,7 @@ export interface WafExclusionModel {
 
 /** OWASP CRS of a site that runs it (config.proto SiteWaf). */
 export interface SiteWafModel {
+  categoryPolicy?: CategoryPolicy;
   mode: "detect" | "block";
   paranoiaLevel: number;
   anomalyThreshold: number;
@@ -411,6 +432,8 @@ export interface SiteModel {
   logQuery?: boolean;
   logHeaders?: readonly string[];
   logPeer?: boolean;
+  logJa3?: boolean;
+  aggregateJa3?: boolean;
   /** WebP / AVIF conversion (feature image-convert-v1); absent while off. */
   imageConvert?: ImageConvertModel;
   /** Markdown for Agents (feature markdown-v1); absent while off. */
@@ -451,6 +474,7 @@ export interface SiteModel {
   }[];
   originPool: {
     id: string;
+    streamPolicies?: StreamPolicy[];
     policy: "weighted_random" | "round_robin" | "consistent_hash";
     origins: OriginModel[];
     /** Omitted: node defaults (verify TLS, 3 failures / 30 s, default timeouts, keep-alive). */
@@ -616,22 +640,28 @@ export interface SiteProtectionModel {
   /** Ban after repeated challenge failures; omitted or null: off. */
   failureBan?: { threshold: number; banSeconds: number } | null;
   // challenge-v3; omitted compiles as before.
-  /** Third-party widget of the interactive challenge; omitted or null: the built-in image. */
+  /** Local puzzle or third-party widget; omitted or null: the built-in image. */
   interactive?: ChallengeProviderModelInput | null;
 }
 
 /** A site's interactive provider (SiteProtection.interactive); the secret is an origin credential. */
-export interface ChallengeProviderModelInput {
-  kind: string;
-  siteKey: string;
-  credentialId: string;
-  credentialVersion: number;
-  /** recaptcha_v3 / recaptcha_enterprise, hundredths. */
-  minScore: number;
-  projectId: string;
-  region: string;
-  prefix: string;
-}
+export type ChallengeProviderModelInput =
+  | {
+      kind: "builtin";
+      builtinKind: (typeof PUZZLE_KINDS)[number];
+      alternative: (typeof CHALLENGE_ALTERNATIVES)[number];
+    }
+  | {
+      kind: Exclude<ChallengeProviderKind, "builtin">;
+      siteKey: string;
+      credentialId: string;
+      credentialVersion: number;
+      /** recaptcha_v3 / recaptcha_enterprise, hundredths. */
+      minScore: number;
+      projectId: string;
+      region: string;
+      prefix: string;
+    };
 
 export const DEFAULT_SITE_PROTECTION: SiteProtectionModel = {
   underAttack: false,
@@ -748,6 +778,14 @@ interface L4OriginModel {
 
 /** A layer-4 application (config.proto L4App); only enabled ones are compiled. */
 export interface L4AppModel {
+  access?: L4Access | null;
+  bandwidth?: L4Bandwidth | null;
+  relay?: {
+    port: number;
+    directAllowed: boolean;
+    clientIds: string[];
+    peers: { id: string; address: string }[];
+  };
   id: string;
   enabled: boolean;
   protocol: "tcp" | "udp";

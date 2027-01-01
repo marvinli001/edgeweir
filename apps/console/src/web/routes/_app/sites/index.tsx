@@ -41,6 +41,7 @@ import { SafetyNote } from "@/components/safety-note";
 import { SearchBox } from "@/components/search-box";
 import { followSiteDelivery } from "@/components/site/delivery-toast";
 import { DomainName } from "@/components/site/domain-name";
+import { TemplateLibrary } from "@/components/site/template-library";
 import { StarButton, useSiteStars } from "@/components/site-star";
 import { SiteStatus, untilLive } from "@/components/site-status";
 import { TagBadges, TagFilter, TagManagerDialog, useSiteTags } from "@/components/site-tags";
@@ -356,6 +357,7 @@ function SitesPage() {
     >
       <FilterBar>
         <SitesTabs value="sites" />
+        <TemplateLibrary selected={selected} />
         <SearchBox
           value={search.q ?? ""}
           onChange={(q) =>

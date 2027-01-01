@@ -64,7 +64,27 @@ interface OriginDraft {
   backup: boolean;
 }
 
-interface AppDraft {
+function controlDraft(app?: L4App) {
+  const a = app?.access,
+    b = app?.bandwidth,
+    r = app?.relay;
+  return {
+    ipLimit: String(a?.maxConnections ?? 0),
+    ipRate: String(a?.newConnectionsPerSecond ?? 0),
+    trusted: a?.trustedProxyCidrs.join(", ") ?? "",
+    region: a?.geo?.mode ?? ("off" as const),
+    countries: a?.geo?.countries.join(", ") ?? "",
+    unknown: a?.geo?.unknown === "allow",
+    missing: a?.geo?.missingDatabase === "allow",
+    upRate: String(b?.uploadBytesPerSecond ?? 0),
+    upBurst: String(b?.uploadBurst ?? 0),
+    downRate: String(b?.downloadBytesPerSecond ?? 0),
+    downBurst: String(b?.downloadBurst ?? 0),
+    relay: r?.nodeId ?? r?.mode ?? "off",
+    direct: r?.fallback === "directAllowed",
+  };
+}
+interface AppDraft extends ReturnType<typeof controlDraft> {
   clusterId: string;
   name: string;
   protocol: L4Protocol;
@@ -120,6 +140,7 @@ function draftOf(app: L4App | undefined, clusterId: string): AppDraft {
       allowListIds: [],
       blockListIds: [],
       maxConnections: "0",
+      ...controlDraft(),
       newConnectionsPerSecond: "0",
     };
   return {
@@ -148,6 +169,7 @@ function draftOf(app: L4App | undefined, clusterId: string): AppDraft {
     allowListIds: app.allowListIds,
     blockListIds: app.blockListIds,
     maxConnections: String(app.maxConnections),
+    ...controlDraft(app),
     newConnectionsPerSecond: String(app.newConnectionsPerSecond),
   };
 }
@@ -314,7 +336,47 @@ function AppForm({
     set({ origins: draft.origins.map((o) => (o.key === key ? { ...o, ...change } : o)) });
 
   const submit = async () => {
+    const split = (s: string) => s.split(/[,\s]+/).filter(Boolean);
+    const action = (allow: boolean) => (allow ? ("allow" as const) : ("deny" as const));
+    const trustedProxyCidrs = !udp && draft.acceptProxyProtocol ? split(draft.trusted) : [];
     const fields = {
+      access:
+        Number(draft.ipLimit) ||
+        Number(draft.ipRate) ||
+        trustedProxyCidrs.length ||
+        draft.region !== "off"
+          ? {
+              maxConnections: Number(draft.ipLimit),
+              newConnectionsPerSecond: Number(draft.ipRate),
+              trustedProxyCidrs,
+              geo:
+                draft.region === "off"
+                  ? undefined
+                  : {
+                      mode: draft.region,
+                      countries: split(draft.countries.toUpperCase()),
+                      unknown: action(draft.unknown),
+                      missingDatabase: action(draft.missing),
+                    },
+            }
+          : null,
+      bandwidth:
+        Number(draft.upRate) || Number(draft.downRate)
+          ? {
+              uploadBytesPerSecond: Number(draft.upRate),
+              downloadBytesPerSecond: Number(draft.downRate),
+              uploadBurst: Number(draft.upBurst),
+              downloadBurst: Number(draft.downBurst),
+            }
+          : null,
+      relay:
+        draft.relay === "off"
+          ? null
+          : {
+              mode: draft.relay === "auto" ? ("auto" as const) : ("fixed" as const),
+              nodeId: draft.relay === "auto" ? undefined : draft.relay,
+              fallback: draft.direct ? ("directAllowed" as const) : ("relayRequired" as const),
+            },
       name: draft.name.trim(),
       protocol: draft.protocol,
       port: toInt(draft.port, 0),
@@ -738,6 +800,111 @@ function AppForm({
             />
           </SettingsGroup>
           <SafetyNote>{m.l4_limits_note()}</SafetyNote>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {(
+              [
+                ["ipLimit", m.l4_control_ip_limit(), 10000000],
+                ["ipRate", m.l4_control_ip_rate(), 1000000],
+                ["upRate", m.l4_control_up_rate(), 4294967295],
+                ["upBurst", m.l4_control_up_burst(), 4294967295],
+                ["downRate", m.l4_control_down_rate(), 4294967295],
+                ["downBurst", m.l4_control_down_burst(), 4294967295],
+              ] as const
+            ).map(([key, label, max]) => (
+              <NumberField
+                key={key}
+                id={id(key)}
+                label={label}
+                value={draft[key]}
+                min={0}
+                max={max}
+                step={1}
+                required
+                onChange={(value) => set({ [key]: value })}
+                testId={id(key)}
+              />
+            ))}
+            {!udp && draft.acceptProxyProtocol ? (
+              <Field>
+                <FieldLabel htmlFor={id("trusted")}>{m.l4_control_trusted()}</FieldLabel>
+                <Input
+                  id={id("trusted")}
+                  value={draft.trusted}
+                  onChange={(e) => set({ trusted: e.target.value })}
+                />
+              </Field>
+            ) : null}
+            <Field>
+              <FieldLabel htmlFor={id("region")}>{m.l4_control_region()}</FieldLabel>
+              <OptionSelect
+                id={id("region")}
+                value={draft.region}
+                options={[
+                  { value: "off" as const, label: m.l4_proxy_off() },
+                  { value: "allow" as const, label: m.l4_control_allow() },
+                  { value: "deny" as const, label: m.l4_control_deny() },
+                ]}
+                onChange={(region) => set({ region })}
+              />
+            </Field>
+            {draft.region === "off" ? null : (
+              <>
+                <Field>
+                  <FieldLabel htmlFor={id("countries")}>{m.l4_control_countries()}</FieldLabel>
+                  <Input
+                    required
+                    id={id("countries")}
+                    value={draft.countries}
+                    onChange={(e) => set({ countries: e.target.value })}
+                  />
+                </Field>
+                {draft.region === "allow" ? <SafetyNote>{m.l4_control_impact()}</SafetyNote> : null}
+                <SwitchField
+                  id={id("unknown")}
+                  label={m.l4_control_unknown()}
+                  checked={draft.unknown}
+                  onCheckedChange={(unknown) => set({ unknown })}
+                  testId={id("unknown")}
+                />
+                <SwitchField
+                  id={id("missing")}
+                  label={m.l4_control_missing()}
+                  checked={draft.missing}
+                  onCheckedChange={(missing) => set({ missing })}
+                  testId={id("missing")}
+                />
+              </>
+            )}
+            {pools.data?.relayPool || draft.relay !== "off" ? (
+              <>
+                <Field>
+                  <FieldLabel htmlFor={id("relay")}>{m.l4_control_relay()}</FieldLabel>
+                  <OptionSelect
+                    id={id("relay")}
+                    value={draft.relay}
+                    options={[
+                      { value: "off", label: m.l4_proxy_off() },
+                      { value: "auto", label: m.l4_control_auto() },
+                      ...(pools.data?.relayPool?.nodeIds ?? []).map((value) => ({
+                        value,
+                        label: value,
+                      })),
+                    ]}
+                    onChange={(relay) => set({ relay })}
+                  />
+                </Field>
+                {draft.relay !== "off" ? (
+                  <SwitchField
+                    id={id("direct")}
+                    label={m.l4_control_direct()}
+                    checked={draft.direct}
+                    onCheckedChange={(direct) => set({ direct })}
+                    testId={id("direct")}
+                  />
+                ) : null}
+              </>
+            ) : null}
+          </div>
         </div>
         {app ? null : (
           <SwitchField

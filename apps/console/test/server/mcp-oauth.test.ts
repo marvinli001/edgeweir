@@ -403,6 +403,19 @@ describe("MCP over OAuth (ADR-0076)", async () => {
     const settings = await tool(readToken, "search_operations", { query: "login allow" });
     expect(settings.json.total).toBe(0);
 
+    const edit = await tool(readToken, "describe_operation", { name: "nodes.setAddresses" });
+    expect(edit.json.input.properties.addresses.maxItems).toBe(32);
+    expect(edit.json.input.properties).toHaveProperty("expectedAddressesVersion");
+    const clusters = await tool(readToken, "call_operation", { name: "clusters.list", input: {} });
+    expect(clusters.json).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          maxBackupLevel: 2,
+          supportedMaxBackupLevel: 10,
+          maxAddressesPerNode: 32,
+        }),
+      ]),
+    );
     const described = await tool(readToken, "describe_operation", { name: "sites.create" });
     expect(described.json).toMatchObject({ name: "sites.create", method: "POST", readOnly: false });
     expect(described.json.input.properties).toHaveProperty("domains");

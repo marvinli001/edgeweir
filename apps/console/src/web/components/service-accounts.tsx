@@ -1,11 +1,12 @@
 import {
   type ServiceAccount,
+  type ServiceAccountKey,
   type ServiceAccountScope,
   serviceAccountScope,
 } from "@edgeweir/contract";
-import { Add01Icon, Key01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, Key01Icon, PencilEdit01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
@@ -23,6 +24,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CodeBlock } from "@/components/copy-button";
 import { type Columns, DataTable } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
+import { CopyKey, KeyPolicySummary, useKeyPolicy } from "@/components/key-policy";
 import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/layout/form";
 import { Spinner } from "@/components/layout/spinner";
 import { enterDelay } from "@/components/page";
@@ -113,6 +115,44 @@ function AccountDialog({
   );
 }
 
+function EditKeyPolicy({
+  accountId,
+  item,
+  open,
+  onOpenChange,
+}: { accountId: string; item: ServiceAccountKey } & DialogProps) {
+  const queryClient = useQueryClient();
+  const policy = useKeyPolicy(item.networkPolicy);
+  const update = useMutation({
+    ...orpc.serviceAccounts.updateKey.mutationOptions(),
+    onError: () => queryClient.invalidateQueries({ queryKey: orpc.serviceAccounts.key() }),
+    meta: { invalidates: [orpc.serviceAccounts.key()], success: m.access_key_saved },
+  });
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={m.access_key_edit()}
+      submitLabel={m.common_save()}
+      submitTestId="service-key-save"
+      submitDisabled={!policy.valid}
+      onSubmit={async () => {
+        if (!policy.valid || !policy.value) return;
+        await update.mutateAsync({
+          id: accountId,
+          keyId: item.id,
+          networkPolicy: policy.value,
+          policyRevision: item.policyRevision,
+        });
+        onOpenChange(false);
+      }}
+    >
+      <code>{item.prefix}…</code>
+      {policy.field}
+    </FormDialog>
+  );
+}
+
 function KeysDialog({ account, open, onOpenChange }: { account: ServiceAccount } & DialogProps) {
   const create = useMutation({
     ...orpc.serviceAccounts.createKey.mutationOptions(),
@@ -126,6 +166,8 @@ function KeysDialog({ account, open, onOpenChange }: { account: ServiceAccount }
     ...orpc.serviceAccounts.revokeKey.mutationOptions(),
     meta: { invalidates: [orpc.serviceAccounts.key()] },
   });
+  const policy = useKeyPolicy();
+  const edit = useDialogState<ServiceAccountKey>();
   const [name, setName] = React.useState("");
   // Closing forgets the new key's secret: it is shown once.
   const setOpen = (next: boolean) => {
@@ -144,7 +186,11 @@ function KeysDialog({ account, open, onOpenChange }: { account: ServiceAccount }
           className="flex flex-wrap items-end gap-2"
           onSubmit={async (event) => {
             event.preventDefault();
-            create.mutate({ id: account.id, name: name.trim() }, { onSuccess: () => setName("") });
+            if (!policy.valid) return;
+            create.mutate(
+              { id: account.id, name: name.trim(), networkPolicy: policy.value },
+              { onSuccess: () => setName("") },
+            );
           }}
         >
           <Field className="w-full sm:w-56">
@@ -157,9 +203,10 @@ function KeysDialog({ account, open, onOpenChange }: { account: ServiceAccount }
               placeholder="primary"
             />
           </Field>
+          {policy.field}
           <Button
             type="submit"
-            disabled={create.isPending}
+            disabled={create.isPending || !policy.valid}
             data-testid="service-account-key-create"
           >
             {create.isPending ? <Spinner /> : <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />}
@@ -182,10 +229,10 @@ function KeysDialog({ account, open, onOpenChange }: { account: ServiceAccount }
             {account.keys.map((k, index) => (
               <li
                 key={k.id}
-                className="flex min-h-12 items-center gap-3 px-3 py-2 animate-enter"
+                className="flex min-h-12 flex-wrap items-center gap-2 px-3 py-2 animate-enter"
                 style={enterDelay(index)}
               >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div className="flex min-w-0 flex-1 basis-full flex-col gap-0.5 break-all sm:basis-0">
                   <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                     <span className="font-medium">{k.name || "—"}</span>
                     <code className="font-mono text-xs text-muted-foreground">{k.prefix}…</code>
@@ -203,7 +250,28 @@ function KeysDialog({ account, open, onOpenChange }: { account: ServiceAccount }
                       m.service_accounts_key_never_used()
                     )}
                   </span>
+                  <KeyPolicySummary item={k} />
                 </div>
+                {!k.revokedAt ? (
+                  <>
+                    <CopyKey
+                      item={k}
+                      onCopy={() =>
+                        create.mutateAsync({ id: account.id, name: k.name, inheritFromKeyId: k.id })
+                      }
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="icon-button"
+                      aria-label={m.access_key_edit()}
+                      onClick={() => edit.show(k)}
+                      data-testid="service-key-edit"
+                    >
+                      <HugeiconsIcon icon={PencilEdit01Icon} strokeWidth={2} />
+                    </Button>
+                  </>
+                ) : null}
                 {k.revokedAt ? null : (
                   <ConfirmDialog
                     trigger={
@@ -228,6 +296,15 @@ function KeysDialog({ account, open, onOpenChange }: { account: ServiceAccount }
             ))}
           </ul>
         )}
+        {edit.value ? (
+          <EditKeyPolicy
+            key={edit.key}
+            item={edit.value}
+            accountId={account.id}
+            open={edit.open}
+            onOpenChange={edit.onOpenChange}
+          />
+        ) : null}
         <DialogFooter>
           <Button variant="secondary" onClick={() => setOpen(false)}>
             {m.common_close()}

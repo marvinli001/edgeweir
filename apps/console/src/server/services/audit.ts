@@ -6,6 +6,7 @@ import type { Executor } from "./revisions";
 export interface Actor {
   type: "user" | "api_key" | "service_account" | "oauth_client" | "node" | "probe" | "system";
   id: string;
+  keyId?: string;
   /** Display name at the time of the action (user name, node name ...). */
   name?: string;
   ip?: string;

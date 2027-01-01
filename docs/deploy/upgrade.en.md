@@ -2,6 +2,14 @@
 
 Console image versions and channels, version pinning, signature verification, upgrade steps per deployment, startup migrations, and node compatibility.
 
+## OBS origins
+
+Back up the database and master key before `0106_slippery_pet_avengers`. Upgrade all serving nodes before selecting OBS. Require `origin-obs-v1` and check a signed request after activation. Before downgrading, remove OBS or replace it with a supported origin and confirm every node applied the change. Keep `obs.key` with the private node state for offline recovery.
+
+## Site templates
+
+Back up the database before migration `0104_rapid_doctor_octopus`. The migration adds four tables and leaves existing sites unchanged. Check the library and preview one target before applying. Templates use the existing node protocol. Check each target’s capabilities.
+
 ## Clusters with site extensions
 
 Back up the database, master key and separate decryption material before upgrading. After the console upgrade, verify migrations 0096 and 0097 and check `cacheOnly: true` on `GET /api/v1/extensions/settings`. Upgrade nodes one at a time. Verify health, revision acknowledgements and actual support for `extensions-cache-only-v1` or `extensions-early-hints-v1` at every ingress before enabling a package that requires it.

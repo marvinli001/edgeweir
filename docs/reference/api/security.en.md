@@ -21,6 +21,7 @@ Protection of site API traffic is covered in [API security](../../guide/api-secu
 | [`rules.restore`](#rulesrestore) | `POST /sites/{id}/rules/{ruleId}/restore` | write |
 | [`rules.topLogged`](#rulestoplogged) | `GET /sites/{id}/rules/logged` | read |
 | [`rules.validate`](#rulesvalidate) | `POST /rules/validate` | read |
+| [`rules.simulate`](#rulessimulate) | `POST /sites/{id}/rules/simulate` | read |
 
 ### `rules.get`
 
@@ -133,6 +134,39 @@ Response: `{ approximate: true, items, unsupportedNodes }`.
 | Error | Status | Condition |
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | The site does not exist |
+
+### `rules.simulate`
+
+`POST /sites/{id}/rules/simulate` · read
+
+Operator session or AccessKey with read access to rules and logs. Demo, service accounts and MCP are excluded. A simulation never saves, publishes, contacts an origin, executes an extension or runs ModSecurity. Omit `Idempotency-Key`. Request limit 64 KiB, one sample, synthetic body up to 16 KiB UTF-8.
+
+```json
+{
+  "mode": "pipeline",
+  "source": {
+    "kind": "synthetic",
+    "sample": {
+      "host": "test.example", "method": "GET", "scheme": "http",
+      "rawPath": "/a%2Fb", "query": "k=one&k=two", "body": ""
+    }
+  },
+  "assumptions": { "admission": "pass", "bans": "pass" },
+  "candidate": {
+    "name": "deny", "enabled": true, "phase": "waf-custom",
+    "expression": "http.request.uri.path eq \"/a/b\"",
+    "action": { "kind": "block", "statusCode": 451 }
+  }
+}
+```
+
+- `single` tests only a condition, even for a disabled rule. Supply a site `ruleId`, a draft, or both. `pipeline` runs the phases with platform rules first in each phase. An allow ends only the current WAF scope. It does not bypass rate limits.
+- `candidate` accepts a site rule (replace by ID or append without an ID) or `{ "ruleId": "<uuid>", "enabled": false }`. A new rule defaults to disabled. `baseRevision` selects a retained positive cluster revision, including its lists. Without it or after expiry, the latest published configuration is used. `revision` is the actual snapshot, not proof of node activation.
+- To sample a log, send `source: { "kind": "log", "ref": "<entry.id>", "time": "<entry.time>" }` from the site's log query. `observed` keeps the old status, rule IDs and `wafRuleIds` / `wafBlocked` separate. Logs have a normalized path, no original encoded URI, body or response headers. Empty optional columns from old nodes may be unknown. No fresh GeoIP lookup is made.
+- `sampleOverrides` accepts the same keys as `sample`. Optional keys include `ip`, `peerIp`, `port`, `version`, `requestId`, Unix seconds `timestamp`, `ja4`, `country`, `subdivision`, `asn`, `asName`, `headers` and `response: { "status": 200, "headers": {}, "cacheStatus": "MISS" }`. Supply the raw query without `?`. The first duplicate wins. Use synthetic data only. Credentials, cookies and API key headers are rejected.
+- Omit unknown fields. An explicit empty string is a value. `unavailable` maps field names such as `http.request.body.raw` to `missing`, `disabled`, `masked` or `truncated`. `assumptions` accepts `pass` or `stop` for dynamic gates such as `admission`, `bans`, `auth`, `rate_limit` and `challenge`. Unknown gates branch. Response rules require an explicit response or a simulated status. The recorded response is never reused automatically.
+- Compare `baseline` and `candidate` using `firstDifference`, `differences`, `missingFields`, `overrides` and `limitations`. Each trace has at most 16 branches. The two traces share 256 steps. Check `truncated` before interpreting the diff. `continue` means no simulated terminal action. `unknown` means the outcome is unresolved. Treat trace metadata as operator-only.
+- Invalid input or unsupported idempotency key returns 400, unavailable site, rule or sample 404, oversized HTTP body 413. Older servers without this route return 404. No migration or policy rollback is needed to stop using it.
 
 ### `rules.validate`
 
@@ -550,7 +584,8 @@ Response: [Site protection](#site-protection-object). A site never saved returns
 | --- | --- | --- | --- | --- | --- |
 | `id` | path | uuid | yes | — | Site ID |
 | `underAttack` | body | boolean | no | Unchanged when omitted | The site's Under Attack |
-| `underAttackChallenge` | body | enum | no | `cookie302` / `js` / `pow` / `captcha`; unchanged when omitted | Challenge type of Under Attack |
+| `underAttackChallenge` | body | enum | no | `cookie302` / `js` / `pow` / `captcha` / `managed`; unchanged when omitted | Challenge type of Under Attack |
+| `interactive` | body | object | no | Mutually exclusive with `provider` | [Local interactive challenge](#local-interactive-challenge) |
 | `passTtlSeconds` | body | integer | no | 300–86400; unchanged when omitted | Pass lifetime in seconds |
 | `powDifficulty` | body | integer | no | 8–24; unchanged when omitted | Proof-of-work difficulty (leading zero bits) |
 | `powHighDifficulty` | body | integer | no | 8–26, at least `powDifficulty` after merging; unchanged when omitted | High-difficulty proof of work |
@@ -614,6 +649,19 @@ Response: `{ items: [Security event](#security-event-object)[], total }`, newest
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | The site does not exist |
 
+### Local interactive challenge
+
+Use this body for `PATCH /sites/{id}/protection`. For `PUT /settings/protection` also include the three required platform fields.
+
+```json
+{"interactive":{"provider":"builtin","kind":"rotate","alternative":"image"}}
+```
+
+- `interactive` replaces the provider. A site switches to `interactiveProvider: "site"`. Omit the selector or specify `site`. Do not send a sibling `provider`. The provider form can instead send `provider.kind: "builtin"` with the same object in `provider.interactive`.
+- `provider` inside `interactive` must be `builtin`. Required `kind` is `image`, `slider`, `click` or `rotate`. Optional `alternative` is `image` (default for puzzles) or `pow_high` (level 4, the only alternative for `image` and its default). Unknown fields, URLs, secrets and lower levels fail with 400. Omitting the whole setting keeps the provider. Sending only `{"provider":{"kind":"builtin"}}` restores the original image.
+- Read the normalized local choice from `provider.interactive` or `globalProvider.interactive`. `interactiveProvider: "builtin"` always forces the original image. Switching providers clears the replaced secret. Changing only the selector keeps the site's stored provider.
+- Check `sites.features` → `challengeV4.available` for the site and `settings.protection` → `challengeV4Available` for the global default. Each affected cluster needs active nodes with `challenge-v1`, `challenge-v3` and `challenge-v4`. A failed capability check returns 409 `NODE_CAPABILITY_REQUIRED` without committing the change. Identical settings do not create a new revision. The existing authentication and audit rules apply.
+
 ### Managed challenge and CAPTCHA providers
 
 | Field | Notes |
@@ -621,7 +669,7 @@ Response: `{ items: [Security event](#security-event-object)[], total }`, newest
 | `underAttackChallenge` | Site and global also accept `managed` (managed challenge); CC levels and the greylist do not |
 | `interactiveProvider` | `PATCH /sites/{id}/protection`: `global` (default, follows the global provider), `builtin` (built-in image captcha), `site` (the site's `provider`) |
 | `provider` | The site's provider in `PATCH /sites/{id}/protection`, the global one in `PUT /settings/protection`: `kind` (`builtin`, `turnstile`, `recaptcha_v2`, `recaptcha_v3`, `recaptcha_enterprise`, `tencent`, `aliyun`, `geetest`), `siteKey` (1–128 letters, digits, `_.-`; required except for `builtin`), `minScore` (1–100, default 50; `recaptcha_v3` and `recaptcha_enterprise`), `projectId` (required for `recaptcha_enterprise`), `region` (`cn` / `sgp`) and `prefix` (`aliyun`, `prefix` required), `secret` (see below; fields left out keep the saved values of the same kind) |
-| Responses | `protection.*` add `interactiveProvider`, `provider`, `globalProvider`; `settings.protection` adds `provider`: `{ kind, siteKey, minScore, projectId, region, prefix, secretSet, updatedAt }`, never the secrets |
+| Responses | `protection.*` add `interactiveProvider`, `provider`, `globalProvider`; `settings.protection` adds `provider`: `{ kind, siteKey, minScore, projectId, region, prefix, interactive?, secretSet, updatedAt }`, never the secrets |
 
 | `kind` | `secret` fields |
 | --- | --- |
@@ -651,6 +699,7 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 
 | Procedure | Method and path | Access |
 | --- | --- | --- |
+| [`waf.catalog`](#wafcatalog) | `GET /sites/{id}/waf/catalog` | read |
 | [`waf.get`](#wafget) | `GET /sites/{id}/waf` | read |
 | [`waf.update`](#wafupdate) | `PATCH /sites/{id}/waf` | write |
 | [`waf.topRules`](#waftoprules) | `GET /sites/{id}/waf/rules` | read |
@@ -669,6 +718,30 @@ Response: [Site CRS](#site-crs-object). Never saved: the defaults `mode` `off`, 
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | The site does not exist |
 
+### `waf.catalog`
+
+`GET /sites/{id}/waf/catalog` · read
+
+Returns `catalogVersion` (`crs-4.29.0-v1`), `crsVersion` (`4.29.0`), `modSecurityVersion` (`3.0.19`), `availableModes` and `categories`. Versions identify catalog requirements. Modes are the intersection across active nodes. No active nodes or any node missing `modsecurity-v1` or `waf-categories-crs-4-29-0-v1` gives an empty list. Observe also requires `waf-observe-crs-4-29-0-v1`.
+
+The catalog includes the site's WAF `updatedAt`. `categoryDiff` compares saved coverage with full inheritance at the same site settings. It returns `added`, `removed` and `downgraded` ID arrays or `null` for an incompatible saved catalog.
+
+Each entry has `category`, `levels` (arrays of incremental IDs from PL1 through PL4), `hits24h` and `lastHit` (approximate rule hits and latest bucket in 24 hours, both `null` without data). Keys are `protocol`, `scanner`, `lfi`, `rfi`, `rce`, `generic`, `xss`, `sqli` and `session`.
+
+Both `waf.get` and `waf.update` return `categoryPolicy` when overrides exist. PATCH preserves omitted fields. To change categories send the last `updatedAt` as `expectedUpdatedAt` (initially `null`) and replace the entire `overrides` map. Missing categories inherit. An empty map resets all. Use only advertised modes from `standard`, `strict` and `observe`. Review [Categories](../../guide/waf.en.md#categories) before applying a change like this one.
+
+```json
+{
+  "expectedUpdatedAt": null,
+  "categoryPolicy": {
+    "catalogVersion": "crs-4.29.0-v1",
+    "overrides": { "sqli": "strict", "xss": "standard" }
+  }
+}
+```
+
+Missing or stale settings versions return `WAF_SETTINGS_CHANGED`, catalog drift returns `WAF_CATALOG_MISMATCH`, unsupported modes on current nodes return `WAF_CATEGORY_UNAVAILABLE` (all 409). Reload settings and catalog before retrying. Unknown categories or modes return 400.
+
 ### `waf.update`
 
 `PATCH /sites/{id}/waf` · write
@@ -686,7 +759,7 @@ Response: [Site CRS](#site-crs-object).
 
 | Error | Status | Condition |
 | --- | --- | --- |
-| `WAF_RULE_NOT_EXCLUDABLE` | 400 | `ruleIds` contains setup or evaluation rules (901xxx, 949xxx, 959xxx, 980xxx); `data.ids` holds the first 5, comma-separated |
+| `WAF_RULE_NOT_EXCLUDABLE` | 400 | `ruleIds` contains a structural rule such as a level guard, or setup or evaluation rules (900xxx, 901xxx, 949xxx, 959xxx, 980xxx); `data.ids` holds the first 5, comma-separated |
 | `SITE_NOT_FOUND` | 404 | The site does not exist |
 
 ### `waf.topRules`
@@ -699,7 +772,7 @@ Response: [Site CRS](#site-crs-object).
 | `range` | query | enum | no | `1h` / `6h` / `24h` / `7d` / `30d`, default `24h` | Time range |
 | `limit` | query | integer | no | 1–50, default `10` | Rules returned |
 
-Response: `{ approximate: true, items: [{ ruleId, requests }] }`, most matched first, approximate; detection rules only, without 901xxx, 949xxx, 959xxx and 980xxx.
+Response: `{ approximate: true, items: [{ ruleId, requests }] }`, most matched first, approximate; detection rules only, without 900xxx, 901xxx, 949xxx, 959xxx and 980xxx.
 
 | Error | Status | Condition |
 | --- | --- | --- |
@@ -840,7 +913,7 @@ Set at least one override.
 | `statusCode` | integer | `429` (default) or `403` |
 | `limit` | integer | 1–100000, required |
 | `windowSeconds` | integer | 1–3600, required |
-| `key` | string | Counting key, default `ip.src`: `ip.src`, `http.host`, `tls.ja4` (`ja4-v1`) or `http.request.headers.<name>` (name `[a-z0-9-]{1,64}`) |
+| `key` | string | Counting key, default `ip.src`: `ip.src`, `http.host`, `tls.ja3` (`ja3-v1`), `tls.ja4` (`ja4-v1`) or `http.request.headers.<name>` (name `[a-z0-9-]{1,64}`) |
 | `banSeconds` | integer | Optional; `0` is off, or 60–86400: ban the address over the limit at site scope (IPv4 /32, IPv6 /64, source `rule`, reason `rate_limit`) for this long (`waf-v2`) |
 
 ### Rule version object
@@ -1001,5 +1074,5 @@ The rules do not run for the requests it matches; with `targets`, they only stop
 | --- | --- | --- |
 | `path` | string | `""` (default, the whole site) or a path starting with `/`, at most 1024 bytes, without `?`, `#`, whitespace or control characters; matched against the normalized path (`waf-v2`) |
 | `exact` | boolean | Default `false` (prefix); `true` for an exact match |
-| `ruleIds` | `array<integer>` | 1–200 unique CRS rule IDs (900000–999999), none of 901xxx, 949xxx, 959xxx, 980xxx |
+| `ruleIds` | `array<integer>` | 1–200 unique CRS rule IDs (900000–999999), excluding structural rules and 900xxx, 901xxx, 949xxx, 959xxx, 980xxx |
 | `targets` | `array<string>` | At most 16 unique targets, default `[]`: `ARGS:<name>`, `REQUEST_COOKIES:<name>` (name of 1–64 `A-Za-z0-9_.-[]`) or `REQUEST_HEADERS:<name>` (name of 1–64 `A-Za-z0-9-`) (`waf-v2`) |

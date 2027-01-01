@@ -15,6 +15,23 @@ export function compileL4Apps(apps: readonly L4AppModel[] | undefined): L4App[] 
       const tcp = app.protocol === "tcp";
       return create(L4AppSchema, {
         id: app.id,
+        access: app.access
+          ? {
+              maxConnections: app.access.maxConnections,
+              newConnectionsPerSecond: app.access.newConnectionsPerSecond,
+              trustedProxyCidrs: sortedByteSet(app.access.trustedProxyCidrs),
+              geoMode: app.access.geo?.mode,
+              countries: sortedByteSet(app.access.geo?.countries ?? []),
+              allowUnknown: app.access.geo?.unknown === "allow",
+              allowMissingDatabase: app.access.geo?.missingDatabase === "allow",
+            }
+          : undefined,
+        bandwidth:
+          app.bandwidth &&
+          (app.bandwidth.uploadBytesPerSecond || app.bandwidth.downloadBytesPerSecond)
+            ? app.bandwidth
+            : undefined,
+        relay: app.relay,
         protocol: tcp ? L4Protocol.TCP : L4Protocol.UDP,
         port: app.port,
         acceptProxyProtocol: tcp && app.acceptProxyProtocol,

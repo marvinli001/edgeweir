@@ -507,4 +507,78 @@ describe("probe, scheduling and node address procedures", async () => {
       .where(eq(schema.probeToken.name, "again"));
     expect(rows).toEqual([]);
   });
+
+  it("uses one address policy for both spellings of a cluster UUID", async () => {
+    const created = await admin.clusters.create({ name: "upper-id", maxBackupLevel: 7 });
+    const update = {
+      id: created.id.toUpperCase(),
+      maxBackupLevel: 0,
+      expectedAddressPolicyVersion: created.addressPolicyVersion,
+    };
+    const updated = await admin.clusters.update(update);
+    expect(updated.maxBackupLevel).toBe(0);
+    expect((await admin.clusters.get({ id: created.id })).addressPolicyVersion).toBe(
+      updated.addressPolicyVersion,
+    );
+    expect((await rpcError(admin.clusters.update(update))).code).toBe("NODE_ADDRESS_CONFLICT");
+    await admin.clusters.delete({ id: update.id });
+  });
+
+  it("guards 11-level dual stack replacement, shrink and return to legacy clients", async () => {
+    const limit = async (maxBackupLevel: number) => {
+      const cluster = await admin.clusters.get({ id: clusterId });
+      return admin.clusters.update({
+        id: clusterId,
+        expectedAddressPolicyVersion: cluster.addressPolicyVersion,
+        maxBackupLevel,
+      });
+    };
+    expect(await admin.clusters.get({ id: clusterId })).toMatchObject({
+      maxBackupLevel: 2,
+      supportedMaxBackupLevel: 10,
+      maxAddressesPerNode: 32,
+    });
+    const legacy = [0, 1, 2].map((level) => ({ address: "10.10.1." + (level + 1), level }));
+    const original = await admin.nodes.setAddresses({ id: nodeId, addresses: legacy });
+    await limit(10);
+    const addresses = Array.from({ length: 16 }, (_, i) => [
+      { address: "10.0.0." + (i + 1), level: i % 11 },
+      { address: "fd00::" + (i + 1), level: i % 11 },
+    ]).flat();
+    const write = (expectedAddressesVersion: string) =>
+      admin.nodes.setAddresses({ id: nodeId, expectedAddressesVersion, addresses });
+    expect((await rpcError(write(original.addressesVersion))).status).toBe(409);
+    const version = (await admin.nodes.get({ id: nodeId })).addressesVersion;
+    const results = await Promise.allSettled([write(version), write(version)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const saved = await admin.nodes.get({ id: nodeId });
+    expect(saved.schedulingAddresses).toHaveLength(32);
+    expect(saved.schedulingAddresses.filter((a) => a.level === 10)).toHaveLength(2);
+    expect(
+      (await admin.clusters.get({ id: clusterId })).addressReferences.some((a) => a.level === 10),
+    ).toBe(true);
+    expect((await rpcError(limit(2))).code).toBe("NODE_ADDRESS_LIMIT");
+    expect((await rpcError(admin.nodes.setAddresses({ id: nodeId, addresses: [] }))).code).toBe(
+      "NODE_ADDRESS_CONFLICT",
+    );
+    expect(
+      (await rpcError(admin.nodes.setAddresses({ id: nodeId, addresses: legacy }))).status,
+    ).toBe(409);
+    await admin.nodes.setAddresses({
+      id: nodeId,
+      addresses: legacy,
+      expectedAddressesVersion: saved.addressesVersion,
+    });
+    await limit(2);
+    expect((await admin.nodes.get({ id: nodeId })).schedulingAddresses).toEqual(
+      original.schedulingAddresses,
+    );
+    await admin.nodes.setAddresses({ id: nodeId, addresses: legacy.slice(0, 1) });
+    await limit(0);
+    expect((await rpcError(admin.nodes.setAddresses({ id: nodeId, addresses: legacy }))).code).toBe(
+      "NODE_ADDRESS_LIMIT",
+    );
+    await admin.nodes.setAddresses({ id: nodeId, addresses: [] });
+    await limit(2);
+  });
 });

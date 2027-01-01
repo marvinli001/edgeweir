@@ -126,6 +126,12 @@
 
 启用访问日志需要节点能力 `access-logs-v1`，记录 JA4 另需 `ja4-v1`，强制记录与可选字段另需 `access-logs-v2`。配置回滚保留当前采样率与 JA4，日志选项只保留回滚目标与当前都开启的部分，不会重新启用已关闭的日志或字段。
 
+### JA3
+
+网站的「访问日志」内有「在访问日志中记录 JA3」和「统计 JA3 指纹」两个独立选项，默认关闭。记录只给已有日志行增加指纹，不会打开采样。搜索和 CSV 支持按完整指纹及[状态](challenges.md#ja3)筛选。只有 `present` 携带指纹，其他状态返回 `null`，CSV 单元格留空。关闭记录后，控制台丢弃新上报的指纹。不会为此保存原始握手、拼接串或额外的请求头。
+
+统计按请求计数，独立于日志采样。按网站和时间窗查看近似排名与覆盖率。覆盖率为有效指纹请求数除以上报的样本数，分母包括明文与不支持的请求。没有样本时覆盖率未知。每次合并最多保留 50 个指纹，长窗口可能遗漏中途被淘汰的值。指纹列表随分钟和小时数据到期（7 天和 90 天），不进入日汇总。
+
 ### 拦截原因
 
 | 原因 | 列表中的名称 | 何时 |
@@ -192,7 +198,7 @@
 | 请求 ID | 每条日志显示节点给出的请求 ID（与响应头 `X-Request-Id` 和[错误页](error-pages.md#请求-id)上的相同），CSV 的 `requestId` 列；更早的节点上报的日志为空 |
 | 条数 | 界面最多显示 100 条，超出时提示「仅显示前 100 条，请缩小查询范围」；CSV 最多 1000 条，超出时提示「仅导出前 1000 条，请缩小时间范围」；按时间倒序 |
 | CSV 文件 | `edgeweir-logs-<网站 ID>.csv`，UTF-8（带 BOM），CRLF 换行；使用最近一次「查询」的条件 |
-| CSV 内容 | 每个单元格加双引号并转义引号；去掉前导空白后以 `=`、`+`、`-`、`@` 开头的值前加 `'`，避免被电子表格当作公式；数组以空格连接。列依次为 `time`、`clientIp`、`method`、`host`、`path`、`status`、`bytesSent`、`durationMs`、`cacheStatus`、`sampleRate`、`nodeId`、`requestId`、`ja4`、`wafRuleIds`、`wafBlocked`、`ruleIds`、`userAgent`、`referer`、`httpVersion`、`scheme`、`country`、`asn`、`asName`、`upstreamAddr`、`upstreamStatus`、`upstreamMs`、`requestBytes`、`contentType`、`tlsVersion`、`blockReason`、`blockRuleId`、`query`、`headers`（`名称: 值`，以 `; ` 连接）、`peerIp` |
+| CSV 内容 | 每个单元格加双引号并转义引号；去掉前导空白后以 `=`、`+`、`-`、`@` 开头的值前加 `'`，避免被电子表格当作公式；数组以空格连接。列依次为 `time`、`clientIp`、`method`、`host`、`path`、`status`、`bytesSent`、`durationMs`、`cacheStatus`、`sampleRate`、`nodeId`、`requestId`、`ja4`、`wafRuleIds`、`wafBlocked`、`ruleIds`、`userAgent`、`referer`、`httpVersion`、`scheme`、`country`、`asn`、`asName`、`upstreamAddr`、`upstreamStatus`、`upstreamMs`、`requestBytes`、`contentType`、`tlsVersion`、`blockReason`、`blockRuleId`、`query`、`headers`（`名称: 值`，以 `; ` 连接）、`peerIp`、`crawler`、`crawlerVerification`、`crawlerChargedMicros`、`tier`、`ext`、`ja3`、`ja3State` |
 | 演示账号 | 客户端 IP 与直连对端地址被缩减，不返回请求头 |
 
 ### 跳转参数
@@ -328,8 +334,8 @@ curl -s -H 'x-api-key: <密钥>' \
 
 | 请求 / 响应 | 字段 |
 | --- | --- |
-| `GET /sites/{siteId}/logs/settings` | 响应 `sampleRate`、`storage`（`lite` / `clickhouse`）、`retentionDays`（当前模式的保留天数）、`logBlocked`、`logQuery`、`logHeaders`、`logPeer` |
-| `PUT /sites/{siteId}/logs/settings` | 各字段都可省略，省略时保持原值：`sampleRate`（0–10000）、`logBlocked`、`logQuery`、`logPeer`、`logHeaders`；响应 `{ ok: true }` |
+| `GET /sites/{siteId}/logs/settings` | 响应 `sampleRate`、`storage`（`lite` / `clickhouse`）、`retentionDays`（当前模式的保留天数）、`logBlocked`、`logQuery`、`logJa3`、`aggregateJa3`、`logHeaders`、`logPeer` |
+| `PUT /sites/{siteId}/logs/settings` | 各字段都可省略，省略时保持原值：`sampleRate`（0–10000）、`logBlocked`、`logQuery`、`logPeer`、`logJa3`、`aggregateJa3`、`logHeaders`；响应 `{ ok: true }` |
 | `GET /sites/{siteId}/logs`、`/logs/export` | 必填 `from`、`to`（ISO 8601）；可选 `status`、`ip`、`path`、`requestId`、`host`、`method`、`statusClass`、`cacheStatus`、`blockReason`、`country`、`asn`、`ua`、`referer`、`minDuration`、`cidr`；`limit`（1–1000，默认 100）。查询响应 `{ entries, truncated }`，导出响应 `{ csv, truncated }` |
 | `PUT /settings/log-retention` | `postgresDays`（1–30）、`clickhouseDays`（1–90），都必填；响应另带 `storage` |
 | `analytics.*` | `range`（`1h`、`6h`、`24h`、`7d`、`30d`，默认 `24h`）；单个网站加 `siteId`（`analytics.topSites`、`analytics.topNodes` 除外） |

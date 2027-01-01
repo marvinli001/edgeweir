@@ -6,6 +6,7 @@ import { clustersRouter } from "./routers/clusters";
 import { dnsRouter } from "./routers/dns";
 import { extensionsRouter } from "./routers/extensions";
 import { settingsRouter } from "./routers/settings";
+import { siteTemplatesRouter } from "./routers/site-templates";
 import { sitesRouter } from "./routers/sites";
 import { systemRouter } from "./routers/system";
 
@@ -18,6 +19,7 @@ export const router = os.router({
   rules: accessControlRouter.rules,
   bulkRedirects: sitesRouter.bulkRedirects,
   siteTags: sitesRouter.siteTags,
+  siteTemplates: siteTemplatesRouter,
   platformRules: accessControlRouter.platformRules,
   ipLists: accessControlRouter.ipLists,
   ipCheck: accessControlRouter.ipCheck,
@@ -30,6 +32,7 @@ export const router = os.router({
   extensionKeys: extensionsRouter.extensionKeys,
   maintenance: sitesRouter.maintenance,
   usageGuard: sitesRouter.usageGuard,
+  defense: sitesRouter.defense,
   autoMitigation: sitesRouter.autoMitigation,
   authRules: sitesRouter.authRules,
   apiSecurity: sitesRouter.apiSecurity,
@@ -41,6 +44,7 @@ export const router = os.router({
   accessControl: sitesRouter.accessControl,
   security: accessControlRouter.security,
   certificates: certificatesRouter.certificates,
+  certificateBatches: certificatesRouter.certificateBatches,
   probes: clustersRouter.probes,
   sshInstalls: clustersRouter.sshInstalls,
   probeSources: clustersRouter.probeSources,

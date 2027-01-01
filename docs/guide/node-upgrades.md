@@ -191,6 +191,7 @@ EDGEWEIR_UPGRADE_PUBLIC_KEY=/etc/edgeweir-node/release.pub
 | `waf-v2` | 规则动作封禁、自定义应答、断开连接、跳过；`log` 规则写访问日志；限速封禁；CRS 覆盖与按路径的排除规则 |
 | `challenge-v1` | 挑战动作、Under Attack、CC 防护，或会话保持（需要挑战密钥） |
 | `challenge-v2` | 已验证的搜索引擎爬虫、爬虫字段、挑战页文案、挑战失败封禁 |
+| `ja3-v1` | 规则读取或按 `tls.ja3` 计数。仅开启记录或统计时允许部分覆盖。 |
 | `ja4-v1` | 规则读取或按 `tls.ja4` 计数，或访问日志记录 JA4 |
 | `geoip-city-v1` | 规则或地区访问控制使用国家（或一级行政区）；节点有国家数据时上报 |
 | `geoip-asn-v1` | 规则或地区访问控制使用 ASN；节点有 ASN 数据时上报 |

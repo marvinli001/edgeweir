@@ -86,6 +86,14 @@ const cases = [
   ],
   ...regexCases(),
   ...ja4Cases(),
+  [
+    'tls.ja3 eq "ada70206e40642a3e4461f35503241d5"',
+    { "tls.ja3": "ada70206e40642a3e4461f35503241d5" },
+    true,
+    "ratelimit",
+    { kind: "rate_limit", statusCode: 429, limit: 10, windowSeconds: 10, key: "tls.ja3" },
+  ],
+  ['tls.ja3 eq "ada70206e40642a3e4461f35503241d5"', { ssl: false }, false],
   ...functionCases(),
   ...v2ActionCases(),
 ];
@@ -439,7 +447,7 @@ const rejectedActions = [
     { "tls.ja4": "x" },
     true,
     "ratelimit",
-    { kind: "rate_limit", statusCode: 429, limit: 10, windowSeconds: 10, key: "tls.ja3" },
+    { kind: "rate_limit", statusCode: 429, limit: 10, windowSeconds: 10, key: "tls.unknown" },
     "unknown rate limit key",
   ],
 ];

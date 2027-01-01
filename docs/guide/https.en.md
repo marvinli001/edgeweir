@@ -613,7 +613,7 @@ Paths are relative to `/api/v1` and authenticated with an AccessKey (`x-api-key`
 | Cipher suites | Only the **Modern** and **Compatible** profiles; no custom nginx configuration |
 | Compression | Gzip, Brotli, and Zstandard |
 | Node packages | Nodes use OpenResty 1.31.1.1 built for Edgeweir (`edgeweir-openresty`) with HTTP/2, HTTP/3, Brotli, and Zstandard, see [Adding nodes](../deploy/nodes.en.md) |
-| Failure reasons | The row shows a classified reason: the CA's problem type (RFC 8555), a DNS provider error, or the console's own reason; an unknown code shows as "Issuance failed ({code})". The text a CA or DNS provider returned is neither stored nor logged; `certificate operation failed` in the console log records the certificate ID, the `code`, and the console's own reason |
+| Failure reasons | The row shows a classified reason: the CA's problem type (RFC 8555), a DNS provider error, or the console's own reason; an unknown code shows as "Issuance failed ({code})". The text a CA or DNS provider returned is neither stored nor logged; `certificate operation failed` in the console log records only the certificate ID and error `code` |
 
 ## Troubleshooting
 
@@ -651,7 +651,7 @@ Paths are relative to `/api/v1` and authenticated with an AccessKey (`x-api-key`
 | "No online node can answer HTTP-01 (http01-v1)", "Nodes did not apply the challenge within 40 seconds" | The cluster serving the domain has no online node, a node lacks `http01-v1`, or nodes apply configurations slowly | Check the cluster's nodes and upgrade them if needed |
 | "A domain belongs to no site" | No certificate name is a site domain any more | Add the domain to a site, or use DNS-01 |
 | "A domain does not resolve to the nodes" | The check before the issuance found a name that does not resolve to the cluster's nodes; the CA was not contacted | Fix the DNS records; it is retried within 5 minutes, or click **Renew now** |
-| "Issuance failed; see the console log" | An unclassified error | Find `certificate operation failed` in the log of the console process that runs background jobs and follow its `reason` |
+| "Issuance failed; see the console log" | An unclassified error | Find `certificate operation failed` in the log of the console process that runs background jobs and check its `code` |
 | Certificate stays **Pending** | No console process runs background jobs | Make sure a process with `ROLE=worker` or `ROLE=all` runs |
 | "Certificate operation is already in progress" | The certificate is **Issuing**; a request for the site is already waiting to be bound; or an uploaded certificate was renewed | Wait for issuance to finish; retry or cancel that request on the site's **HTTPS** view |
 | "The certificate is used by sites: …" | The listed sites selected the certificate (first or further) | Select or remove another certificate on their **HTTPS** view first |
@@ -679,3 +679,15 @@ Paths are relative to `/api/v1` and authenticated with an AccessKey (`x-api-key`
 | Responses are not compressed | The content type is not listed; the response is below the minimum size or above the largest compressed length; the client sent no `Accept-Encoding`; the origin response already has a `Content-Encoding` | Check the **Compression** settings on the **Cache** view |
 | gzip instead of br or zstd | The client's `Accept-Encoding` lacks the algorithm or gives it a lower q-value; the algorithm is off | Check the request header and the **Compression** settings |
 | The Brotli or Zstandard switch is unavailable | An active node of the cluster lacks `brotli-v1` / `zstd-v1` | Upgrade the nodes |
+
+## Certificate batches
+
+Choose a site under Certificates → Certificate batches. Paste names or import headerless CSV up to 128 KiB and 500 names. Separate orders are the default. A SAN group publicly links up to 100 names. For manual groups use `name,group` per line. Wildcards require DNS-01. Include the apex separately.
+
+For multiple sites, select “Multiple sites from CSV” and supply `site ID,name` or `site ID,name,group`. One import accepts up to 500 rows. Each site can have up to 50 registered names. Sites have separate previews, submissions and results, even for identical group labels. Select one site to specify replacement certificates.
+
+Preview places no orders. Check line numbers, ASCII names, reuse, CAA and available bindings. Reuse requires coverage, a matching key type and over 30 days of validity. To stay within four bindings, issue without binding, combine names or explicitly select old certificates to replace. A binding must cover all exact and wildcard names.
+
+Estimates exclude external use. Three-hour defaults are 200 global, 180 per directory and 150 per account. Seven-day budgets are 50 per registered domain and 5 per identical set. Five failed validations per name and account block further attempts for an hour. CA Retry-After takes precedence. After a rate limit, new batch orders on the same account wait even if the original batch is cancelled. Waiting for a busy DNS credential consumes no order quota. Set `EDGEWEIR_CERTIFICATE_BATCH_LIMIT=0` to pause new batch orders while regular issuance, renewals and ARI continue.
+
+Unknown orders await investigation. Retries resume known orders. Cancellation stops outstanding work and never revokes issued certificates. Retry binding separately. Confirmation requires node receipts and matching SNI fingerprints on all target addresses. Inaccessible nodes remain unconfirmed. Restore retained certificates in the site's HTTPS settings. Upgrade certd together with the console. Before downgrade, pause, resolve outstanding orders and back up the database and master key. Older workers do not recognize unfinished batches.

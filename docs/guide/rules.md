@@ -112,7 +112,7 @@ API：`GET /api/v1/sites/{id}/rules/{ruleId}/versions`、`GET /api/v1/sites/{id}
 | 限速 | 预设 | 宽松（每分钟 300 次）、标准（每分钟 100 次）、严格（每分钟 20 次）或自定义；选择自定义后显示下面两项 | 标准 |
 | 限速 | 每个窗口请求数 | 1–100000 | 100 |
 | 限速 | 窗口（秒） | 1–3600 | 60 |
-| 限速 | 限速键 | `ip.src`、`http.host`、`tls.ja4` 或 `http.request.headers.<名称>`（选择「请求头」后在「头名称」中填写，1–64 个小写字母、数字或 `-`；选择时预填 `x-client-id`） | `ip.src` |
+| 限速 | 限速键 | `ip.src`、`http.host`、`tls.ja3`、`tls.ja4` 或 `http.request.headers.<名称>`（选择「请求头」后在「头名称」中填写，1–64 个小写字母、数字或 `-`；选择时预填 `x-client-id`） | `ip.src` |
 | 限速 | 状态码 | 429 / 403 | 429 |
 | 限速 | 超额后封禁（秒） | 0 或 60–86400；0 不封禁 | 0 |
 | 记录 | 写入访问日志 | 开 / 关 | 关 |
@@ -313,6 +313,7 @@ substring(sha256(http.request.uri.path), 0, 8) eq "a1b2c3d4"
 | `ip.geoip.subdivision` | 字符串 | City MMDB 中的一级行政区代码，没有代码时为其英文名称；无记录或 City MMDB 的国家与 `ip.geoip.country` 不一致时为空字符串 |
 | `ip.geoip.asnum` | 整数 | ASN；无记录时为 0 |
 | `ip.geoip.as_name` | 字符串 | AS 名称：来自与 ASN 相同的数据库，IPinfo Lite 的 `as_name` 或 ASN MMDB 的 `autonomous_system_organization`；无记录时为空字符串 |
+| `tls.ja3` | 字符串 | 完整 ClientHello 的 [JA3](challenges.md#ja3)，缺失时跳过限速计数 |
 | `tls.ja4` | 字符串 | 连接的 JA4 TLS 客户端指纹；明文 HTTP 为空字符串，见 [JA4](challenges.md#ja4) |
 | `tls.client.verified` | 布尔 | 访客出示了网站 CA 签发并通过验证的客户端证书时为 `true`，见[客户端证书](https.md#客户端证书)；网站没有开启客户端证书或明文 HTTP 时为 `false` |
 | `tls.client.cert_sha256` | 字符串 | 通过验证的客户端证书 DER 的 SHA-256（小写十六进制）；否则为空字符串 |
@@ -505,7 +506,7 @@ API：`GET`、`POST /api/v1/ip-lists`，`PUT`、`DELETE /api/v1/ip-lists/{id}`�
 
 | 项目 | 行为 |
 | --- | --- |
-| 能力 | 规则和放行/拦截名单需要节点能力 `rules-v1`；`ip.geoip.country`、`ip.geoip.subdivision` 需要 `geoip-city-v1`；`ip.geoip.asnum`、`ip.geoip.as_name` 需要 `geoip-asn-v1`；挑战动作与开启 Under Attack 的覆盖设置需要 `challenge-v1`，托管挑战另需 `challenge-v3`；`tls.ja4`（字段或限速键）需要 `ja4-v1`；`tls.client.*` 需要 `client-cert-v1`；使用 `ip.geoip.subdivision` 时控制台另外检查 `geoip-subdivision-v1`（不写入配置） |
+| 能力 | 规则和放行/拦截名单需要节点能力 `rules-v1`；`ip.geoip.country`、`ip.geoip.subdivision` 需要 `geoip-city-v1`；`ip.geoip.asnum`、`ip.geoip.as_name` 需要 `geoip-asn-v1`；挑战动作与开启 Under Attack 的覆盖设置需要 `challenge-v1`，托管挑战另需 `challenge-v3`；`tls.ja3` 需要 `ja3-v1`。`tls.ja4`（字段或限速键）需要 `ja4-v1`；`tls.client.*` 需要 `client-cert-v1`；使用 `ip.geoip.subdivision` 时控制台另外检查 `geoip-subdivision-v1`（不写入配置） |
 | 规则扩展 | 以下任何一项需要 `rules-v2`：函数与 `http.request.full_uri`、`http.request.uri.path.extension`、`http.response.content_type.media_type`；表达式目标、查询参数编辑，以及重定向打开或改写路径关闭「保留查询参数」；源站覆盖；压缩阶段；只在配置阶段可用的覆盖项与 Gzip「开启」；不是[构建器](origins-and-cache.md#请求条件)形状的缓存规则条件与「浏览器 TTL（秒）」；批量重定向；默认组以外的源站组 |
 | 表达式变量与报头值 | 以下任何一项需要 `rules-v3`：`http.request.cookies[…]`、`http.request.uri.args[…]`、`http.referer`、`http.user_agent`、`http.request.version`、`http.request.scheme`、`http.request.id`、`http.request.timestamp.sec`、`edge.server_port`、`ip.geoip.as_name`（另需 `geoip-asn-v1`）、`http.response.cache_status`；`url_encode`、`base64_encode`、`base64_decode`、`md5`、`sha1`、`sha256`、`substring`、`to_string`；`wildcard`、`strict wildcard`；请求头、响应头与查询参数的表达式值；响应头「追加」；重定向 303；[错误页](error-pages.md)的 `{{time}}`、`{{path}}` |
 | 直连对端 | 读取 `ip.peer` 的配置需要 `client-ip-v1` |
@@ -610,3 +611,11 @@ GeoIP 字段读取节点本地的 MMDB 文件。节点不自动下载更新，�
 | 依据请求体的规则没有生效 | 请求体超过「规则检查请求体上限」、为分块编码或是没有 `Content-Length` 的 HTTP/2、HTTP/3 请求，没有读取 | 调高上限，或同时判断 `http.request.body.truncated` |
 | 「请求体与爬虫字段只能用于请求阶段」 | 在缓存阶段、缓存规则或响应阶段使用了请求体或爬虫字段 | 改到请求阶段 |
 | 部分访客未被限速，节点日志有 `rate limit partition full` | 网站的限速分区已满，新客户端不计数 | 调大节点参数 `--rate-limit-dict-kb` |
+
+### 模拟回放
+
+在站点访问日志中展开请求，选择「模拟回放」。仅传递日志引用和时间。也可在自定义规则中展开「模拟回放」，输入合成请求。正文限 16 KiB，不要输入真实凭据。
+
+「单条规则」只比较所选条件。「完整链」按当前修订运行，草稿版只替换选中的一条规则。其他草稿和未保存的排序不会参与。点击规则名称回到编辑位置。更改草稿或样本后需重新试算。保存仍使用原有保存操作。
+
+「未知」表示字段缺失、未采集、已遮罩、被截断，或需要实时判断。历史 CRS 规则号和拦截结果来自日志。试算不运行 ModSecurity，不发送原请求，也不产生封禁或计数。

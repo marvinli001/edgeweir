@@ -12,7 +12,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"golang.org/x/net/publicsuffix"
 	"io"
 	"os"
 	"strings"
@@ -32,8 +34,9 @@ type Request struct {
 
 // Response is the single JSON document written to stdout.
 type Response struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
+	RetryAfter int64  `json:"retryAfter,omitempty"`
+	OK         bool   `json:"ok"`
+	Error      string `json:"error,omitempty"`
 	// Code classifies failures: DNS commands by provider error kind
 	// (dns_auth_failed, dns_zone_not_found, ...), ACME commands by
 	// failureCode (acme_unauthorized, dns_propagation_timeout, ...).
@@ -45,6 +48,18 @@ func handle(req Request, session *protocolSession) Response {
 	switch req.Command {
 	case "version":
 		return Response{OK: true, Result: map[string]string{"version": Version}}
+	case "registered-domains":
+		var names []string
+		if json.Unmarshal(req.Params, &names) != nil || len(names) > 500 {
+			return Response{Code: "invalid_names"}
+		}
+		domains := map[string]string{}
+		for _, name := range names {
+			if domain, err := publicsuffix.EffectiveTLDPlusOne(strings.TrimPrefix(name, "*.")); err == nil {
+				domains[name] = domain
+			}
+		}
+		return Response{OK: true, Result: domains}
 	case "providers":
 		return Response{OK: true, Result: providerIDs()}
 	case "obtain", "renew", "revoke", "renewal-info", "dns.list", "dns.set", "dns.present", "dns.cleanup", "dns.zones", "dns.test":
@@ -73,6 +88,10 @@ func handle(req Request, session *protocolSession) Response {
 				resp.Code = dnsx.Code(err)
 			case req.Command != "renewal-info":
 				resp.Code = failureCode(err)
+				var failure *orderFailure
+				if errors.As(err, &failure) {
+					resp.RetryAfter = failure.retryAfter
+				}
 			}
 			return resp
 		}

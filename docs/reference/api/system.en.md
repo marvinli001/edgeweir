@@ -1,6 +1,6 @@
 # API: System and account
 
-Procedures for setup, the caller's account, AccessKeys, service accounts and system settings; 51 in total.
+Procedures for setup, the caller's account, AccessKeys, service accounts and system settings; 53 in total.
 
 Access levels, authentication, idempotency keys and the error format: [API overview](../api.en.md).
 
@@ -129,10 +129,27 @@ Response: as [`hiddenCards.get`](#hiddencardsget).
 
 | Procedure | Method and path | Access |
 | --- | --- | --- |
+| [`accessKeys.source`](#accesskeyssource) | `GET /access-keys/source` | read |
 | [`accessKeys.list`](#accesskeyslist) | `GET /access-keys` | read |
 | [`accessKeys.create`](#accesskeyscreate) | `POST /access-keys` | write; session only |
 | [`accessKeys.update`](#accesskeysupdate) | `PATCH /access-keys/{id}` | write; session only |
 | [`accessKeys.revoke`](#accesskeysrevoke) | `DELETE /access-keys/{id}` | write |
+
+### Key network policy
+
+For both key types, the console session may send `networkPolicy` to `accessKeys.create` and `serviceAccounts.createKey`. Omit it for unrestricted access or send only `inheritFromKeyId` to copy the current rules of a key of the same owner and type. A restricted AccessKey cannot issue service account keys. An unrestricted write AccessKey can still issue one without policy fields.
+
+```json
+{"networkPolicy":{"mode":"allow","cidrs":["192.0.2.7","2001:db8:5::/48"]}}
+```
+
+`allow` takes 1–64 IPs or CIDRs before deduplication. Host bits are cleared, hosts gain /32 or /128, and IPv4-mapped prefixes longer than /96 become IPv4. Other mapped prefixes, /0, zones, ports, ambiguous IPv4 and hostnames fail with 400. Families match independently. To clear, send `{"mode":"unrestricted","cidrs":[]}` as the policy.
+
+For replacements, send both `networkPolicy` and the last `policyRevision` to `accessKeys.update` or `serviceAccounts.updateKey` through the operator session. Omission of both on an AccessKey edit preserves the policy. A stale revision returns 409 `KEY_POLICY_CONFLICT`. Refresh the list before editing again. Records without a policy have revision 0. Reads return `networkMode`, `networkCount`, `policyRevision` and `lastDeniedAt` (nullable). Only the operator session receives `networkPolicy`. Lists never return secrets.
+
+### `accessKeys.source`
+
+`GET /access-keys/source` returns `{currentIp}`, an empty string if indeterminate. Direct peers cannot set their address through headers. For peers in `EDGEWEIR_TRUSTED_PROXIES`, the console walks X-Forwarded-For from right to left to the first untrusted address. It accepts X-Real-IP alone when the chain is absent. A conflicting header, a malformed trusted path, more than 32 hops or a missing source denies restricted requests.
 
 ### `accessKeys.list`
 
@@ -218,6 +235,7 @@ Response: `{ ok: true }`.
 | [`serviceAccounts.update`](#serviceaccountsupdate) | `PATCH /service-accounts/{id}` | write |
 | [`serviceAccounts.delete`](#serviceaccountsdelete) | `DELETE /service-accounts/{id}` | write |
 | [`serviceAccounts.createKey`](#serviceaccountscreatekey) | `POST /service-accounts/{id}/keys` | write |
+| [`serviceAccounts.updateKey`](#serviceaccountsupdatekey) | `PATCH /service-accounts/{id}/keys/{keyId}` | session only |
 | [`serviceAccounts.revokeKey`](#serviceaccountsrevokekey) | `POST /service-accounts/{id}/keys/{keyId}/revoke` | write |
 
 ### `serviceAccounts.list`
@@ -294,6 +312,12 @@ Response: `{ key, secret }`: `key` is a [Service account key](#service-account-k
 | Error | Status | Condition |
 | --- | --- | --- |
 | `SERVICE_ACCOUNT_NOT_FOUND` | 404 | No such service account |
+
+### `serviceAccounts.updateKey`
+
+`PATCH /service-accounts/{id}/keys/{keyId}`
+
+Replaces the [key network policy](#key-network-policy) of one non-revoked key. Returns the key metadata and records `service_account.key_update`. Machine credentials cannot change policies.
 
 ### `serviceAccounts.revokeKey`
 
@@ -652,7 +676,7 @@ Response: as [`settings.bans`](#settingsbans).
 
 No parameters.
 
-Response: `{ underAttack, underAttackChallenge, eventRetentionDays }`, fields as in [`settings.setProtection`](#settingssetprotection); `false`, `js` and `30` until first saved.
+Response: `{ underAttack, underAttackChallenge, eventRetentionDays, provider, challengeV4Available }`, fields as in [`settings.setProtection`](#settingssetprotection); `false`, `js` and `30` until first saved.
 
 ### `settings.setProtection`
 
@@ -661,7 +685,8 @@ Response: `{ underAttack, underAttackChallenge, eventRetentionDays }`, fields as
 | Parameter | In | Type | Required | Constraints and default | Description |
 | --- | --- | --- | --- | --- | --- |
 | `underAttack` | body | boolean | yes | — | Under Attack for every site of every cluster |
-| `underAttackChallenge` | body | enum | yes | `cookie302` / `js` / `pow` / `captcha` | Challenge type of platform Under Attack |
+| `underAttackChallenge` | body | enum | yes | `cookie302` / `js` / `pow` / `captcha` / `managed` | Challenge type of platform Under Attack |
+| `interactive` | body | object | no | Omit to keep, mutually exclusive with `provider` | [Local interactive challenge](security.en.md#local-interactive-challenge) |
 | `eventRetentionDays` | body | integer | yes | 7–365 | Days security events are kept |
 
 When `underAttack` changes, or `underAttackChallenge` changes while `underAttack` is `true`, every cluster gets a configuration revision.

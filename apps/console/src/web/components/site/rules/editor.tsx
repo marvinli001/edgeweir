@@ -20,6 +20,7 @@ import {
   type SiteFeatures,
   v2Kinds,
 } from "@/components/site/rules/labels";
+import { ReplayWorkspace } from "@/components/site/rules/replay";
 import { RuleRow } from "@/components/site/rules/rule-row";
 import { SaveBar } from "@/components/site/save-site";
 import { SortableList } from "@/components/sortable-list";
@@ -141,129 +142,133 @@ export function RulesEditor({
     setRows(rows.map((row) => (row.id === id ? { ...row, ...update } : row)));
   return (
     <RuleHistoryContext.Provider value={history}>
-      <DraftForm
-        dirty={dirty}
-        pending={save.isPending}
-        error={error}
-        className="flex flex-col gap-5"
-        onSubmit={async () => {
-          setError(null);
-          const rules: RuleInput[] = [];
-          // A site's rules ban on the request's site only.
-          const schema = siteId ? siteRuleInput : ruleInput;
-          for (const row of rows) {
-            const parsed = schema.safeParse(row);
-            if (!parsed.success) {
-              setError(ruleIssueText(row, parsed.error.issues[0]));
-              return;
+      <ReplayWorkspace siteId={siteId} rows={rows} initial={initial}>
+        <DraftForm
+          dirty={dirty}
+          pending={save.isPending}
+          error={error}
+          className="flex flex-col gap-5"
+          onSubmit={async () => {
+            setError(null);
+            const rules: RuleInput[] = [];
+            // A site's rules ban on the request's site only.
+            const schema = siteId ? siteRuleInput : ruleInput;
+            for (const row of rows) {
+              const parsed = schema.safeParse(row);
+              if (!parsed.success) {
+                setError(ruleIssueText(row, parsed.error.issues[0]));
+                return;
+              }
+              const { action } = parsed.data;
+              if (row.enabled && geoRuleLocked(geo, parsed.data)) {
+                setError(m.rules_geo_unavailable({ name: row.name }));
+                return;
+              }
+              if (action.kind === "origin" && invalidHostHeader(action.hostHeader)) {
+                setError(m.rules_check_rule({ name: row.name, field: m.site_form_host_header() }));
+                return;
+              }
+              rules.push(parsed.data);
             }
-            const { action } = parsed.data;
-            if (row.enabled && geoRuleLocked(geo, parsed.data)) {
-              setError(m.rules_geo_unavailable({ name: row.name }));
-              return;
+            try {
+              await save.mutateAsync(rules);
+            } catch (err) {
+              setError(errorMessage(err));
             }
-            if (action.kind === "origin" && invalidHostHeader(action.hostHeader)) {
-              setError(m.rules_check_rule({ name: row.name, field: m.site_form_host_header() }));
-              return;
-            }
-            rules.push(parsed.data);
-          }
-          try {
-            await save.mutateAsync(rules);
-          } catch (err) {
-            setError(errorMessage(err));
-          }
-        }}
-      >
-        <UnavailableNote features={features} />
-        {geo.size ? (
-          <SafetyNote data-testid="rules-geo-unavailable">{geoNotice(geo)}</SafetyNote>
-        ) : null}
-        <DeletedRules />
-        {rows.length === 0 ? <EmptyState title={m.rules_empty()} /> : null}
-        <SortableList
-          position={position}
-          activationDistance={8}
-          onMove={(active, over) => {
-            const from = position(active) - 1,
-              to = position(over) - 1;
-            if (from >= 0 && to >= 0 && rows[from]?.phase === rows[to]?.phase)
-              setRows(arrayMove(rows, from, to));
           }}
         >
-          {phases.map((phase) => {
-            const group = rows.filter((row) => row.phase === phase);
-            const first = kinds[phase][0] ?? "block";
-            return (
-              // A card per phase; its rules are flat rows split by hairlines.
-              <section
-                key={phase}
-                className="flex flex-col rounded-lg border bg-card animate-enter"
-                data-testid={`rules-phase-${phase}`}
-              >
-                <div className="flex min-h-14 items-center justify-between gap-3 px-5 py-3">
-                  <h3 className="font-heading text-base font-medium">{phaseLabel(phase)}</h3>
-                  <DisabledHint
-                    reason={
-                      rows.length >= (siteId ? 64 : 32)
-                        ? m.rules_limit_reached({ max: siteId ? 64 : 32 })
-                        : locked && v2Kinds.has(first) && m.rules_v2_unavailable()
-                    }
-                  >
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={rows.length >= (siteId ? 64 : 32) || (locked && v2Kinds.has(first))}
-                      data-testid={`rule-add-${phase}`}
-                      onClick={() =>
-                        setRows([
-                          ...rows,
-                          {
-                            id: randomUuid(),
-                            name: m.rules_new(),
-                            phase,
-                            expression: "true",
-                            // Saved with an edit elsewhere, an enabled `true` rule would redirect or
-                            // block every request.
-                            enabled: false,
-                            action: defaultAction(first),
-                          },
-                        ])
+          <UnavailableNote features={features} />
+          {geo.size ? (
+            <SafetyNote data-testid="rules-geo-unavailable">{geoNotice(geo)}</SafetyNote>
+          ) : null}
+          <DeletedRules />
+          {rows.length === 0 ? <EmptyState title={m.rules_empty()} /> : null}
+          <SortableList
+            position={position}
+            activationDistance={8}
+            onMove={(active, over) => {
+              const from = position(active) - 1,
+                to = position(over) - 1;
+              if (from >= 0 && to >= 0 && rows[from]?.phase === rows[to]?.phase)
+                setRows(arrayMove(rows, from, to));
+            }}
+          >
+            {phases.map((phase) => {
+              const group = rows.filter((row) => row.phase === phase);
+              const first = kinds[phase][0] ?? "block";
+              return (
+                // A card per phase; its rules are flat rows split by hairlines.
+                <section
+                  key={phase}
+                  className="flex flex-col rounded-lg border bg-card animate-enter"
+                  data-testid={`rules-phase-${phase}`}
+                >
+                  <div className="flex min-h-14 items-center justify-between gap-3 px-5 py-3">
+                    <h3 className="font-heading text-base font-medium">{phaseLabel(phase)}</h3>
+                    <DisabledHint
+                      reason={
+                        rows.length >= (siteId ? 64 : 32)
+                          ? m.rules_limit_reached({ max: siteId ? 64 : 32 })
+                          : locked && v2Kinds.has(first) && m.rules_v2_unavailable()
                       }
                     >
-                      <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
-                      {m.rules_add()}
-                    </Button>
-                  </DisabledHint>
-                </div>
-                <SortableContext
-                  items={group.map((r) => r.id)}
-                  strategy={verticalListSortingStrategy}
-                >
-                  {group.map((row) => (
-                    <RuleRow
-                      key={row.id}
-                      row={row}
-                      originGroups={originGroups}
-                      locked={locked}
-                      lockedV3={lockedV3}
-                      patch={(update) => patch(row.id, update)}
-                      remove={() => setRows(rows.filter((r) => r.id !== row.id))}
-                    />
-                  ))}
-                </SortableContext>
-              </section>
-            );
-          })}
-        </SortableList>
-        {/* Below the phase cards, the bar is a card of its own (no panel around it). */}
-        <SaveBar
-          sticky
-          testId="rules-save"
-          className="rounded-lg border bg-card py-3 [--panel-pad:--spacing(5)] data-sticky:mb-0 max-sm:[--panel-pad:--spacing(4)]"
-        />
-      </DraftForm>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={
+                          rows.length >= (siteId ? 64 : 32) || (locked && v2Kinds.has(first))
+                        }
+                        data-testid={`rule-add-${phase}`}
+                        onClick={() =>
+                          setRows([
+                            ...rows,
+                            {
+                              id: randomUuid(),
+                              name: m.rules_new(),
+                              phase,
+                              expression: "true",
+                              // Saved with an edit elsewhere, an enabled `true` rule would redirect or
+                              // block every request.
+                              enabled: false,
+                              action: defaultAction(first),
+                            },
+                          ])
+                        }
+                      >
+                        <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
+                        {m.rules_add()}
+                      </Button>
+                    </DisabledHint>
+                  </div>
+                  <SortableContext
+                    items={group.map((r) => r.id)}
+                    strategy={verticalListSortingStrategy}
+                  >
+                    {group.map((row) => (
+                      <RuleRow
+                        key={row.id}
+                        row={row}
+                        originGroups={originGroups}
+                        locked={locked}
+                        lockedV3={lockedV3}
+                        patch={(update) => patch(row.id, update)}
+                        remove={() => setRows(rows.filter((r) => r.id !== row.id))}
+                      />
+                    ))}
+                  </SortableContext>
+                </section>
+              );
+            })}
+          </SortableList>
+          {/* Below the phase cards, the bar is a card of its own (no panel around it). */}
+          <SaveBar
+            sticky
+            testId="rules-save"
+            className="rounded-lg border bg-card py-3 [--panel-pad:--spacing(5)] data-sticky:mb-0 max-sm:[--panel-pad:--spacing(4)]"
+          />
+        </DraftForm>
+      </ReplayWorkspace>
     </RuleHistoryContext.Provider>
   );
 }

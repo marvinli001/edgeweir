@@ -3,7 +3,6 @@ import {
   CC_PRESETS,
   CHALLENGE_PRESETS,
   CHALLENGE_TEXT_MAX,
-  type ChallengeKind,
   type ChallengeText,
   FAILURE_BAN_DEFAULTS,
   FAILURE_BAN_SECONDS_RANGE,
@@ -49,6 +48,7 @@ import {
   providerDraftIssue,
   toProviderDraft,
 } from "@/components/challenge-provider-form";
+import { ChallengeSelect } from "@/components/challenge-select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DraftForm } from "@/components/draft-form";
 import { FormSelect } from "@/components/form-select";
@@ -67,6 +67,7 @@ import { SafetyNote } from "@/components/safety-note";
 import { ExclusionDialog } from "@/components/site/exclusion-dialog";
 import { NumberField, SwitchField } from "@/components/site/fields";
 import { SaveBar } from "@/components/site/save-site";
+import { WafCategories } from "@/components/site/waf-categories";
 import { combineQueries, QueryView } from "@/components/states";
 import { useDialogState } from "@/hooks/use-dialog-state";
 import { useDraft } from "@/hooks/use-draft";
@@ -74,12 +75,7 @@ import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useSettingsForm } from "@/hooks/use-settings-form";
 import { formatDateMinutes, m } from "@/lib/i18n";
 import { errorMessage, orpc } from "@/lib/orpc";
-import {
-  challengeKindOptions,
-  levelLabel,
-  providerKindLabel,
-  wafModeLabel,
-} from "@/lib/protection";
+import { levelLabel, providerLabel, wafModeLabel } from "@/lib/protection";
 import { siteHref } from "@/lib/site-tabs";
 import { toast } from "@/lib/toast";
 import {
@@ -381,14 +377,14 @@ function UnderAttackCard({ siteId, protection }: { siteId: string; protection: S
           ) : null}
         </Field>
         <div className="w-full sm:w-64">
-          <FormSelect
+          <ChallengeSelect
             id="protection-under-attack-type"
             label={m.rules_challenge_type()}
             value={protection.underAttackChallenge}
             disabled={pending}
             testId="protection-under-attack-type"
-            options={challengeKindOptions(managed)}
-            onChange={(type) => void save({ underAttackChallenge: type as ChallengeKind })}
+            managed={managed}
+            onChange={(underAttackChallenge) => void save({ underAttackChallenge })}
           />
         </div>
         {protection.platformUnderAttack ? (
@@ -638,7 +634,7 @@ function ChallengeSettingsCard({
 }
 
 /** Which widget the interactive challenge shows: the global default, the built-in image or the site's own. */
-function InteractiveChallengeCard({
+export function InteractiveChallengeCard({
   siteId,
   protection,
 }: {
@@ -659,14 +655,22 @@ function InteractiveChallengeCard({
   const choiceLabel = (choice: InteractiveProviderChoice) =>
     choice === "global"
       ? m.challenge_provider_follow_global({
-          kind: providerKindLabel(protection.globalProvider.kind),
+          kind: providerLabel(protection.globalProvider),
         })
       : choice === "builtin"
         ? m.challenge_provider_builtin()
         : m.challenge_provider_site();
-  const choices = INTERACTIVE_PROVIDER_CHOICES.filter(
-    (choice) => choice !== "site" || !v3Locked || protection.interactiveProvider === "site",
-  );
+  const choices = INTERACTIVE_PROVIDER_CHOICES.filter((choice) => {
+    if (choice === protection.interactiveProvider) return true;
+    if (choice === "site") return !v3Locked;
+    if (
+      choice === "global" &&
+      protection.globalProvider.interactive?.kind &&
+      protection.globalProvider.interactive.kind !== "image"
+    )
+      return features.data?.challengeV4.available === true;
+    return true;
+  });
   return (
     <Panel className="scroll-mt-4 animate-enter" style={{ animationDelay: "90ms" }}>
       <DraftForm
@@ -717,6 +721,8 @@ function InteractiveChallengeCard({
                 id="protection-provider"
                 draft={draft.provider}
                 saved={protection.provider}
+                disabled={pending}
+                puzzles={features.data?.challengeV4.available === true}
                 onChange={(provider) => {
                   setIssue(null);
                   setDraft({ ...draft, provider });
@@ -856,6 +862,7 @@ function WafForm({
   const form = useSettingsForm({
     value: waf,
     toDraft: (value) => ({
+      categoryPolicy: value.categoryPolicy,
       mode: value.mode,
       paranoiaLevel: String(value.paranoiaLevel),
       anomalyThreshold: String(value.anomalyThreshold),
@@ -864,6 +871,10 @@ function WafForm({
     }),
     toInput: (draft) => ({
       id: siteId,
+      expectedUpdatedAt: waf.updatedAt,
+      ...(draft.categoryPolicy !== waf.categoryPolicy
+        ? { categoryPolicy: draft.categoryPolicy }
+        : {}),
       mode: draft.mode,
       paranoiaLevel: Number(draft.paranoiaLevel),
       anomalyThreshold: Number(draft.anomalyThreshold),
@@ -1040,6 +1051,11 @@ function WafForm({
             </ul>
           ) : null}
         </Field>
+        <WafCategories
+          saved={waf}
+          draft={{ ...draft, paranoiaLevel: Number(draft.paranoiaLevel) }}
+          onChange={(categoryPolicy) => form.set({ categoryPolicy })}
+        />
         <ExclusionEntries
           exclusions={draft.exclusions}
           wafV2={wafV2}

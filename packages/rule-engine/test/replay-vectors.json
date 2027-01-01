@@ -1,0 +1,48 @@
+{
+  "sample": {
+    "rawPath": "/a%2Fb",
+    "query": "k=one&k=two",
+    "host": "test.example",
+    "method": "GET",
+    "scheme": "http",
+    "body": ""
+  },
+  "rules": [
+    {
+      "scope": "platform",
+      "phase": "request-transform",
+      "id": "rewrite",
+      "condition": "http.request.uri.path eq \"/a/b\" and http.request.uri.args[\"k\"] eq \"one\"",
+      "action": { "kind": "rewrite", "value": "/changed.js" }
+    },
+    {
+      "scope": "site",
+      "phase": "request-transform",
+      "id": "set",
+      "condition": "http.request.uri.path.extension eq \"js\"",
+      "action": { "kind": "request_header", "header": "x-stage", "value": "ready" }
+    },
+    {
+      "scope": "platform",
+      "phase": "waf-custom",
+      "id": "deny",
+      "condition": "http.request.headers[\"x-stage\"] eq \"ready\" and http.request.uri eq \"/changed.js?k=one&k=two\"",
+      "action": { "kind": "block", "statusCode": 451 }
+    },
+    {
+      "scope": "site",
+      "phase": "waf-custom",
+      "id": "allow",
+      "condition": "true",
+      "action": { "kind": "allow" }
+    },
+    {
+      "scope": "site",
+      "phase": "response-transform",
+      "id": "response",
+      "condition": "http.response.code eq 451",
+      "action": { "kind": "response_header", "header": "x-result", "value": "denied" }
+    }
+  ],
+  "expected": ["rewrite", "set", "deny", "response"]
+}

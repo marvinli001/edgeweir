@@ -1,3 +1,4 @@
+import { fail } from "../../lib/errors";
 import { getAccessControl, updateAccessControl } from "../../services/access-control";
 import { configureLogs, logSettings, logsCsv, queryLogs } from "../../services/access-logs";
 import {
@@ -39,6 +40,7 @@ import { getBulkRedirects, saveBulkRedirects } from "../../services/bulk-redirec
 import { createCacheTask, getCacheTask, listCacheTasks } from "../../services/cache-tasks";
 import { getHttps, updateHttps } from "../../services/certificates";
 import { setCnamePrefix } from "../../services/cname-prefixes";
+import { changeDefense, getDefense } from "../../services/defense";
 import { demoLogEntry } from "../../services/demo";
 import { getDevelopmentMode, setDevelopmentMode } from "../../services/development-mode";
 import { getSiteErrorPages, updateSiteErrorPages } from "../../services/error-pages";
@@ -55,10 +57,12 @@ import {
 } from "../../services/l4";
 import { getSiteMaintenance, updateSiteMaintenance } from "../../services/maintenance";
 import { getMarkdown, markdownStats, updateMarkdown } from "../../services/markdown";
+import { verifyObs } from "../../services/obs";
 import { siteOriginHealth } from "../../services/origin-health";
 import { originQuality } from "../../services/origin-quality";
 import { batchDeleteSites, batchSetEnabled } from "../../services/site-batch";
 import { cloneSite, copySiteSettings, previewSiteCopy } from "../../services/site-copy";
+import { cancelDiagnostic, readDiagnostic, startDiagnostic } from "../../services/site-diagnostics";
 import { siteLaunch } from "../../services/site-launch";
 import {
   batchSiteTags,
@@ -73,6 +77,7 @@ import {
   findSite,
   getSite,
   listSites,
+  previewStreamPolicies,
   setSiteEnabled,
   setSiteStarred,
   starredSites,
@@ -152,6 +157,18 @@ export const sitesRouter = {
     ),
     restore: authed.usageGuard.restore.handler(({ input, context }) =>
       restoreUsageGuard(context.app.db, input.id, { actor: context.actor }),
+    ),
+  },
+  defense: {
+    get: authed.defense.get.handler(({ input, context }) => getDefense(context.app.db, input.id)),
+    update: authed.defense.update.handler(({ input, context }) =>
+      changeDefense(context.app.db, input, context.actor),
+    ),
+    pause: authed.defense.pause.handler(({ input, context }) =>
+      changeDefense(context.app.db, input, context.actor),
+    ),
+    revoke: authed.defense.revoke.handler(({ input, context }) =>
+      changeDefense(context.app.db, input, context.actor),
     ),
   },
   autoMitigation: {
@@ -326,7 +343,8 @@ export const sitesRouter = {
     ),
     dimensions: authed.analytics.dimensions.handler(async ({ input, context }) => {
       if (input.siteId) await findSite(context.app.db, input.siteId);
-      return statsDimensions(context.app.db, input);
+      const data = await statsDimensions(context.app.db, input);
+      return context.demo ? { ...data, ja3: null } : data;
     }),
   },
   sites: {
@@ -371,12 +389,28 @@ export const sitesRouter = {
     setCnamePrefix: authed.sites.setCnamePrefix.handler(({ input, context }) =>
       setCnamePrefix(context.app, { site: input.id }, input.prefix, context.actor),
     ),
+    diagnose: authed.sites.diagnose.handler(({ input, context }) =>
+      startDiagnostic(context.app, input, context.actor),
+    ),
+    diagnostic: authed.sites.diagnostic.handler(({ input, context }) => {
+      if (context.demo) fail("DEMO_READ_ONLY", "diagnostics are private");
+      return readDiagnostic(context.app, input);
+    }),
+    cancelDiagnostic: authed.sites.cancelDiagnostic.handler(({ input, context }) =>
+      cancelDiagnostic(context.app, input, context.actor),
+    ),
     launch: authed.sites.launch.handler(({ input, context }) => siteLaunch(context.app, input.id)),
     originHealth: authed.sites.originHealth.handler(({ input, context }) =>
       siteOriginHealth(context.app.db, input.id),
     ),
     originQuality: authed.sites.originQuality.handler(({ input, context }) =>
       originQuality(context.app.db, input),
+    ),
+    verifyObs: authed.sites.verifyObs.handler(({ input, context }) =>
+      verifyObs(context.app, input),
+    ),
+    previewStreamPolicies: authed.sites.previewStreamPolicies.handler(({ input, context }) =>
+      previewStreamPolicies(context.app.db, input, context.actor),
     ),
     features: authed.sites.features.handler(({ input, context }) =>
       siteFeatures(context.app.db, input.id),

@@ -758,6 +758,8 @@ describe("site tags, batch operations, copying settings and cloning (G17)", asyn
         "logQuery",
         "logHeaders",
         "logPeer",
+        "logJa3",
+        "aggregateJa3",
         "imageConvert",
         "markdown",
         "cacheKey",

@@ -61,7 +61,7 @@ export async function lockClusterL4(tx: Executor, clusterId: string) {
 
 /** Serializes the evaluation of a cluster's scheduling rules (address states, actions, DNS). */
 export const lockClusterScheduling = (tx: Executor, clusterId: string) =>
-  xactLock(tx, `edgeweir.scheduling.${clusterId}`);
+  xactLock(tx, `edgeweir.scheduling.${clusterId.toLowerCase()}`);
 
 /** Serializes changes to a cluster's node upgrades and their deliveries. */
 export const lockClusterUpgrade = (tx: Executor, clusterId: string) =>
@@ -95,9 +95,9 @@ export const lockPurgeMethod = (tx: Executor, siteId: string) =>
  */
 export const lockNodeChannel = (tx: Executor) => xactLock(tx, "edgeweir.node-channel");
 
-/** Serializes saves of the platform protection settings. */
-export const lockProtectionSettings = (tx: Executor) =>
-  xactLock(tx, "edgeweir.protection-settings");
+/** Keep the set of clusters inheriting the global provider stable until publication. */
+export const lockProtectionSettings = (tx: Executor, mode: "shared" | "exclusive" = "exclusive") =>
+  xactLock(tx, "edgeweir.protection-settings", mode);
 
 /** Serializes saves of the CC template. */
 export const lockCcTemplate = (tx: Executor) => xactLock(tx, "edgeweir.cc-template");
@@ -203,3 +203,6 @@ export async function tryLockAlertSweep(client: Session): Promise<boolean> {
 
 export const unlockAlertSweep = (client: Session) =>
   client.query("select pg_advisory_unlock(550075, 6)");
+
+export const lockCertificateOrders = (tx: Executor) => xactLock(tx, "edgeweir.certificate-batches");
+export const lockDiagnostics = (tx: Executor) => xactLock(tx, "edgeweir.diagnostics");

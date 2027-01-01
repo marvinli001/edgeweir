@@ -141,3 +141,21 @@ Paths are under `/api/v1`.
 | `authRules.failures` | `GET /sites/{id}/auth-rules/failures?range=…` | Authentication failures |
 
 `range` is `1h`, `6h`, `24h` (default), `7d` or `30d`. Fields: [API and endpoints](../reference/api/sites.en.md#automatic-mitigation).
+
+## Cross-node defense
+
+Open **Attacks → Cross-node defense**. Each site has one policy. Observation is the default. Limit counting to a bound exact host, a path or prefix, and selected methods. Choose an IP address, normalized path without query, IPv4 /24 or IPv6 /48 network, ASN or JA4. Missing values have a separate counter. Automatic actions need at least two active nodes with `defense-v1`. Enabling challenges prepares shared pass keys.
+
+Every five seconds the console evaluates the last 10, 30 or 60 seconds with five seconds of grace. Consecutive checks use 1–6 non-overlapping windows. Coverage is the fraction of active nodes reporting complete windows, with a minimum of 50%. A missing peer still permits action when the received sum and nonzero contributor count meet both thresholds and coverage suffices. Gaps below threshold, overflow, clock faults, restarts and revision changes limit evaluation to observation. Eligible ingress requests include cache hits and exclude internal requests, prefetches, challenge resources, ACME and upper-tier fetches. Raw buckets last about 15 minutes. Events follow security log retention.
+
+Challenges apply to matching GET/HEAD HTML requests. An individual IP ban covers the whole site. Up to 32 actions per site last 60–1800 seconds followed by 10–3600 seconds of cooldown. Local expiry works offline. Pause withdraws this policy's actions. Revoking one event leaves independent rules and manual bans intact. Pause and wait for synchronization or local expiry before downgrading.
+
+### API
+
+With an AccessKey, read the policy, revision and events at `GET /api/v1/sites/{id}/defense`. Send `expectedRevision` (null on creation) and `settings` by PUT to the same path.
+
+```json
+{"expectedRevision":null,"settings":{"dimension":"path","windowSeconds":10,"threshold":100,"minNodes":2,"action":"challenge","ttlSeconds":300}}
+```
+
+Send `expectedRevision` and `paused` to `POST …/defense/pause`. Send `{"owner":"defense"}` to `POST …/defense/events/{eventId}/revoke`. On 409 `DEFENSE_CONFLICT`, refresh and check the revision, domain, event and node capabilities.

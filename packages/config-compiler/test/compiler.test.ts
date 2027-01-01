@@ -365,6 +365,38 @@ describe("challenges and CC mitigation", () => {
     expect(unused.contentHash).toBe(plain.contentHash);
   });
 
+  it.each(["slider", "click", "rotate"] as const)(
+    "round-trips %s and clears it in a delta",
+    (builtinKind) => {
+      const interactive = { kind: "builtin", builtinKind, alternative: "image" } as const;
+      const input = { clusterId: "c", challengeKeys: keys };
+      const plain = compileNodeConfig({ ...input, sites: [site("a")] }, 1n);
+      const puzzle = compileNodeConfig(
+        {
+          ...input,
+          sites: [site("a", { protection: { ...DEFAULT_SITE_PROTECTION, interactive } })],
+        },
+        2n,
+      );
+      expect(puzzle.requiredFeatures).toEqual(
+        expect.arrayContaining(["challenge-v1", "challenge-v3", "challenge-v4"]),
+      );
+      expect(
+        decodeNodeConfig(encodeNodeConfig(puzzle)).sites[0]?.protection?.interactive,
+      ).toMatchObject({
+        ...interactive,
+        credentialId: "",
+        credentialVersion: 0n,
+        siteKey: "",
+      });
+      expect(applyNodeConfigDiff(plain, diffNodeConfig(plain, puzzle))).toEqual(puzzle);
+      const reset = compileNodeConfig({ ...input, sites: [site("a")] }, 3n);
+      expect(applyNodeConfigDiff(puzzle, diffNodeConfig(puzzle, reset))).toEqual(reset);
+      expect(reset.contentHash).toBe(plain.contentHash);
+      expect(refreshDerived(puzzle).requiredFeatures).toContain("challenge-v4");
+    },
+  );
+
   it("compiles Under Attack with the keys sorted by id and every site's protection", () => {
     const input = {
       clusterId: "c",
@@ -453,6 +485,62 @@ describe("challenges and CC mitigation", () => {
     });
     expect(config.sites[0]?.protection?.underAttack).toBe(false);
     expect(config.requiredFeatures).toContain("challenge-v1");
+  });
+
+  it("derives JA3 per site, making rule dependencies mandatory and observation optional", () => {
+    const observe = compileNodeConfig(
+      {
+        clusterId: "c",
+        sites: [site("a", { logJa3: true }), site("b", { aggregateJa3: true }), site("c")],
+      },
+      1n,
+    );
+    expect(observe.sites.map((s) => s.collectJa3)).toEqual([true, true, false]);
+    expect(observe.requiredFeatures).not.toContain("ja3-v1");
+    const match = compileNodeConfig(
+      {
+        clusterId: "c",
+        sites: [
+          site("a", {
+            rules: [
+              rule({
+                expression: parseExpression('lower(tls.ja3) ne ""'),
+                action: { kind: "block", statusCode: 403 },
+              }),
+            ],
+          }),
+          site("b"),
+        ],
+      },
+      2n,
+    );
+    expect(match.sites.map((s) => s.collectJa3)).toEqual([true, false]);
+    expect(match.sites[0]).toMatchObject({ logJa3: false, aggregateJa3: false });
+    expect(match.requiredFeatures).toContain("ja3-v1");
+    expect(match.requiredFeatures).not.toContain("ja4-v1");
+    const rate = compileNodeConfig(
+      {
+        clusterId: "c",
+        sites: [site("a"), site("b")],
+        platformRules: [
+          rule({
+            phase: "ratelimit",
+            expression: parseExpression("true"),
+            action: {
+              kind: "rate_limit",
+              key: "tls.ja3",
+              statusCode: 429,
+              limit: 10,
+              windowSeconds: 10,
+            },
+          }),
+        ],
+      },
+      3n,
+    );
+    expect(rate.requiredFeatures).toContain("ja3-v1");
+    expect(rate.sites.map((s) => s.collectJa3)).toEqual([true, true]);
+    expect(applyNodeConfigDiff(match, diffNodeConfig(match, rate))).toEqual(rate);
   });
 
   it("requires ja4-v1 for tls.ja4 rules, JA4 rate limit keys and JA4 logging", () => {
@@ -1822,6 +1910,36 @@ describe("layer-4 applications (l4-v1)", () => {
       expect(config.l4Apps).toEqual([]);
       expect(config.requiredFeatures).toEqual([]);
       expect(Buffer.from(encodeNodeConfig(config))).toEqual(Buffer.from(encodeNodeConfig(plain)));
+    }
+  });
+
+  it("requires only the configured transport features", () => {
+    for (const protocol of ["tcp", "udp"] as const) {
+      const configured = app("x", {
+        protocol,
+        access: { maxConnections: 2, newConnectionsPerSecond: 0, trustedProxyCidrs: [] },
+        bandwidth: {
+          uploadBytesPerSecond: 16,
+          downloadBytesPerSecond: 0,
+          uploadBurst: 4,
+          downloadBurst: 0,
+        },
+        relay: {
+          port: 19001,
+          directAllowed: false,
+          clientIds: ["a", "b"],
+          peers: [{ id: "b", address: "192.0.2.1" }],
+        },
+      });
+      const config = compileNodeConfig({ clusterId: "c", sites: [], l4Apps: [configured] }, 2n);
+      expect(nodeRequirements(config).sort()).toEqual([
+        "l4-access-v1",
+        `l4-bandwidth-${protocol}-v1`,
+        `l4-relay-${protocol}-v1`,
+        "l4-v1",
+      ]);
+      expect(config.l4Apps[0]?.access?.maxConnections).toBe(2);
+      expect(config.l4Apps[0]?.relay?.peers[0]?.id).toBe("b");
     }
   });
 

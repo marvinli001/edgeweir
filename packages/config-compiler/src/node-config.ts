@@ -62,6 +62,7 @@ import {
 import { compileRules } from "./rules";
 import { compileSite, rulesReadBody } from "./site";
 import { byString, sortedSet } from "./sort";
+import { StreamPolicyConflict, streamConflicts } from "./stream-policies";
 import { compileTieredCache } from "./tiers";
 
 const defaultCacheZones: CacheZoneModel[] = [
@@ -134,6 +135,12 @@ export function compileNodeConfig(input: CompileInput, revision: bigint): NodeCo
   const challenges = usesChallenges(input);
   const platformRules = compileRules(input.platformRules);
   const platformReadsBody = rulesReadBody(platformRules);
+  for (const model of input.sites) {
+    if (!model.enabled && model.originPool.streamPolicies?.length) {
+      const [conflict] = previewStreamConflicts(model, platformRules, input);
+      if (conflict) throw new StreamPolicyConflict(conflict);
+    }
+  }
   // Disabled sites are not shipped to nodes; their domains are offline hosts.
   const sites = input.sites
     .filter((s) => s.enabled)
@@ -205,6 +212,14 @@ export function compileNodeConfig(input: CompileInput, revision: bigint): NodeCo
     compiled.l4Apps,
   );
   compileExtensions(compiled, input);
+  for (const site of compiled.sites) {
+    const [conflict] = streamConflicts(
+      site,
+      platformRules,
+      input.extensionsDisabled ? [] : input.extensions,
+    );
+    if (conflict) throw new StreamPolicyConflict(conflict);
+  }
   compiled.requiredFeatures = derivedFeatures(compiled);
   const config = canonicalize(compiled);
   config.contentHash = contentHash(config);
@@ -235,6 +250,17 @@ function compileAiCrawlers(
   });
 }
 
+export function previewStreamConflicts(
+  model: SiteModel,
+  platformRules: NodeConfig["platformRules"],
+  input: Pick<CompileInput, "extensions" | "extensionsDisabled">,
+) {
+  const site = compileSite(model, false);
+  const config = create(NodeConfigSchema, { sites: [site] });
+  compileExtensions(config, { ...input, sites: [model] });
+  return streamConflicts(site, platformRules, input.extensionsDisabled ? [] : input.extensions);
+}
+
 export function cacheGuardConflict(site: Site): boolean {
   return !!(
     site.authRules.length ||
@@ -243,6 +269,7 @@ export function cacheGuardConflict(site: Site): boolean {
     site.clientCertificate ||
     site.originPool?.sessionAffinity ||
     site.originPool?.grpc ||
+    site.originPool?.streamPolicies.length ||
     site.rangeSlice ||
     site.markdown ||
     site.imageConvert ||

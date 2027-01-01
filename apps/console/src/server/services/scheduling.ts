@@ -17,7 +17,12 @@ import { type Actor, recordAudit, systemActor } from "./audit";
 import { publishClusterDns, reconcileBinding } from "./dns";
 import { withLease } from "./dns-lease";
 import { EXTERNAL_PROBER_KIND, externalProbeRows } from "./external-probes";
-import { nodeIpRows, type SchedulingAddress, schedulingAddressesOf } from "./node-addresses";
+import {
+  effectiveAddresses,
+  nodeIpRows,
+  type SchedulingAddress,
+  schedulingAddressesOf,
+} from "./node-addresses";
 import { raisePlatformAlert, resolvePlatformAlert } from "./platform-alerts";
 import { getProbeSettings, probeWindowSeconds } from "./probes";
 import type { Executor, Tx } from "./revisions";
@@ -400,14 +405,17 @@ async function updateAddressStates(
   let flipped = false;
   const keep = new Set<string>();
   for (const node of data.nodes.filter((n) => n.status === "active")) {
-    for (const { address } of data.addresses.get(node.id) ?? []) {
+    const own = data.addresses.get(node.id) ?? [];
+    const downBefore = new Set(
+      existing.filter((r) => r.nodeId === node.id && r.down).map((r) => r.address),
+    );
+    const downAfter = new Set(downBefore);
+    const changes = [];
+    for (const { address } of own) {
       keep.add(`${node.id}|${address}`);
       // A strict majority: one region losing an address is for region-scoped rules.
-      const failing = addressFailing(
-        data.results.filter((r) => r.nodeId === node.id && r.address === address),
-        data.mode,
-        settings.lossPercent,
-      );
+      const samples = data.results.filter((r) => r.nodeId === node.id && r.address === address);
+      const failing = addressFailing(samples, data.mode, settings.lossPercent);
       const prev = existing.find((e) => e.nodeId === node.id && e.address === address);
       let down = prev?.down ?? false;
       let failingSince = prev?.failingSince ?? null;
@@ -438,6 +446,17 @@ async function updateAddressStates(
           }
         }
       }
+      if (down !== (prev?.down ?? false)) {
+        if (down) downAfter.add(address);
+        else downAfter.delete(address);
+        changes.push({
+          address,
+          down,
+          since: down ? prev?.failingSince : prev?.answeringSince,
+          probers: perProber(samples).map((p) => p.loss),
+          changedAt,
+        });
+      }
       const same =
         prev &&
         prev.down === down &&
@@ -452,6 +471,29 @@ async function updateAddressStates(
           target: [schema.nodeAddressState.nodeId, schema.nodeAddressState.address],
           set: { down, failingSince, answeringSince, changedAt },
         });
+    }
+    if (changes.length) {
+      const families = ["A", "AAAA"].map((family) => {
+        const rows = own.filter((r) => r.address.includes(":") === (family === "AAAA"));
+        const level = (down: Set<string>) => {
+          const selected = effectiveAddresses(rows, down);
+          return selected.addresses.length ? selected.level : null;
+        };
+        return { family, from: level(downBefore), to: level(downAfter) };
+      });
+      await recordAudit(tx, systemActor, {
+        action: "node.address_health",
+        targetType: "node",
+        targetId: node.id,
+        targetName: node.name,
+        metadata: {
+          clusterId: data.cluster.id,
+          mode: data.mode,
+          threshold: settings.lossPercent,
+          changes,
+          families,
+        },
+      });
     }
   }
   // Addresses no longer scheduled (or of disabled nodes) lose their state.

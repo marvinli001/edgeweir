@@ -31,8 +31,10 @@ import {
 import {
   type AnalyticsRange,
   API_SECURITY_FEATURE,
+  BUILTIN_CHALLENGE_FEATURES,
   CLIENT_IP_FEATURE,
   CRS_EVALUATION_FILES,
+  CRS_LEVELS,
   crsDetectionRule,
   DOMAINS_V2_FEATURE,
   EDGE_PORTS_FEATURE,
@@ -41,22 +43,31 @@ import {
   GEO_ASN,
   GEO_COUNTRY,
   GEO_SUBDIVISION,
+  JA3_FEATURE,
   nodeSupportsFeature,
+  OBS_FEATURE,
   PREFETCH_V2_FEATURE,
   PURGE_TAG_FEATURE,
   type SiteFeatures,
   type SiteWaf,
   type SiteWafUpdateInput,
+  STREAM_POLICIES_FEATURE,
+  WAF_CATALOG_VERSION,
+  WAF_CATEGORIES,
   WAF_DEFAULTS,
+  type WafCatalog,
   type WafExclusion,
   type WafMode,
   type WafTopRules,
+  wafCategoryDiff,
+  wafCategoryPolicy,
   wafExclusion,
   wafMode,
 } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { fail } from "../lib/errors";
+import { wafCategoryModes } from "../lib/node-features";
 import { rangeWindow, sourceFor } from "./analytics";
 import type { Actor } from "./audit";
 import { originCaRotating } from "./origin-pki";
@@ -85,10 +96,17 @@ function normalizeExclusion(e: WafExclusion): WafExclusion {
   };
 }
 
+function readPolicy(row: WafRow | undefined) {
+  return row?.categoryPolicy == null
+    ? {}
+    : { categoryPolicy: wafCategoryPolicy.parse(row.categoryPolicy) };
+}
+
 function toDto(siteId: string, row: WafRow | undefined): SiteWaf {
   const mode = wafMode.safeParse(row?.mode);
   return {
     siteId,
+    ...readPolicy(row),
     mode: mode.success ? mode.data : WAF_DEFAULTS.mode,
     paranoiaLevel: row?.paranoiaLevel ?? WAF_DEFAULTS.paranoiaLevel,
     anomalyThreshold: row?.anomalyThreshold ?? WAF_DEFAULTS.anomalyThreshold,
@@ -116,6 +134,7 @@ export async function loadSiteWafModels(
             [
               row.siteId,
               {
+                ...readPolicy(row),
                 mode: row.mode,
                 paranoiaLevel: row.paranoiaLevel,
                 anomalyThreshold: row.anomalyThreshold,
@@ -138,15 +157,30 @@ async function wafRow(db: Executor, siteId: string, lock = false) {
 /** Creates or replaces a site's WAF settings. */
 export async function storeSiteWaf(
   tx: Executor,
-  siteId: string,
+  site: { id: string; clusterId: string },
   values: Omit<typeof schema.siteWaf.$inferInsert, "siteId" | "updatedAt">,
+  disabling = false,
 ) {
+  const siteId = site.id;
+  if (values.categoryPolicy != null) {
+    const policy = wafCategoryPolicy.parse(values.categoryPolicy);
+    if (policy.catalogVersion !== WAF_CATALOG_VERSION)
+      fail("WAF_CATALOG_MISMATCH", "Reload the WAF catalog");
+    if (!disabling) {
+      const modes = await wafCategoryModes(tx, site.clusterId);
+      if (Object.values(policy.overrides).some((mode) => !modes.includes(mode)))
+        fail("WAF_CATEGORY_UNAVAILABLE", "Active nodes do not support this WAF category mode");
+    }
+  }
   const [saved] = await tx
     .insert(schema.siteWaf)
     .values({ siteId, ...values })
     .onConflictDoUpdate({
       target: schema.siteWaf.siteId,
-      set: { ...values, updatedAt: new Date() },
+      set: {
+        ...values,
+        updatedAt: sql`greatest(clock_timestamp(), ${schema.siteWaf.updatedAt} + interval '1 millisecond')`,
+      },
     })
     .returning();
   return saved;
@@ -178,6 +212,14 @@ export async function updateSiteWaf(
     const site = await findSite(tx, input.id, true);
     const row = await wafRow(tx, site.id, true);
     const before = toDto(site.id, row);
+    if (
+      (input.categoryPolicy || input.expectedUpdatedAt !== undefined) &&
+      input.expectedUpdatedAt !== before.updatedAt
+    )
+      fail("WAF_SETTINGS_CHANGED", "Reload WAF settings before saving");
+    if (input.categoryPolicy && input.categoryPolicy.catalogVersion !== WAF_CATALOG_VERSION)
+      fail("WAF_CATALOG_MISMATCH", "Reload the WAF catalog");
+    const policy = input.categoryPolicy ?? before.categoryPolicy;
     const next: { mode: WafMode } & Omit<SiteWaf, "siteId" | "updatedAt" | "mode"> = {
       mode: input.mode ?? before.mode,
       paranoiaLevel: input.paranoiaLevel ?? before.paranoiaLevel,
@@ -185,13 +227,25 @@ export async function updateSiteWaf(
       exclusions: (input.exclusions ?? before.exclusions).map(normalizeExclusion),
       requestBodyLimit: input.requestBodyLimit ?? before.requestBodyLimit,
     };
-    const saved = await storeSiteWaf(tx, site.id, next);
+    const categoryPolicy = policy && Object.keys(policy.overrides).length ? policy : null;
+    const saved = await storeSiteWaf(
+      tx,
+      site,
+      { ...next, categoryPolicy },
+      next.mode === "off" && !input.categoryPolicy,
+    );
     const after = toDto(site.id, saved);
     const strip = ({ siteId: _s, updatedAt: _u, ...rest }: SiteWaf) => rest;
     await publishSiteChange(tx, ctx.actor, site, {
       reason: "site_waf_updated",
       action: "site.waf_update",
-      metadata: { from: strip(before), to: strip(after) },
+      metadata: {
+        from: strip(before),
+        to: strip(after),
+        ...(before.categoryPolicy || after.categoryPolicy
+          ? { categoryDiff: wafCategoryDiff(before, after) }
+          : {}),
+      },
     });
     return after;
   });
@@ -209,7 +263,7 @@ const AVAILABLE: FeatureAvailability = { available: true, reason: null };
  * tell whether the cluster's nodes run host and tag purges, and mobile and
  * sitemap prefetches; nobody can create those tasks otherwise.
  */
-export async function siteFeatures(db: Database, siteId: string): Promise<SiteFeatures> {
+export async function siteFeatures(db: Executor, siteId: string): Promise<SiteFeatures> {
   const site = await findSite(db, siteId);
   const nodes = await db
     .select({ features: schema.node.supportedFeatures })
@@ -221,12 +275,17 @@ export async function siteFeatures(db: Database, siteId: string): Promise<SiteFe
       : { available: false, reason: "nodes" };
   return {
     brotli: byNodes(BROTLI_FEATURE),
+    ja3: nodes.length ? byNodes(JA3_FEATURE) : { available: false, reason: "nodes" },
     apiSecurity: byNodes(API_SECURITY_FEATURE),
     zstd: byNodes(ZSTD_FEATURE),
     crs: byNodes(MODSECURITY_FEATURE),
     activeHealthCheck: byNodes(ACTIVE_HEALTH_FEATURE),
     sessionAffinity: byNodes(SESSION_AFFINITY_FEATURE, "challenge-v1"),
     originHttp2: byNodes(ORIGIN_HTTP2_FEATURE),
+    streamPolicies: nodes.length
+      ? byNodes(STREAM_POLICIES_FEATURE)
+      : { available: false, reason: "nodes" },
+    originObs: nodes.length ? byNodes(OBS_FEATURE) : { available: false, reason: "nodes" },
     originProxyProtocol: byNodes(ORIGIN_PROXY_PROTOCOL_FEATURE),
     activeHealthGrpc: byNodes(ACTIVE_HEALTH_GRPC_FEATURE),
     originMtls: byNodes(ORIGIN_MTLS_FEATURE),
@@ -255,6 +314,9 @@ export async function siteFeatures(db: Database, siteId: string): Promise<SiteFe
     rulesBody: byNodes(RULES_BODY_FEATURE),
     challengeV2: byNodes(CHALLENGE_V2_FEATURE),
     challengeV3: byNodes(CHALLENGE_V3_FEATURE),
+    challengeV4: nodes.length
+      ? byNodes(...BUILTIN_CHALLENGE_FEATURES)
+      : { available: false, reason: "nodes" },
     accessLogsV2: byNodes(ACCESS_LOGS_V2_FEATURE),
     imageConvert: byNodes(IMAGE_CONVERT_FEATURE),
     markdown: byNodes(MARKDOWN_FEATURE),
@@ -287,5 +349,52 @@ export async function topWafRules(
   return {
     approximate: true,
     items: result.rows.map((row) => ({ ruleId: Number(row.rule), requests: Number(row.requests) })),
+  };
+}
+
+/** Same bounded per-minute counters as topRules, without truncating to the top N again. */
+export async function getWafCatalog(db: Database, id: string): Promise<WafCatalog> {
+  const site = await findSite(db, id);
+  const saved = toDto(id, await wafRow(db, id));
+  const stats = sourceFor("24h");
+  const window = rangeWindow("24h");
+  const result = await db.execute<{ rule: string; hits: string; last: string }>(sql`
+    select entry.key as rule,sum(entry.value::bigint)::bigint as hits,
+      max(${stats.minute}) as last
+    from ${stats} cross join lateral jsonb_each_text(${stats.wafRules}) entry
+    where ${stats.siteId} = ${id}::uuid
+      and ${stats.minute} >= ${window.from.toISOString()}::timestamptz
+      and ${stats.minute} < ${window.end.toISOString()}::timestamptz
+      and entry.value::bigint > 0
+    group by entry.key`);
+  const counts = new Map(result.rows.map((row) => [Number(row.rule), row]));
+  return {
+    catalogVersion: WAF_CATALOG_VERSION,
+    crsVersion: "4.29.0",
+    modSecurityVersion: "3.0.19",
+    availableModes: await wafCategoryModes(db, site.clusterId),
+    updatedAt: saved.updatedAt,
+    categoryDiff:
+      saved.categoryPolicy && saved.categoryPolicy.catalogVersion !== WAF_CATALOG_VERSION
+        ? null
+        : wafCategoryDiff({ ...saved, categoryPolicy: undefined }, saved),
+    categories: WAF_CATEGORIES.map((category) => {
+      const levels = CRS_LEVELS[category].map((ids) => [...ids]);
+      let hits = 0,
+        last = 0;
+      for (const id of levels.flat()) {
+        const row = counts.get(id);
+        if (row) {
+          hits += Number(row.hits);
+          last = Math.max(last, new Date(row.last).getTime());
+        }
+      }
+      return {
+        category,
+        levels,
+        hits24h: hits || null,
+        lastHit: last ? new Date(last).toISOString() : null,
+      };
+    }),
   };
 }

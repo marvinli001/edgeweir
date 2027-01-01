@@ -916,6 +916,7 @@ function bindingState(clusterId: string) {
       revision: null,
       applied: false,
       records: [],
+      plannedRecords: [],
       blocked: null,
     };
   }
@@ -934,6 +935,7 @@ function bindingState(clusterId: string) {
     revision,
     applied: revision?.status === "applied",
     records,
+    plannedRecords: blocked ? recordsOf(b, ["fra-edge-03"]) : records,
     blocked: blocked
       ? {
           ...blocked,

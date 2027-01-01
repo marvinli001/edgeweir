@@ -184,6 +184,8 @@ Response: [log settings object](#log-settings-object).
 | `logBlocked` | body | boolean | no | Unchanged when omitted | Blocked, challenged and authentication-refused requests always get a line |
 | `logQuery` | body | boolean | no | Unchanged when omitted | Lines carry the query string |
 | `logHeaders` | body | `array<string>` | no | At most 8; each, trimmed and lowercased, must be 1–64 characters of `a-z`, `0-9`, `-` and not `authorization`, `cookie` or `proxy-authorization`; deduplicated; unchanged when omitted | Request header names lines carry; replaces the list |
+| `logJa3` | body | boolean | no | Unchanged when omitted | Record JA3 |
+| `aggregateJa3` | body | boolean | no | Unchanged when omitted | Per-site JA3 statistics |
 | `logPeer` | body | boolean | no | Unchanged when omitted | Lines carry the connection's peer address when it differs from the client's |
 
 Response: `{ ok: true }`.
@@ -210,6 +212,8 @@ Response: `{ ok: true }`.
 | `ip` | query | string | no | ≤64 characters, default `""` (no filter) | Client IP equals this |
 | `cidr` | query | string | no | ≤64 characters; an IPv4 or IPv6 network (e.g. `10.0.0.0/8`) or a single address; host bits are cleared | Client IP within this network |
 | `path` | query | string | no | ≤2048 characters, default `""` (no filter) | Path starts with this |
+| `ja3` | query | string | no | 32 lowercase hex digits | Exact match |
+| `ja3State` | query | enum | no | See log entry | Exact match |
 | `requestId` | query | string | no | ≤128 characters | Request ID (`X-Request-Id`) equals this; omitted or empty: no filter |
 | `host` | query | string | no | ≤253 characters after trimming | Host equals this, any case |
 | `method` | query | string | no | 0–32 letters, `_`, `-` | Method equals this, any case |
@@ -239,7 +243,7 @@ Parameters: as [`logs.query`](#logsquery).
 
 Response: `{ csv, truncated }`. `csv` is the CSV text of the same result as [`logs.query`](#logsquery); `truncated` as in `logs.query`.
 
-- The first line holds the column names; lines are separated by CRLF. Columns in order: `time`, `clientIp`, `method`, `host`, `path`, `status`, `bytesSent`, `durationMs`, `cacheStatus`, `sampleRate`, `nodeId`, `requestId`, `ja4`, `wafRuleIds`, `wafBlocked`, `ruleIds`, `userAgent`, `referer`, `httpVersion`, `scheme`, `country`, `asn`, `asName`, `upstreamAddr`, `upstreamStatus`, `upstreamMs`, `requestBytes`, `contentType`, `tlsVersion`, `blockReason`, `blockRuleId`, `query`, `headers`, `peerIp`.
+- The first line holds the column names; lines are separated by CRLF. Columns in order: `time`, `clientIp`, `method`, `host`, `path`, `status`, `bytesSent`, `durationMs`, `cacheStatus`, `sampleRate`, `nodeId`, `requestId`, `ja4`, `wafRuleIds`, `wafBlocked`, `ruleIds`, `userAgent`, `referer`, `httpVersion`, `scheme`, `country`, `asn`, `asName`, `upstreamAddr`, `upstreamStatus`, `upstreamMs`, `requestBytes`, `contentType`, `tlsVersion`, `blockReason`, `blockRuleId`, `query`, `headers`, `peerIp`, `crawler`, `crawlerVerification`, `crawlerChargedMicros`, `tier`, `ext`, `ja3`, `ja3State`.
 - Every cell is in double quotes, an inner `"` written as `""`; arrays are joined by spaces; `headers` is written as `name: value` joined by `; `; a cell that starts, after leading whitespace, with `=`, `+`, `@` or `-` is prefixed with `'`.
 
 | Error | Status | Condition |
@@ -744,7 +748,8 @@ Elements of `items`:
 | `httpVersions` | `array<object>` | `{ key, requests }`: HTTP versions |
 | `tlsVersions` | `array<object>` | `{ key, requests }`: TLS versions |
 | `blockReasons` | `array<object>` | `{ key, requests }`: block reasons |
-| `challenges` | object | `{ issued, passed, byKind }`: challenges issued and passed; `byKind` holds, from `challenge-v3` nodes, `{ kind, issued, passed, failed, escalated, fallback }` per type (challenge type or provider) |
+| `challenges` | object | `{ issued, passed, byKind }`: challenges issued and passed; `byKind` holds, from `challenge-v3` nodes, `{ kind, issued, passed, failed, escalated, fallback }` per type (challenge type or provider). For `slider`, `click` and `rotate`, `failed` counts wrong answers. `puzzle` adds `expired`, `used`, `unsupported`, `overload`, `error`, `alternative` (user switches) and `solve_ms` (total successful solve time in milliseconds) |
+| `ja3` | object or null | Site only. `enabled` is the current setting, `approximate` is true. `top` (up to 50) and `states` are `{key,requests}[]`. `samples` sums all states. `coverage` and `missingRate` are fractions or null without samples. `unsupportedNodes` counts active nodes without `ja3-v1` |
 | `unsupportedNodes` | integer | Enabled nodes without `stats-dims-v1` (those of the site's cluster with `siteId`, otherwise every node); above 0 the dimensions are partial |
 
 Arrays hold only keys with more than 0 requests, most requests first, then by key. Values of `key`:
@@ -770,6 +775,7 @@ What each block reason means: [Block reasons](../../guide/access-logs.en.md#bloc
 | `logBlocked` | boolean | Blocked, challenged and authentication-refused requests always get a line |
 | `logQuery` | boolean | Lines carry the query string |
 | `logHeaders` | `array<string>` | Request header names lines carry (lowercase) |
+| `logJa3`, `aggregateJa3` | boolean | Independent recording and aggregation flags, off by default |
 | `logPeer` | boolean | Lines carry the connection's peer address when it differs from the client's |
 
 ### Log entry object
@@ -789,6 +795,8 @@ What each block reason means: [Block reasons](../../guide/access-logs.en.md#bloc
 | `durationMs` | integer | Duration in milliseconds |
 | `cacheStatus` | string | `HIT`, `MISS`, `BYPASS`, `EXPIRED`, `STALE`, `UPDATING`, `REVALIDATED` or empty |
 | `sampleRate` | integer | Sample rate the line was written with (basis points, 1–10000) |
+| `ja3` | string or null | Digest only for `present` |
+| `ja3State` | enum | `present`, `notApplicable`, `unsupported`, `incomplete`, `disabled` (including legacy rows) |
 | `ja4` | string | JA4 TLS client fingerprint; empty unless the site records it |
 | `wafRuleIds` | `array<integer>` | OWASP CRS rules the request matched, ascending, at most 16 |
 | `wafBlocked` | boolean | CRS blocked the request |
@@ -878,7 +886,7 @@ Action codes (`action`) the console writes:
 | `region` | `region.create`, `region.delete`, `region.update` |
 | `scheduling` | `scheduling.activate`, `scheduling.recover`, `scheduling.rule_create`, `scheduling.rule_delete`, `scheduling.rule_update` |
 | `service_account` | `service_account.create`, `service_account.delete`, `service_account.key_create`, `service_account.key_revoke`, `service_account.update` |
-| `site` | `site.access_control_update`, `site.auth_identity_forget`, `site.auth_sign_url`, `site.auth_update`, `site.auto_mitigation_apply`, `site.auto_mitigation_release`, `site.auto_mitigation_restore`, `site.auto_mitigation_update`, `site.bulk_redirects_update`, `site.clone`, `site.cname_update`, `site.create`, `site.delete`, `site.disable`, `site.enable`, `site.error_pages_update`, `site.https_update`, `site.image_convert_update`, `site.logs_configure`, `site.maintenance_update`, `site.protection_update`, `site.purge_all`, `site.rule_restore`, `site.rules_update`, `site.settings_copied`, `site.tags_update`, `site.update`, `site.usage_guard_apply`, `site.usage_guard_delete`, `site.usage_guard_release`, `site.usage_guard_restore`, `site.usage_guard_update`, `site.waf_update` |
+| `site` | `site.access_control_update`, `site.auth_identity_forget`, `site.auth_sign_url`, `site.auth_update`, `site.auto_mitigation_apply`, `site.auto_mitigation_release`, `site.auto_mitigation_restore`, `site.auto_mitigation_update`, `site.bulk_redirects_update`, `site.cancel_diagnostic`, `site.clone`, `site.cname_update`, `site.create`, `site.delete`, `site.diagnose`, `site.disable`, `site.enable`, `site.error_pages_update`, `site.https_update`, `site.image_convert_update`, `site.logs_configure`, `site.maintenance_update`, `site.protection_update`, `site.purge_all`, `site.rule_restore`, `site.rules_update`, `site.settings_copied`, `site.tags_update`, `site.update`, `site.usage_guard_apply`, `site.usage_guard_delete`, `site.usage_guard_release`, `site.usage_guard_restore`, `site.usage_guard_update`, `site.waf_update` |
 | `site_tag` | `site_tag.delete`, `site_tag.rename` |
 | `system` | `system.acme_directory_update`, `system.bans_update`, `system.cc_template_update`, `system.demo_update`, `system.error_pages_update`, `system.log_retention_update`, `system.login_allow_list_update`, `system.node_channel_update`, `system.node_log_retention_update`, `system.origin_allow_list_update`, `system.probes_update`, `system.protection_update`, `system.recompile`, `system.release_source_update`, `system.setup`, `system.setup_rejected`, `system.usage_update` |
 

@@ -72,6 +72,16 @@ const DOCKER = `docker() {
 }`;
 
 describe("deploy.sh", () => {
+  it("blocks downgrade with live restricted credentials or an unavailable policy check", () => {
+    const check = (value: string) =>
+      run('deploy_mode(){ echo bundled; }; compose(){ echo "$RESULT"; }; check_key_downgrade', {
+        RESULT: value,
+      });
+    expect(check("t").status).not.toBe(0);
+    expect(check("").status).not.toBe(0);
+    expect(check("f").status).toBe(0);
+  });
+
   it("parses as bash", () => {
     execFileSync("bash", ["-n", script]);
   });

@@ -1,14 +1,55 @@
 # API: Sites
 
-The 51 procedures of sites, tags, copies, cache tasks, HTTPS, error pages, access authentication and control, image conversion, usage protection and mitigation.
+The 71 procedures of sites, tags, copies, cache tasks, HTTPS, error pages, access authentication and control, image conversion, usage protection and mitigation.
 
 Access levels, authentication, idempotency keys and the error format: [API overview](../api.en.md).
+
+## Site templates
+
+All paths below are relative to `/api/v1`. Use an operator AccessKey in `x-api-key`. Service accounts and MCP clients cannot call this group. The console uses its session and CSRF header on `/rpc`.
+
+| Procedure | Method and path | Access |
+| --- | --- | --- |
+| `siteTemplates.list` | `GET /site-templates` | read |
+| `siteTemplates.get` | `GET /site-templates/{id}` | read |
+| `siteTemplates.create` | `POST /site-templates` | write |
+| `siteTemplates.update` | `PUT /site-templates/{id}` | write |
+| `siteTemplates.restoreVersion` | `POST /site-templates/{id}/versions` | write |
+| `siteTemplates.archive` | `DELETE /site-templates/{id}?version=N` | write |
+| `siteTemplates.exportSnapshot` | `POST /site-templates/export` | read |
+| `siteTemplates.resources` | `GET /site-templates/resources/{id}` | read |
+| `siteTemplates.preview` | `POST /site-templates/preview` | read |
+| `siteTemplates.apply` | `POST /site-templates/apply` | write |
+| `siteTemplates.start` | `POST /site-templates/runs` | write |
+| `siteTemplates.runs` | `GET /site-templates/runs` | read |
+| `siteTemplates.run` | `GET /site-templates/runs/{id}` | read |
+| `siteTemplates.resume` | `POST /site-templates/runs/{id}/resume` | write |
+| `siteTemplates.retry` | `POST /site-templates/runs/{id}/retry` | write |
+| `siteTemplates.restore` | `POST /site-templates/runs/{id}/restore` | write |
+
+### Local library
+
+Create with `{name, description, snapshot}`. Names are unique. Use short labels up to 100 characters. Description may be empty. A blank snapshot is `{"schemaVersion":1,"parts":{}}`. It cannot be applied. Get returns the header and immutable `versions`, newest first. Update sends the same fields plus the current `version`. Restoring with `{version, from}` appends the former content as a new version. Archiving retains history and stops new applications. No library mutation changes a site.
+
+### Portable snapshots
+
+Names, notes and paths reject credential markers. Rule names also exclude domain names and IPv4 addresses. Invalid input returns 400 without echoing unknown field names. Keep secrets out of all free text.
+
+Preview counts list changes by entry. It matches redirects by source path, error pages by status, cache rules by priority and site rules by phase and name. IP lists and streaming policies use the target bindings. A replacement can add and remove entries even if the total stays the same. Removals require `clear`. An expired target certificate gives `CERTIFICATE_UNAVAILABLE`. Preview again after a certificate replacement.
+
+1. Send `{siteId, parts:["cacheTag","rules"]}` to export. Check `excluded` for credentials, managed rules and unsafe fields. The response contains `snapshot`, `digest`, `requiredFeatures` and `slots`. See [portable settings](../../guide/site-management.en.md#site-templates). No library entry is needed on either instance.
+2. For each target, look up resources using its site UUID. Bind each slot once with `{key,value}`. IP lists take a list UUID, origin groups take the representative origin UUID in `groups`. Streaming hosts such as `domain1.invalid` take a UUID from `domains`. Certificate and provider slots take `"current"` to use that site's existing configuration. Do not reuse resource IDs across instances.
+3. Preview `{snapshot, targets:[{siteId, bindings:[]}]}` for 1–100 distinct sites per instance. For a local template include `library:{id, version}` in both preview and application. Each result has `changes`, `error` and a ten-minute `ticket` bound to the caller, snapshot, target, resources and current settings. Blocked targets have no ticket. Require explicit reselection before omitting them.
+4. Apply the same body with a new UUID `requestId`. Add the returned `ticket` and explicitly accepted `confirm` risk codes to each target. Codes are `clear`, `hsts`, `host`, `logs`, `access`. An empty array confirms nothing. Keep ordering, request ID and body unchanged on replay. A different payload gives `IDEMPOTENCY_KEY_MISMATCH`. The request ID is scoped to the account session or individual AccessKey. The API records run receipts independently of the template library.
+5. `apply` processes the run. `start` processes up to ten sites, then call `resume` to finish. List the last 100 runs to find a lost response by request ID. Poll by run ID. Each item has its target, state, attempts, error, changed parts and saved revision. Queued work can resume after restart. A recorded success is never repeated. For a failed item preview its original snapshot again and send `{target}` with fresh ticket and confirmations to retry. For a saved change send `{siteId,confirm:true}` to restore. A later edit to an affected part gives `conflict` and preserves the site's settings. Saved revisions do not assert node activation.
+
+`TEMPLATE_NOT_FOUND` (404) covers unavailable records. `TEMPLATE_CONFLICT` and `TEMPLATE_INACTIVE` (409) require review. `TEMPLATE_BINDING`, `TEMPLATE_UNSAFE` and `TEMPLATE_CONFIRM` (422) identify missing dependencies, non-portable settings and unconfirmed risks. Per-site errors, including `NODE_CAPABILITY_REQUIRED` and `CLUSTER_SITE_LIMIT`, are returned as codes without the underlying input.
 
 ## Sites
 
 - Writes publish a configuration revision of the site's cluster and write the audit entry in the same transaction: create `site_created` / `site.create`, update `site_updated` / `site.update` (metadata `changed` lists the parts changed), delete `site_deleted` / `site.delete`. When the compiled configuration equals the latest revision no revision is created and the response's `revision` is the latest one.
 - Writes require every stored rule of the site to compile (otherwise 400 `RULE_INVALID`). More than 512 enabled sites in a cluster: 409 `CLUSTER_SITE_LIMIT`.
-- A service account whose change needs a node capability an active node of the cluster lacks gets 409 `NODE_CAPABILITY_REQUIRED` (`data.features`, `data.nodes`) and nothing is saved; the operator's calls are saved.
+- A service account whose change needs a node capability an active node of the cluster lacks gets 409 `NODE_CAPABILITY_REQUIRED` (`data.features`, `data.nodes`) and nothing is saved; stream policies also require support for operator writes.
 - Behaviour: [Site management](../../guide/site-management.en.md), [Origins and cache](../../guide/origins-and-cache.en.md) and [Domains](../../guide/domains.en.md).
 
 | Procedure | Method and path | Access |
@@ -16,9 +57,13 @@ Access levels, authentication, idempotency keys and the error format: [API overv
 | [`sites.list`](#siteslist) | `GET /sites` | read; service account `sites:read` |
 | [`sites.get`](#sitesget) | `GET /sites/{id}` | read; service account `sites:read` |
 | [`sites.create`](#sitescreate) | `POST /sites` | write |
+| [`sites.previewStreamPolicies`](#sitespreviewstreampolicies) | `POST /sites/{id}/stream-policies/preview` | write |
 | [`sites.update`](#sitesupdate) | `PATCH /sites/{id}` | write |
 | [`sites.delete`](#sitesdelete) | `DELETE /sites/{id}` | write |
 | [`sites.launch`](#siteslaunch) | `GET /sites/{id}/launch` | read; service account `sites:read` |
+| [`sites.diagnose`](#sitesdiagnose) | `POST /sites/{id}/diagnostics` | write |
+| [`sites.diagnostic`](#sitesdiagnostic) | `GET /sites/{id}/diagnostics/{run}` | read |
+| [`sites.cancelDiagnostic`](#sitescanceldiagnostic) | `POST /sites/{id}/diagnostics/{run}/cancel` | write |
 | [`sites.originHealth`](#sitesoriginhealth) | `GET /sites/{id}/origin-health` | read |
 | [`sites.originQuality`](#sitesoriginquality) | `GET /sites/{id}/origins/quality` | read |
 | [`sites.features`](#sitesfeatures) | `GET /sites/{id}/features` | read |
@@ -88,6 +133,29 @@ Response: [Site mutation result](#site-mutation-result) (without `certificateRei
 | `RULE_INVALID` | 400 | A cache rule's condition does not compile |
 | `CLUSTER_SITE_LIMIT` | 409 | More than 512 enabled sites in the cluster; `data.limit` |
 
+### `sites.previewStreamPolicies`
+
+`POST /sites/{id}/stream-policies/preview` · write
+
+Send up to 32 policies and optionally a sample `request` with the effective path after rewrites. This operation makes no origin request and saves nothing.
+
+```json
+{
+  "streamPolicies": [{
+    "host": "chat.example.test", "pathPrefix": "/events", "methods": ["GET"],
+    "requestBuffering": true, "responseBuffering": false,
+    "bypassCache": true, "idleTimeoutSeconds": 120
+  }],
+  "request": { "host": "chat.example.test", "path": "/events/live", "method": "GET" }
+}
+```
+
+Each entry requires the fields shown. Use exactly one of `path` (exact) and `pathPrefix` (segment prefix). Use an exact bound ASCII host without a port, a canonical absolute ASCII path of up to 1024 characters without query, fragment, percent escapes or dot segments, and 1–7 distinct methods from GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS. Only the root prefix ends in a slash. Idle time is 15–3600 seconds. Either buffer off requires `bypassCache: true`. Overlapping methods at equal precedence, internal paths, extra policy fields and invalid combinations fail with 400.
+
+The result includes `available`, `matchedPolicy` (zero-based, 0 here, null for no match or no sample), `conflicts[]` (`policy`, `field`, `source` with the setting or rule ID) and `previewHash`. Use the same identity to PATCH the same array and `streamPreviewHash` from that result. Creation accepts the array directly. Omitting it on update preserves it, including when replacing other pool settings. Use `[]` with its own preview to clear it.
+
+A missing or stale preview, changed caller, site version, revision or list returns 409 `STREAM_PREVIEW_STALE`. Read and preview again. Saving rechecks the resulting site configuration and the active nodes. Conflicts in either direction return 409 `STREAM_POLICY_CONFLICT` with the first conflict in `data`. Adding or changing policies requires at least one active node and support on all active nodes, otherwise 409 `NODE_CAPABILITY_REQUIRED`. Clearing remains possible.
+
 ### `sites.update`
 
 `PATCH /sites/{id}` · write
@@ -101,6 +169,8 @@ Changes only the fields present in the request; field details in [site input](#s
 | `domains` | body | `array<string>` | no | As in [site input](#site-input); unchanged when omitted | Replaces the domains. Domains the HTTPS redirect leaves alone that the site no longer has are dropped |
 | `origins` | body | array<[Origin input](#origin-input)> | no | As in [site input](#site-input); unchanged when omitted | Replaces the origins. An origin with the same scheme, address and port keeps its ID |
 | `cacheRules` | body | array<[Cache rule input](#cache-rule-input)> | no | At most 64; unchanged when omitted | Replaces the cache rules; an unchanged rule keeps its ID |
+| `streamPolicies` | body | array | no | 0–32 | Replace the pool's [stream policies](#sitespreviewstreampolicies), empty clears |
+| `streamPreviewHash` | body | string | with `streamPolicies` | 64 characters | The same caller's preview hash |
 | `originSettings` | body | [Origin pool settings](#origin-pool-settings) | no | Unchanged when omitted | Replaced as a whole: omitted fields take their defaults, except `activeHealthCheck`, `sessionAffinity`, `protocol`, `grpc`, `tries`, `statusRetry`, `tlsTrust` and `clientCertificate`, which stay as they are |
 | `cacheSettings` | body | [Cache settings](#cache-settings) | no | Unchanged when omitted | Replaced as a whole: omitted fields take their defaults, except `keepCacheTag`, `xCache` and `purgeMethod`, which stay as they are |
 | `contentSettings` | body | [Content settings](#content-settings) | no | Unchanged when omitted | Replaced as a whole: omitted fields take their defaults, except `rulesBodyLimit`, which stays as it is |
@@ -160,6 +230,26 @@ Response: [Launch check](#launch-check-object).
 | Error | Status | Condition |
 | --- | --- | --- |
 | `SITE_NOT_FOUND` | 404 | The site does not exist |
+
+### `sites.diagnose`
+
+`POST /sites/{id}/diagnostics` → `{ "run": "<uuid>" }`. Requires a write AccessKey or operator session. The three operations exclude service accounts, demo users and MCP. A run writes audit and diagnostic data only. Use a fresh Idempotency-Key per intentional API write and reuse it on network retry.
+
+```json
+{"host":"shop.example.test","requestId":"example-42","range":15,"families":["ipv4","ipv6"]}
+```
+
+- Required `host` is a concrete routed host (1–253 characters, normalized to ASCII). Optional `requestId` (1–128) returns up to 30 candidates with method and time. Select one with `requestRef` (internal log ID, 1–256) instead. Without either, use the newest sample. Integer `range` in minutes defaults to 15 (1–1440). `families` selects one or both address families, both by default.
+- `mode` defaults to `passive`. For `active`, send `confirmRun` with the UUID of a finished passive preview less than 60 seconds old after confirming its targets, port and path. Only the server selects destinations. Unrecognized inputs are rejected.
+- 400 `DOMAIN_INVALID` or invalid input, 404 `SITE_NOT_FOUND` / `DIAGNOSTIC_NOT_FOUND` (including a host routed elsewhere), 409 `SITE_DISABLED` / `DIAGNOSTIC_BUSY` / `DIAGNOSTIC_CHANGED` (refresh the preview), 503 `DIAGNOSTIC_TIMEOUT`, 429 `DIAGNOSTIC_RATE_LIMITED` (five runs per rolling minute across the console).
+
+### `sites.diagnostic`
+
+`GET /sites/{id}/diagnostics/{run}` returns `run, host, mode, createdAt, expiresAt, state, plan, checks`. Poll only while `running`. Terminal states are `succeeded, partial, failed, cancelled, unknown`. Each check has `name, state, reason, source, observedAt, expected, observed, revision, nextAction` and optionally `requestRef`. A check can be `passed, failed, warning, unknown, skipped`. Failures sort first. The plan carries eligible node count `total`, sampled `targets` (node, region, address, http), HTTPS `port` and optional HEAD `path`. Raw results are operator-only. Expired or detached links return 404.
+
+### `sites.cancelDiagnostic`
+
+`POST /sites/{id}/diagnostics/{run}/cancel` → `{ "run": "<uuid>" }`. Stops pending probes. Requests already sent cannot be withdrawn. See [site diagnostics](../../guide/site-management.en.md#site-diagnostics).
 
 ### `sites.originHealth`
 
@@ -1047,6 +1137,17 @@ Response: [Usage protection](#usage-protection-object); `pausedUntil` is the end
 | `SITE_NOT_FOUND` | 404 | The site does not exist |
 | `USAGE_GUARD_NOT_HELD` | 409 | No settings, or no action held |
 
+## Cross-node defense
+
+| Procedure | Method and path | Access |
+| --- | --- | --- |
+| `defense.get` | `GET /sites/{id}/defense` | read |
+| `defense.update` | `PUT /sites/{id}/defense` | write |
+| `defense.pause` | `POST /sites/{id}/defense/pause` | write |
+| `defense.revoke` | `POST /sites/{id}/defense/events/{eventId}/revoke` | write |
+
+The response contains `supported`, `expectedNodes`, `revision`, `paused`, `settings` and up to 64 events. Event times are Unix seconds. Contributions contain per-node counts. A threshold decision can have partial coverage. Mutations are audited as `site.defense_change`. See [settings, defaults and recovery](../../guide/attack-dashboard.en.md#cross-node-defense).
+
 ## Automatic mitigation
 
 - When a node's CC level for the site reaches `threshold`, the system turns on the site's Under Attack (with the site's own challenge type) and publishes (reason `auto_mitigation_started`, audit `site.auto_mitigation_apply`); it stays on for `durationMinutes` after the level was last at the threshold and is then turned off (`auto_mitigation_ended`, `site.auto_mitigation_release`). Off until set up.
@@ -1157,10 +1258,12 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | --- | --- | --- |
 | `tieredCache.get` | `GET /tiered-cache` | The console-wide setting `{ topology, port, upperNodeIds, upperNodeGroupIds }`; `off` and `8444` by default |
 | `tieredCache.update` | `PUT /tiered-cache` | Replaces the console-wide setting and publishes the clusters of the sites that follow it. `topology`: `off`, `smart`, `generic`, `regional`, `custom`; `port` 1–65535, not a listener port; `upperNodeIds` / `upperNodeGroupIds` at most 32 together, used by `custom` only. Audit `system.tiered_cache_update` |
-| `tieredCache.site.get` | `GET /sites/{id}/tiered-cache` | The site's setting `{ topology, upperNodeIds, upperNodeGroupIds }`; `topology` also takes `inherit` (the default: the console-wide one) |
-| `tieredCache.site.update` | `PUT /sites/{id}/tiered-cache` | Replaces the site's setting and publishes its cluster. Audit `site.tiered_cache_update` (`from`, `to`) |
-| `tieredCache.site.selection` | `GET /sites/{id}/tiered-cache/selection` | `{ topology, inherited, target, idleReason, chosenAt, nodes: [{ nodeId, nodeName, regionName, uppers: [{ nodeId, nodeName, reason, rttMs }] }], unsupportedNodes }`: each active node of the cluster with its upper tiers (none: it fetches from the origin) and why (`lowest_latency`, `fallback_region`, `region_upper`, `regional_tier`, `global_upper`, `custom`); `idleReason` is `no_latency`, `no_upper`, `single_node` or `no_custom` when the topology is on but there are no upper tiers |
+| `tieredCache.site.get` | `GET /sites/{id}/tiered-cache` | The site's setting `{ topology, upperNodeIds, upperNodeGroupIds, pathQuality?: { mode } }`; `topology` also takes `inherit` (the default: the console-wide one) |
+| `tieredCache.site.update` | `PUT /sites/{id}/tiered-cache` | Omit `mode` or use `off` for legacy routing. Start in `observe` before enabling `auto` with recent comparable paths, otherwise 409 `TIER_OBSERVATION_REQUIRED`. Audit `site.tiered_cache_update` (`from`, `to`) |
+| `tieredCache.site.selection` | `GET /sites/{id}/tiered-cache/selection` | `{ topology, pathQuality: { mode, policyVersion, probeBudget, unsupportedNodes, evaluatedAt, inputVersion, candidates, observed }, inherited, target, idleReason, chosenAt, nodes: [{ nodeId, nodeName, regionName, uppers: [{ nodeId, nodeName, reason, rttMs }] }], unsupportedNodes }`: each active node of the cluster with its upper tiers (none: it fetches from the origin) and why (`lowest_latency`, `fallback_region`, `region_upper`, `regional_tier`, `global_upper`, `custom`); `idleReason` is `no_latency`, `no_upper`, `single_node` or `no_custom` when the topology is on but there are no upper tiers |
 | `tieredCache.site.stats` | `GET /sites/{id}/tiered-cache/stats?range=` | `{ fetches, served, hitRatio, fallbacks }`: over the range, fetches of lower tiers from upper tiers by the upper tier's cache status (`origin`: fallbacks), requests answered to lower tiers, the upper tiers' hit ratio (0–1, null without fetches) and the fallbacks |
+
+Each `candidates[]` entry includes the ingress `from`, ordered relays `via`, `current` flag, `costMs`, consecutive winning `windows`, `cooldownSeconds`, `reason` and `segments`. Segment `samples` are oldest first with null `rttMs` on failure. Unknown segment and path costs are null. The last 32 sampled fetches appear in `observed`. A null `next` and `status` of `origin` indicate fallback.
 
 ## AI crawl control
 
@@ -1194,6 +1297,7 @@ curl -fsS -H "x-api-key: $EDGEWEIR_API_KEY" \
 | `tags` | `array<object>` | Tags `{ id, name }` |
 | `origins` | array<[Origin](#origin-object)> | Origins in saved order |
 | `cacheRules` | array<[Cache rule](#cache-rule-object)> | Cache rules |
+| `streamPolicies` | array | Omitted when empty |
 | `originSettings` | [Origin pool settings](#origin-pool-settings) | Every field |
 | `cacheSettings` | [Cache settings](#cache-settings) | Every field; `purgeMethod` is `{ enabled, keySet }`, the key is never returned |
 | `contentSettings` | [Content settings](#content-settings) | Every field |
@@ -1279,6 +1383,7 @@ The body of `sites.create`.
 | `domains` | `array<string>` | yes | 1–50, each at most 1024; at most 10 `~pattern`; repeats dropped | `a.com`, `*.a.com` (one label), `.a.com` (any depth, not `a.com`) or `~pattern` (the whole lowercase host); Unicode hosts are stored as Punycode (UTS #46). Forms: [Domain forms](../../guide/domains.en.md#domain-forms) |
 | `origins` | array<[Origin input](#origin-input)> | yes | 1–32, at least one in the default group (`group` empty) | Origins, saved in order |
 | `cacheRules` | array<[Cache rule input](#cache-rule-input)> | no | At most 64, default `[]` | Cache rules |
+| `streamPolicies` | array | no | 0–32, empty by default | [Stream policies](#sitespreviewstreampolicies) |
 | `originSettings` | [Origin pool settings](#origin-pool-settings) | no | Omitted fields take their defaults | Origin pool settings |
 | `cacheSettings` | [Cache settings](#cache-settings) | no | Omitted fields take their defaults | Cache settings |
 | `ports` | object | no | Default `{ "http": [80], "https": [443] }` | Listener ports |
@@ -1469,6 +1574,8 @@ Each field is `{ available, reason }`: `available` is a boolean; when an active 
 | `crs` | `modsecurity-v1` | OWASP CRS |
 | `activeHealthCheck` | `active-health-v1` | Active health checks |
 | `sessionAffinity` | `session-affinity-v1` and `challenge-v1` | Session affinity |
+| `streamPolicies` | `stream-policies-v1` | Streaming on both proxy hops |
+| `originObs` | `origin-obs-v1` | Native OBS signing |
 | `originHttp2` | `origin-http2-v1` | HTTP/2 and gRPC towards origins |
 | `originProxyProtocol` | `origin-proxy-protocol-v1` | PROXY protocol towards origins |
 | `activeHealthGrpc` | `active-health-grpc-v1` | gRPC active health checks |
@@ -1497,6 +1604,7 @@ Each field is `{ available, reason }`: `available` is a boolean; when an active 
 | `accessLogsV2` | `access-logs-v2` | Access log options: always logging blocked requests, the query string, request headers and the peer address |
 | `imageConvert` | `image-convert-v1` | Image format conversion |
 | `challengeV3` | `challenge-v3` | The managed challenge and third-party interactive challenges |
+| `challengeV4` | `challenge-v1`, `challenge-v3`, `challenge-v4` | Slide, ordered text selection and rotation. Requires at least one active node, all supporting the three capabilities |
 | `markdown` | `markdown-v1` | Markdown for Agents |
 | `aiCrawl` | `ai-crawlers-v1` | AI crawl control: crawler actions, the managed robots.txt and pay per crawl |
 
@@ -1752,3 +1860,9 @@ The request fields of `usageGuard.update` and `settings` of `usageGuard.get`. At
 | `active` | object | Under Attack as the mitigation turned it on and still holds it `{ since, expiresAt, level }`; `expiresAt` moves while the level stays at the threshold; `null` when none |
 | `paused` | boolean | The operator took over: nothing starts until the level is below the threshold again |
 | `lastError` | string | Error code of the last change that could not be published; empty when none |
+
+## sites.verifyObs
+
+Write access. `POST /sites/{id}/origins/{originId}/verify-obs` checks only the saved default object, once per site every 15 seconds. Returns `{status,result}`. No redirects. `OBS_INVALID` (409) indicates conflicting settings or stale credentials, `OBS_RATE_LIMITED` (429) a repeated check.
+
+For `sites.create` and `sites.update` send `kind=obs`, `scheme=https`, the exact virtual host in `address` and `obs` containing `bucket`, `region`, optional `prefix` and `defaultObject`, and `credentialsAction=replace` with `accessKeyId`, `secretAccessKey` and optional `securityToken`. Updates to an existing OBS row include `originId` and `credentialVersion`. For `keep` omit all secrets. To switch targets to a regular origin set `obs={credentialsAction:"clear",originId}`. When dropping a row put that object in `obsRemovals` alongside the replacement origin list. Older clients can omit the entire list. Implicit removals are rejected.

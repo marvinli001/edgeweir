@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import type { BootstrapInput } from "@edgeweir/contract";
+import type { BootstrapInput, NetworkPolicy } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
 import { eq } from "drizzle-orm";
 import type pg from "pg";
@@ -12,6 +12,7 @@ import { createIntegrationAccessKey, findAccessKey } from "./access-keys";
 import { recordAudit } from "./audit";
 import { BOOTSTRAP_KEY, expireInstallerRecovery, withInstallerLock } from "./bootstrap";
 import { notDemoUser } from "./demo";
+import { policyFields, policyJoin } from "./key-network-policy";
 import type { Executor } from "./revisions";
 
 export const INTEGRATION_GRANT_KEY = "integration_authorization";
@@ -29,6 +30,7 @@ interface Grant extends Record<string, unknown> {
   envelope?: Envelope;
   accessKeyId?: string;
   acknowledgedAt?: string;
+  inheritedPolicy?: NetworkPolicy;
 }
 async function grant(db: Executor) {
   const [row] = await db
@@ -93,11 +95,20 @@ export async function grantIntegrationAuthorization(
             revokedKeyId = bootstrap.value.accessKeyId;
         }
       }
-      if (revokedKeyId)
-        await tx
+      let inheritedPolicy = current?.inheritedPolicy;
+      if (revokedKeyId) {
+        const [key] = await tx
           .update(schema.apikey)
           .set({ enabled: false })
-          .where(eq(schema.apikey.id, revokedKeyId));
+          .where(eq(schema.apikey.id, revokedKeyId))
+          .returning();
+        if (!key) fail("ACCESS_KEY_NOT_FOUND", "missing integration key");
+        const [policy] = await tx
+          .select()
+          .from(schema.keyNetworkPolicy)
+          .where(policyJoin("access", key.id));
+        inheritedPolicy = policyFields(policy ?? null, key.key).networkPolicy;
+      }
       const owners = await tx
         .select({ id: schema.user.id })
         .from(schema.user)
@@ -108,6 +119,7 @@ export async function grantIntegrationAuthorization(
       const owner = owners[0];
       if (!owner) fail("BOOTSTRAP_CONFLICT", "no operator exists");
       const value: Grant = {
+        inheritedPolicy,
         installationId: input.installationId,
         requestId: input.requestId,
         tokenHash: hash(input.token),
@@ -165,7 +177,12 @@ export async function authorizeIntegration(
         name: "authorized integration",
         ...meta,
       };
-      const key = await createIntegrationAccessKey({ ...ctx, db, auth }, current.userId, actor);
+      const key = await createIntegrationAccessKey(
+        { ...ctx, db, auth },
+        current.userId,
+        actor,
+        current.inheritedPolicy,
+      );
       const clusters = await tx.select({ id: schema.cluster.id }).from(schema.cluster).limit(2);
       const result = {
         installationId: input.installationId,
@@ -209,7 +226,7 @@ export async function acknowledgeIntegration(
     ctx.db.transaction(async (tx) => {
       const current = match(await grant(tx), input);
       const principal = apiKey
-        ? await findAccessKey(tx as unknown as Database, apiKey, new Date())
+        ? await findAccessKey(tx as unknown as Database, apiKey, new Date(), meta.ip)
         : null;
       if (!current.accessKeyId || principal?.key.id !== current.accessKeyId)
         fail("BOOTSTRAP_CONFLICT", "acknowledgement requires the issued credential");

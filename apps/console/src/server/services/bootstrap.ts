@@ -225,7 +225,7 @@ export async function acknowledgeBootstrap(
       if (!current) fail("BOOTSTRAP_CONFLICT", "no bootstrap belongs to this request");
       sameRequest(current, input, tokenHash);
       const principal = apiKey
-        ? await findAccessKey(tx as unknown as Database, apiKey, new Date())
+        ? await findAccessKey(tx as unknown as Database, apiKey, new Date(), meta.ip)
         : null;
       if (principal?.key.id !== current.accessKeyId)
         fail("BOOTSTRAP_CONFLICT", "acknowledgement requires the issued credential");

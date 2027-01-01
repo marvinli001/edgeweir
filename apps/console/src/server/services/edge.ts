@@ -171,6 +171,8 @@ export async function setListenPorts(
       });
     const pools = await loadPortPools(tx, cluster.id);
     for (const port of [...input.httpPorts, ...input.httpsPorts]) {
+      if (port === cluster.l4RelayPool?.port)
+        fail("LISTEN_PORT_CONFLICT", "reserved for relay", { port });
       const hit = pools.filter((pool) => pool.portFrom <= port && port <= pool.portTo);
       if (hit.length)
         fail("LISTEN_PORT_IN_POOL", `port ${port} is inside a port pool`, {

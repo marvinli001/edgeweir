@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-node";
+import { WAF_CATALOG_VERSION, WAF_CATEGORY_FEATURE, WAF_OBSERVE_FEATURE } from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
 import { ApplyState, NodeService } from "@edgeweir/proto";
 import * as x509 from "@peculiar/x509";
@@ -87,6 +88,63 @@ describe("following an enrollment from the add-node dialog", async () => {
   afterAll(async () => {
     await channel.close();
     await pglite.close();
+  });
+
+  it("negotiates CRS categories through enrollment, status and the delivered snapshot", async () => {
+    const clusterId = (await admin.clusters.create({ name: "crs" })).id;
+    const token = await admin.clusters.createEnrollmentToken({ clusterId, nodeName: "edge-crs" });
+    const { csrPem, keyPem } = await nodeKeyAndCsr();
+    const features = [
+      "tls-v1",
+      "waf-v2",
+      "modsecurity-v1",
+      WAF_CATEGORY_FEATURE,
+      WAF_OBSERVE_FEATURE,
+    ];
+    const info = { supportedFeatures: [...features, "unrelated.1", WAF_CATEGORY_FEATURE] };
+    const enrolled = await anonymous().enroll({ token: token.token, csrPem, info });
+    const node = mtls(enrolled, keyPem);
+    const listed = async () => (await admin.nodes.list({ clusterId }))[0]?.supportedFeatures;
+    expect(await listed()).toEqual(features);
+    const { site } = await admin.sites.create({
+      clusterId,
+      name: "crs",
+      domains: ["crs.example.test"],
+      origins: [{ address: "origin.test" }],
+    });
+    const id = site.id;
+    const modes = async () => (await admin.waf.catalog({ id })).availableModes;
+    await node.reportStatus({ info: { supportedFeatures: features.slice(0, -1) } });
+    expect(await modes()).toEqual(["standard", "strict"]);
+    await node.reportStatus({ info });
+    expect(await listed()).toEqual(features);
+    expect(await modes()).toEqual(expect.arrayContaining(["observe", "standard", "strict"]));
+    const { updatedAt } = await admin.waf.get({ id });
+    await admin.waf.update({
+      id,
+      mode: "block",
+      paranoiaLevel: 3,
+      expectedUpdatedAt: updatedAt,
+      categoryPolicy: {
+        catalogVersion: WAF_CATALOG_VERSION,
+        overrides: { xss: "observe", sqli: "standard" },
+      },
+    });
+    const { payload } = await node.getConfig({});
+    if (payload.case !== "snapshot") throw new Error("missing snapshot");
+    expect(payload.value.requiredFeatures).toEqual(
+      expect.arrayContaining([WAF_CATEGORY_FEATURE, WAF_OBSERVE_FEATURE]),
+    );
+    expect(payload.value.sites.find((s) => s.id === id)?.waf).toMatchObject({
+      paranoiaLevel: 3,
+      categoryPolicy: {
+        catalogVersion: WAF_CATALOG_VERSION,
+        overrides: [
+          { category: "sqli", mode: "standard" },
+          { category: "xss", mode: "observe" },
+        ],
+      },
+    });
   });
 
   it.each(["ok", "download", "install"])(

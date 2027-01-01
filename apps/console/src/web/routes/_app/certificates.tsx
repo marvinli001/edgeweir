@@ -13,6 +13,7 @@ import { DropdownMenuItem } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { Input } from "@/components/arc/input/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/arc/tabs/tabs";
 import { Textarea } from "@/components/arc/textarea/textarea";
+import { CertificateBatches } from "@/components/certificate-batches";
 import { DnsCredentialDialog, type EditableCredential } from "@/components/dns/credential-dialog";
 import { providerLabel } from "@/components/dns/labels";
 import { FormDialog } from "@/components/form-dialog";
@@ -131,6 +132,7 @@ function CertificatesPage() {
         </PageTabs>
         <TabsContent value="certificates" className="flex flex-col gap-6 animate-enter">
           <CertificatesPanel dialog={dialog} />
+          <CertificateBatches />
         </TabsContent>
         <TabsContent value="origin-ca" className=" animate-enter">
           <OriginCaPanel issue={issue} />

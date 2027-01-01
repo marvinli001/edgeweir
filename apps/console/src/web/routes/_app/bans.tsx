@@ -9,7 +9,7 @@ export const Route = createFileRoute("/_app/bans")({
     site: z.string().optional(),
     /** The bans of an address, and the ban dialog opened with it (and the site). */
     ip: z.string().optional(),
-    source: z.enum(["manual", "auto", "rule"]).optional(),
+    source: z.enum(["manual", "auto", "rule", "defense"]).optional(),
     scope: z.enum(["platform", "site"]).optional(),
     page: z.number().int().min(1).optional(),
     pageSize: pageSizeParam,

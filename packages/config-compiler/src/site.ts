@@ -6,6 +6,9 @@ import {
   DEFAULT_HTTP_PORT,
   DEFAULT_HTTPS_PORT,
   DEFAULT_REQUEST_BODY_LIMIT,
+  streamPolicies,
+  WAF_CATALOG_VERSION,
+  wafCategoryPolicy,
 } from "@edgeweir/contract";
 import {
   AccessControlSchema,
@@ -43,6 +46,7 @@ import {
   LoadBalancePolicy,
   MaintenanceSchema,
   MarkdownSchema,
+  ObsAuthSchema,
   OriginCacheControl,
   OriginConnectionSchema,
   OriginPoolSchema,
@@ -124,21 +128,26 @@ function compileSiteProtection(model: SiteProtectionModel) {
     failureThreshold: model.failureBan?.threshold ?? 0,
     failureBanSeconds: model.failureBan ? model.failureBan.banSeconds : 0,
     // challenge-v3: absent with the built-in image captcha.
-    interactive: model.interactive
-      ? create(ChallengeProviderSchema, {
-          kind: model.interactive.kind,
-          siteKey: model.interactive.siteKey,
-          credentialId: model.interactive.credentialId,
-          credentialVersion: BigInt(model.interactive.credentialVersion),
-          minScore: ["recaptcha_v3", "recaptcha_enterprise"].includes(model.interactive.kind)
-            ? model.interactive.minScore
-            : 0,
-          projectId:
-            model.interactive.kind === "recaptcha_enterprise" ? model.interactive.projectId : "",
-          region: model.interactive.kind === "aliyun" ? model.interactive.region : "",
-          prefix: model.interactive.kind === "aliyun" ? model.interactive.prefix : "",
-        })
-      : undefined,
+    interactive:
+      model.interactive?.kind === "builtin"
+        ? create(ChallengeProviderSchema, model.interactive)
+        : model.interactive
+          ? create(ChallengeProviderSchema, {
+              kind: model.interactive.kind,
+              siteKey: model.interactive.siteKey,
+              credentialId: model.interactive.credentialId,
+              credentialVersion: BigInt(model.interactive.credentialVersion),
+              minScore: ["recaptcha_v3", "recaptcha_enterprise"].includes(model.interactive.kind)
+                ? model.interactive.minScore
+                : 0,
+              projectId:
+                model.interactive.kind === "recaptcha_enterprise"
+                  ? model.interactive.projectId
+                  : "",
+              region: model.interactive.kind === "aliyun" ? model.interactive.region : "",
+              prefix: model.interactive.kind === "aliyun" ? model.interactive.prefix : "",
+            })
+          : undefined,
   });
 }
 
@@ -294,6 +303,14 @@ export function compileSite(
   platformReadsBody = false,
 ): Site {
   const rules = compileRules(model.rules);
+  const policy = model.waf?.categoryPolicy;
+  if (policy && policy.catalogVersion !== WAF_CATALOG_VERSION)
+    throw new Error("Unknown WAF catalog");
+  const overrides = policy
+    ? Object.entries(wafCategoryPolicy.parse(policy).overrides)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([category, mode]) => ({ category, mode }))
+    : [];
   const waf = model.waf ? splitWafExclusions(model.waf.exclusions) : undefined;
   const settings = model.originPool.settings;
   const health = model.originPool.activeHealthCheck;
@@ -310,6 +327,8 @@ export function compileSite(
     logQuery: model.logQuery ?? false,
     logHeaders: sortedByteSet(model.logHeaders ?? []),
     logPeer: model.logPeer ?? false,
+    logJa3: model.logJa3 ?? false,
+    aggregateJa3: model.aggregateJa3 ?? false,
     apiSecurityJson: model.apiSecurity ? encodeApiSecurity(model.apiSecurity) : "",
     ...(model.imageConvert ? { imageConvert: compileImageConvert(model.imageConvert) } : {}),
     ...(model.markdown
@@ -334,6 +353,9 @@ export function compileSite(
     ),
     originPool: create(OriginPoolSchema, {
       id: model.originPool.id,
+      streamPolicies: model.originPool.streamPolicies?.length
+        ? streamPolicies.parse(model.originPool.streamPolicies)
+        : [],
       policy: policyMap[model.originPool.policy],
       origins: model.originPool.origins.map((o) =>
         create(OriginSchema, {
@@ -347,6 +369,12 @@ export function compileSite(
           sni: o.sni,
           group: o.group ?? "",
           proxyProtocolVersion: o.proxyProtocolVersion ?? 0,
+          obs: o.obs
+            ? create(ObsAuthSchema, {
+                ...o.obs,
+                credentialVersion: BigInt(o.obs.credentialVersion),
+              })
+            : undefined,
           s3: o.s3
             ? create(S3AuthSchema, {
                 region: o.s3.region,
@@ -488,6 +516,9 @@ export function compileSite(
       model.waf && waf
         ? create(SiteWafSchema, {
             mode: model.waf.mode,
+            categoryPolicy: overrides.length
+              ? { catalogVersion: WAF_CATALOG_VERSION, overrides }
+              : undefined,
             paranoiaLevel: model.waf.paranoiaLevel,
             anomalyThreshold: model.waf.anomalyThreshold,
             excludedRuleIds: waf.excludedRuleIds,

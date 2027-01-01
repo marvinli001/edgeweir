@@ -1,0 +1,1 @@
+ALTER TABLE "site_waf" ADD COLUMN "category_policy" jsonb;

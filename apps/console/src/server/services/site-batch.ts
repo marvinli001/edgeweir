@@ -30,7 +30,7 @@ async function findSites(tx: Tx, ids: readonly string[], lock = true): Promise<S
  * order, as publishClusters), then audits every site with its cluster's
  * revision. A cluster with one changed site gets that site's reason.
  */
-async function publishBatch(
+export async function publishBatch(
   tx: Tx,
   actor: Actor,
   sites: SiteRow[],

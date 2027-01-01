@@ -2,6 +2,7 @@ import { clone } from "@bufbuild/protobuf";
 import {
   API_SECURITY_FEATURE,
   CACHE_ZONE_FEATURE,
+  CHALLENGE_V4_FEATURE,
   CLIENT_IP_FEATURE,
   DEFAULT_HTTP_PORT,
   DEFAULT_HTTPS_PORT,
@@ -13,15 +14,24 @@ import {
   EXTENSIONS_NODE_FEATURE,
   GEO_SUBDIVISION,
   geoExpressionRequirements,
+  JA3_FEATURE,
+  L4_ACCESS,
+  L4_BANDWIDTH,
   L4_FEATURE,
+  L4_RELAY,
   L4_V2_FEATURE,
+  OBS_FEATURE,
+  STREAM_POLICIES_FEATURE,
   UNKNOWN_HOST_FEATURE,
+  WAF_CATEGORY_FEATURE,
+  WAF_OBSERVE_FEATURE,
 } from "@edgeweir/contract";
 import {
   ActiveHealthCheckType,
   CacheKeyQuery,
   DomainMatch,
   type EdgeRule,
+  L4Protocol,
   type NodeConfig,
   NodeConfigSchema,
   OriginProtocol,
@@ -40,6 +50,7 @@ import {
   needsRulesBody,
   needsRulesV2,
   needsRulesV3,
+  usesJa3,
   usesRulesV3Placeholders,
 } from "@edgeweir/rule-engine";
 import { aiCrawlActive, aiCrawlChallenges } from "./ai-crawl";
@@ -286,7 +297,8 @@ export function usesChallenges(input: CompileInput): boolean {
     input.sites.some(
       (site) =>
         site.enabled &&
-        (!!site.protection?.underAttack ||
+        (site.protection?.interactive?.kind === "builtin" ||
+          !!site.protection?.underAttack ||
           !!site.protection?.cc ||
           challengeRule(site.rules) ||
           (!!site.aiCrawl && aiCrawlActive(site.aiCrawl) && aiCrawlChallenges(site.aiCrawl))),
@@ -335,6 +347,9 @@ export function protectionFeatures(config: NodeConfig): string[] {
     rules.some((rule) => rule.action?.kind === "challenge" && rule.action.challenge === "managed")
       ? [CHALLENGE_V3_FEATURE]
       : []),
+    ...(config.sites.some((site) => site.protection?.interactive?.kind === "builtin")
+      ? [CHALLENGE_V4_FEATURE]
+      : []),
     ...(config.sites.some((site) => site.protection?.logJa4) ||
     configExpressions(config).some(readsJa4) ||
     rules.some((rule) => rule.action?.key === "tls.ja4")
@@ -352,6 +367,10 @@ export function moduleFeatures(config: NodeConfig): string[] {
     ...(config.sites.some((site) => site.tls?.brotli) ? [BROTLI_FEATURE] : []),
     ...(config.sites.some((site) => site.tls?.zstd) ? [ZSTD_FEATURE] : []),
     ...(config.sites.some((site) => site.waf) ? [MODSECURITY_FEATURE] : []),
+    ...(config.sites.some((s) => s.waf?.categoryPolicy) ? [WAF_CATEGORY_FEATURE] : []),
+    ...(config.sites.some((s) => s.waf?.categoryPolicy?.overrides.some((o) => o.mode === "observe"))
+      ? [WAF_OBSERVE_FEATURE]
+      : []),
   ];
 }
 
@@ -365,6 +384,10 @@ export function moduleFeatures(config: NodeConfig): string[] {
  */
 export function poolAndPageFeatures(config: NodeConfig): string[] {
   return [
+    ...(config.sites.some((s) => s.originPool?.origins.some((o) => o.obs)) ? [OBS_FEATURE] : []),
+    ...(config.sites.some((site) => site.originPool?.streamPolicies.length)
+      ? [STREAM_POLICIES_FEATURE]
+      : []),
     ...(config.sites.some((site) => site.originPool?.activeHealthCheck)
       ? [ACTIVE_HEALTH_FEATURE]
       : []),
@@ -474,9 +497,32 @@ function edgeFeatures(config: NodeConfig): string[] {
   ];
 }
 
-/** requiredFeatures of a compiled configuration, derived from its content. */
+export function ja3Rules(rules: EdgeRule[], cache: Site["cacheRules"] = []) {
+  return [
+    ...rules.filter(
+      (rule) =>
+        rule.action?.key === "tls.ja3" ||
+        configExpressions({ platformRules: [rule], sites: [] }).some(usesJa3),
+    ),
+    ...cache.filter((rule) => rule.match?.condition && usesJa3(rule.match.condition)),
+  ];
+}
+
+/** Refresh per-site demand on compile and rollback. Only rules require capable nodes. */
+function deriveJa3(config: NodeConfig) {
+  const platform = ja3Rules(config.platformRules).length > 0;
+  let required = platform;
+  for (const site of config.sites) {
+    const rule = platform || ja3Rules(site.rules, site.cacheRules).length > 0;
+    site.collectJa3 = rule || site.logJa3 || site.aggregateJa3;
+    if (rule) required = true;
+  }
+  return required ? [JA3_FEATURE] : [];
+}
+
 export function derivedFeatures(config: NodeConfig): string[] {
   return [
+    ...deriveJa3(config),
     ...(config.sites.some((s) => s.logSampleRate) ? ["access-logs-v1"] : []),
     ...(config.sites.some((s) => s.logBlocked || s.logQuery || s.logHeaders.length || s.logPeer)
       ? [ACCESS_LOGS_V2_FEATURE]
@@ -500,6 +546,14 @@ export function derivedFeatures(config: NodeConfig): string[] {
     ...contentFeatures(config),
     // Without applications the configuration encodes exactly as before.
     ...(config.l4Apps.length ? [L4_FEATURE] : []),
+    ...config.l4Apps.flatMap((app) => {
+      const protocol = app.protocol === L4Protocol.TCP ? "tcp" : "udp";
+      return [
+        ...(app.access ? [L4_ACCESS] : []),
+        ...(app.bandwidth ? [L4_BANDWIDTH[protocol]] : []),
+        ...(app.relay ? [L4_RELAY[protocol]] : []),
+      ];
+    }),
     ...edgeFeatures(config),
     ...domainFeatures(config),
     ...certificateFeatures(config),

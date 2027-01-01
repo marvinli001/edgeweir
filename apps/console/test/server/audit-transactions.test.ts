@@ -68,6 +68,27 @@ describe("audit entries share the business transaction", async () => {
     clusterId = (await admin.clusters.list())[0]?.id ?? "";
   });
 
+  it("rolls back the key, policy and digest marker together on audit failure", async () => {
+    const networkPolicy = { mode: "allow" as const, cidrs: ["192.0.2.1"] };
+    const key = await admin.accessKeys.create({ name: "unchanged" });
+    const account = await admin.serviceAccounts.create({ name: "agent", scopes: [] });
+    const { id } = account;
+    const service = await admin.serviceAccounts.createKey({ id });
+    await failAuditFor("api_key.create");
+    await failAuditFor("api_key.update");
+    await failAuditFor("service_account.key_update");
+    await rpcError(admin.accessKeys.create({ name: "orphan", networkPolicy }));
+    const change = { policyRevision: 0, networkPolicy };
+    await rpcError(admin.accessKeys.update({ id: key.id, ...change }));
+    await rpcError(admin.serviceAccounts.updateKey({ id, keyId: service.key.id, ...change }));
+    expect(await count("apikey")).toBe(1);
+    expect(await count("key_network_policy")).toBe(0);
+    for (const secret of [key.key, service.secret]) {
+      const result = await app.request(`${origin}/api/v1/me`, { headers: { "x-api-key": secret } });
+      expect(result.status).toBe(200);
+    }
+  });
+
   it("stores no enrollment token without its audit entry", async () => {
     await failAuditFor("enrollment_token.create");
     await rpcError(admin.clusters.createEnrollmentToken({ clusterId }));

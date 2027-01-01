@@ -1,5 +1,6 @@
 import type { ChallengeProviderModelInput } from "@edgeweir/config-compiler";
 import {
+  builtinChallenge,
   CHALLENGE_PROVIDER_DEFAULTS,
   CHALLENGE_PROVIDER_SECRETS,
   type ChallengeProvider,
@@ -23,11 +24,20 @@ export const challengeProviderBinding = (id: string) => ({
   recordId: id,
 });
 
+function builtinSettings(row: ProviderRow) {
+  return builtinChallenge.parse({
+    provider: "builtin",
+    kind: row.builtinKind,
+    alternative: row.alternative,
+  });
+}
+
 /** A provider as read: public settings, whether every secret field is saved. */
 export function providerView(row: ProviderRow | undefined): ChallengeProvider {
   if (!row) return { ...CHALLENGE_PROVIDER_DEFAULTS };
   return {
     kind: row.kind as ChallengeProviderKind,
+    ...(row.kind === "builtin" ? { interactive: builtinSettings(row) } : {}),
     siteKey: row.siteKey,
     minScore: row.minScore,
     projectId: row.projectId,
@@ -97,8 +107,11 @@ export async function saveProvider(
       });
     secret = Object.fromEntries(fields.map((field) => [field, merged[field] as string]));
   }
+  const builtinKind = input.interactive?.kind ?? "image";
   const values = {
     kind: input.kind,
+    builtinKind,
+    alternative: input.interactive?.alternative ?? (builtinKind === "image" ? "pow_high" : "image"),
     siteKey: input.kind === "builtin" ? "" : input.siteKey,
     minScore:
       input.kind === "recaptcha_v3" || input.kind === "recaptcha_enterprise"
@@ -140,11 +153,23 @@ export async function saveProvider(
   return providerView(row);
 }
 
-/** The compiler's view of a provider row: null for builtin or without a secret. */
+/** The compiler's view of a provider row: null for the original image or an unconfigured widget. */
 function providerModel(row: ProviderRow | undefined): ChallengeProviderModelInput | null {
-  if (!row || row.kind === "builtin" || !row.secretEnvelope) return null;
+  if (!row) return null;
+  const kind = row.kind as ChallengeProviderKind;
+  if (kind === "builtin") {
+    const local = builtinSettings(row);
+    return local.kind === "image"
+      ? null
+      : {
+          kind,
+          builtinKind: local.kind,
+          alternative: local.alternative ?? "image",
+        };
+  }
+  if (!row.secretEnvelope) return null;
   return {
-    kind: row.kind,
+    kind,
     siteKey: row.siteKey,
     credentialId: row.id,
     credentialVersion: row.secretVersion,

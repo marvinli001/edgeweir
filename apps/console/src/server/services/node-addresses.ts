@@ -1,22 +1,108 @@
-import { forbiddenOriginRange, formatIp, parseIp, unicastAddress } from "@edgeweir/contract";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  backupLevel,
+  forbiddenOriginRange,
+  formatIp,
+  MAX_ADDRESSES_PER_NODE,
+  parseIp,
+  SUPPORTED_MAX_BACKUP_LEVEL,
+  schedulingLevels,
+  unicastAddress,
+} from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { isOnline } from "../lib/node-online";
-import type { Executor } from "./revisions";
+import type { Executor, Tx } from "./revisions";
 
 type NodeIpRow = typeof schema.nodeIp.$inferSelect;
 
-/** An address DNS and probes use for a node, with its level (0 primary, 1-2 backups). */
+/** An address DNS and probes use for a node, with its level (0 primary, positive backups). */
 export interface SchedulingAddress {
   address: string;
   level: number;
   source: "reported" | "configured";
 }
 
-/** Highest scheduling level (backup 2). */
-const MAX_ADDRESS_LEVEL = 2;
-/** Configured scheduling addresses per node. */
-export const MAX_CONFIGURED_ADDRESSES = 8;
+export const addressPolicyKey = (clusterId: string) => `cluster.addresses.${clusterId}`;
+
+export async function readAddressPolicy(db: Executor, clusterId: string) {
+  const [row] = await db
+    .select({ value: schema.systemSetting.value })
+    .from(schema.systemSetting)
+    .where(eq(schema.systemSetting.key, addressPolicyKey(clusterId)));
+  return {
+    maxBackupLevel: row ? backupLevel.parse(row.value.maxBackupLevel) : 2,
+    addressPolicyVersion: row ? String(row.value.version) : clusterId,
+    maxAddressesPerNode: MAX_ADDRESSES_PER_NODE,
+    supportedMaxBackupLevel: SUPPORTED_MAX_BACKUP_LEVEL,
+  };
+}
+
+export async function writeAddressPolicy(tx: Tx, clusterId: string, level: number) {
+  const value = { maxBackupLevel: backupLevel.parse(level), version: randomUUID() };
+  await tx
+    .insert(schema.systemSetting)
+    .values({ key: addressPolicyKey(clusterId), value })
+    .onConflictDoUpdate({ target: schema.systemSetting.key, set: { value } });
+}
+
+export function addressesVersion(id: string, version: string, rows: readonly NodeIpRow[]) {
+  const configured = rows.filter((r) => r.source === "configured");
+  const entries = configured.length
+    ? configured.map((r) => [r.id, r.address, r.level]).sort()
+    : schedulingAddressesOf(rows).map((r) => [r.source, r.address]);
+  return createHash("sha256")
+    .update(JSON.stringify([id, version, entries]))
+    .digest("hex");
+}
+
+/** Lines and backup actions can depend on a node, but never pin a numeric level. */
+export async function addressReferences(db: Executor, clusterId: string) {
+  const rows = await db
+    .select({
+      nodeId: schema.node.id,
+      node: schema.node.name,
+      groupId: schema.node.nodeGroupId,
+      level: schema.nodeIp.level,
+      address: schema.nodeIp.address,
+    })
+    .from(schema.nodeIp)
+    .innerJoin(schema.node, eq(schema.node.id, schema.nodeIp.nodeId))
+    .where(
+      and(
+        eq(schema.node.clusterId, clusterId),
+        eq(schema.nodeIp.source, "configured"),
+        gt(schema.nodeIp.level, 0),
+      ),
+    )
+    .orderBy(schema.node.name, schema.nodeIp.level, schema.nodeIp.address);
+  if (!rows.length) return [];
+  const [binding] = await db
+    .select({ lines: schema.dnsBinding.lines })
+    .from(schema.dnsBinding)
+    .where(eq(schema.dnsBinding.clusterId, clusterId));
+  const rules = await db
+    .select({ name: schema.schedulingRule.name, line: schema.schedulingRule.lineName })
+    .from(schema.schedulingRule)
+    .where(
+      and(
+        eq(schema.schedulingRule.clusterId, clusterId),
+        eq(schema.schedulingRule.action, "backup_ip"),
+      ),
+    );
+  return rows.map(({ groupId, ...row }) => {
+    const lines = (binding?.lines ?? [])
+      .filter(
+        (l) => groupId && (l.nodeGroupId === groupId || l.backupNodeGroupIds?.includes(groupId)),
+      )
+      .map((l) => l.name);
+    return {
+      ...row,
+      lines,
+      rules: rules.filter((r) => !r.line || lines.includes(r.line)).map((r) => r.name),
+    };
+  });
+}
 
 /**
  * A node's scheduling addresses from its node_ip rows: the configured ones
@@ -33,7 +119,7 @@ export function schedulingAddressesOf(rows: readonly NodeIpRow[]): SchedulingAdd
           ? [
               {
                 address,
-                level: Math.min(Math.max(r.level, 0), MAX_ADDRESS_LEVEL),
+                level: r.level,
                 source: "configured" as const,
               },
             ]
@@ -84,27 +170,22 @@ export function locateAddressOf(rows: readonly NodeIpRow[], remoteAddress: strin
   );
 }
 
-/**
- * The addresses a node answers with: the reachable addresses (not down by
- * the probes) of its lowest level that has any, or of the lowest such level
- * at or above `forcedLevel` (a backup_ip scheduling action) when there is
- * one. When every address is down the node answers with none: its lines
- * fall back to their backup groups or to the mass removal protection.
- */
 export function effectiveAddresses(
   addresses: readonly SchedulingAddress[],
   down: ReadonlySet<string>,
-  forcedLevel = 0,
+  advance = false,
 ): { level: number; addresses: string[] } {
-  const levels = [...new Set(addresses.map((a) => a.level))].sort((a, b) => a - b);
-  const reachableAt = (level: number) =>
-    addresses.filter((a) => a.level === level && !down.has(a.address)).map((a) => a.address);
-  const auto = levels.find((level) => reachableAt(level).length > 0);
-  if (auto === undefined) return { level: levels[0] ?? 0, addresses: [] };
-  // A backup level that cannot be reached is not forced on the node.
-  const level =
-    levels.find((l) => l >= Math.max(auto, forcedLevel) && reachableAt(l).length > 0) ?? auto;
-  return { level, addresses: reachableAt(level) };
+  const levels = schedulingLevels(
+    addresses.map((a) => ({ ...a, reachable: !down.has(a.address) })),
+    advance,
+  );
+  const selected = addresses.filter(
+    (a) => !down.has(a.address) && a.level === (a.address.includes(":") ? levels.AAAA : levels.A),
+  );
+  return {
+    level: selected[0]?.level ?? addresses[0]?.level ?? 0,
+    addresses: selected.map((a) => a.address),
+  };
 }
 
 /** node_ip rows of the nodes, by node id. */

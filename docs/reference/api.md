@@ -22,17 +22,17 @@
 
 ## 资源
 
-`/api/v1` 与 `/rpc` 由 `packages/contract` 中的同一份 oRPC 契约生成，共 275 个过程。
+`/api/v1` 与 `/rpc` 由 `packages/contract` 中的同一份 oRPC 契约生成，共 295 个过程。
 
 | 页面 | 资源 | 过程数 |
 | --- | --- | --- |
-| [网站](api/sites.md) | 网站、网站启停、标签与批量操作、复制与克隆、缓存任务、错误页与维护模式、访问鉴权、访问控制、图片格式转换、用量保护、自动缓解 | 51 |
+| [网站](api/sites.md) | 网站、网站启停、标签与批量操作、复制与克隆、缓存任务、错误页与维护模式、访问鉴权、访问控制、图片格式转换、用量保护、自动缓解 | 71 |
 | [访问控制](api/security.md) | 网站规则、全局规则、批量重定向、IP 名单、IP 检查、封禁、灰名单、挑战与 CC 防护、OWASP CRS | 32 |
-| [证书](api/certificates.md) | 证书、ACME 账户、DNS 凭据、回源客户端 CA、Origin CA、源站证书 | 28 |
+| [证书](api/certificates.md) | 证书、ACME 账户、DNS 凭据、回源客户端 CA、Origin CA、源站证书 | 36 |
 | [集群与节点](api/clusters.md) | 集群、配置版本与金丝雀、集群网络设置、注册 token、节点组、节点、节点日志、区域、节点升级、端口池与 L4 应用 | 60 |
 | [DNS 与调度](api/dns.md) | DNS 服务商、DNS 绑定与记录、DNS 版本与对账、区域探针、智能调度规则 | 28 |
 | [概览、统计与告警](api/monitoring.md) | 概览、统计、访问日志、用量、审计日志、告警 | 29 |
-| [系统与账户](api/system.md) | 初始化与状态、账户、AccessKey、服务账号、系统设置 | 47 |
+| [系统与账户](api/system.md) | 初始化与状态、账户、AccessKey、服务账号、系统设置 | 53 |
 
 ## OpenAPI 文档
 
@@ -56,6 +56,8 @@ curl -fsS https://cdn-admin.example.com/api/v1/openapi.json
 - AccessKey 只能在已登录的会话中创建与修改（`accessKeys.create`、`accessKeys.update`）；经 `/api/v1` 调用返回 403 `ACCESS_KEY_SESSION_REQUIRED`。
 - 登录 IP 白名单只限制会话（`/rpc`、`/api/auth`），不限制 `/api/v1` 的密钥。
 
+[密钥网络策略](api/system.md#密钥网络策略)逐请求检查，含重试和下载。拒绝时在幂等查表与使用时间更新前返回 401 `UNAUTHORIZED`。审计按密钥、原因每分钟至多记录一次 `key.network_denied`。变更提交后对各实例的新请求生效，已受理的任务沿用原授权。控制台登录、OAuth、Webhook 和节点 mTLS 独立鉴权。
+
 ### AccessKey
 
 AccessKey 在 **个人设置**（用户菜单）的「AccessKey」卡片中管理，或在已登录的会话中经 `/rpc` 调用 `accessKeys.*`。
@@ -74,7 +76,8 @@ AccessKey 在 **个人设置**（用户菜单）的「AccessKey」卡片中管�
 
 | 级别 | 过程 | 可调用的调用方 |
 | --- | --- | --- |
-| 读 | 全部 `GET` 过程与 `rules.validate` | 会话、全部 AccessKey、演示账号 |
+| 读 | 全部 `GET` 过程、`rules.validate`、`apiSecurity.importOpenApi`、`siteTemplates.exportSnapshot` 和 `siteTemplates.preview` | 会话、全部 AccessKey、演示账号 |
+| 读 | `rules.simulate` | 运营者会话、全部 AccessKey（含只读） |
 | 写 | 其余过程 | 会话、「读写」AccessKey；「只读」AccessKey 返回 403 `ACCESS_KEY_READ_ONLY`，演示账号返回 403 `DEMO_READ_ONLY` |
 
 AccessKey 的权限范围为「只读」或「读写」（未设置的密钥按读写处理）。资源页中每个过程标注 **读** 或 **写**。
@@ -166,6 +169,8 @@ curl -fsS -X PUT -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: application
 - 保存 24 小时，每小时清理过期记录。
 - 5xx 响应不保存，可用同一个 key 重试；401 与 429（未进入过程）也不保存。4xx 响应保存，重放返回同一错误。
 - 执行中的记录 10 分钟后视为中断，下一个请求接管并重新执行。
+
+受限密钥重试须来自同一规范化 IP。另一允许来源或限制生效前未绑定来源的响应返回 422 `IDEMPOTENCY_KEY_MISMATCH`，不重复执行写入。被拒绝的来源在查表前返回 401。
 
 ## 乐观并发
 

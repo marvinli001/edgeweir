@@ -22,6 +22,8 @@ export const errorDefs = {
   UPGRADE_TOO_MANY_NODES: { status: 409, params: ["limit"] },
   UPGRADE_NOT_READY: { status: 409, params: [] },
 
+  DEFENSE_CONFLICT: { status: 409, params: [] },
+  KEY_POLICY_CONFLICT: { status: 409, params: [] },
   ACCESS_KEY_NOT_FOUND: { status: 404, params: [] },
   ACCESS_KEY_READ_ONLY: { status: 403, params: [] },
   ACCESS_KEY_REVOKED: { status: 409, params: [] },
@@ -90,6 +92,9 @@ export const errorDefs = {
   /** Restoring a deleted rule would exceed the rules a site (64) or the platform (32) may have. */
   RULE_LIMIT_REACHED: { status: 400, params: ["limit"] },
   /** CRS rules (first 5) that set up or evaluate the others (CRS_EVALUATION_FILES). */
+  WAF_CATALOG_MISMATCH: { status: 409, params: [] },
+  WAF_SETTINGS_CHANGED: { status: 409, params: [] },
+  WAF_CATEGORY_UNAVAILABLE: { status: 409, params: [] },
   WAF_RULE_NOT_EXCLUDABLE: { status: 400, params: ["ids"] },
   /** A "host/path" bulk redirect source whose host is none of the site's domains. */
   BULK_REDIRECT_HOST_UNKNOWN: { status: 400, params: ["hosts"] },
@@ -136,6 +141,8 @@ export const errorDefs = {
   CERTIFICATE_UNAVAILABLE: { status: 409, params: [] },
   /** Names a certificate or DNS zone does not cover, or HTTP-01 names no site has (first 5). */
   CERTIFICATE_DOMAIN_MISMATCH: { status: 400, params: ["domains"] },
+  CERTIFICATE_BATCH_CONFLICT: { status: 409, params: [] },
+  CERTIFICATE_BATCH_NOT_FOUND: { status: 404, params: [] },
   CERTIFICATE_BUSY: { status: 409, params: [] },
   /** Sites use the certificate (the first 5 names). */
   CERTIFICATE_IN_USE: { status: 409, params: ["sites"] },
@@ -205,6 +212,9 @@ export const errorDefs = {
   /** A node probes from its node group's region; the group has none. */
   NODE_REGION_REQUIRED: { status: 409, params: [] },
   /** A scheduling address that is not a single unicast IP literal. */
+  NODE_ADDRESS_CONFLICT: { status: 409, params: [] },
+  NODE_ADDRESS_LIMIT: { status: 409, params: ["level", "node"] },
+  PROBE_TARGET_LIMIT: { status: 409, params: ["count", "limit"] },
   NODE_ADDRESS_INVALID: { status: 400, params: ["address"] },
   SCHEDULING_RULE_NOT_FOUND: { status: 404, params: [] },
   /** A rule the cluster cannot evaluate (e.g. backup_group without a line, an unknown line). */
@@ -245,6 +255,17 @@ export const errorDefs = {
   SSH_PRIVATE_KEY_PASSPHRASE: { status: 400, params: [] },
   SSH_AGENT_UNAVAILABLE: { status: 409, params: [] },
   SSH_JUMP_REQUIRED: { status: 400, params: [] },
+  TEMPLATE_NOT_FOUND: { status: 404, params: [] },
+  TEMPLATE_CONFLICT: { status: 409, params: [] },
+  TEMPLATE_BINDING: { status: 422, params: [] },
+  TEMPLATE_UNSAFE: { status: 422, params: [] },
+  TEMPLATE_CONFIRM: { status: 422, params: [] },
+  TEMPLATE_INACTIVE: { status: 409, params: [] },
+  DIAGNOSTIC_TIMEOUT: { status: 503, params: [] },
+  DIAGNOSTIC_BUSY: { status: 409, params: [] },
+  DIAGNOSTIC_CHANGED: { status: 409, params: [] },
+  DIAGNOSTIC_RATE_LIMITED: { status: 429, params: [] },
+  DIAGNOSTIC_NOT_FOUND: { status: 404, params: [] },
   SITE_NOT_FOUND: { status: 404, params: [] },
   CACHE_RULE_PRIORITY_DUPLICATE: { status: 400, params: ["priority"] },
   SITE_DISABLED: { status: 409, params: [] },
@@ -262,9 +283,13 @@ export const errorDefs = {
   REVISION_NOT_FOUND: { status: 404, params: [] },
   ROLLOUT_NOT_ACTIVE: { status: 409, params: [] },
   ROLLBACK_RESOURCE_UNAVAILABLE: { status: 409, params: [] },
+  OBS_INVALID: { status: 409, params: [] },
+  OBS_RATE_LIMITED: { status: 429, params: [] },
   S3_SECRET_REQUIRED: { status: 400, params: ["accessKeyId"] },
   ORIGIN_ADDRESS_FORBIDDEN: { status: 400, params: ["address", "range"] },
   /** originSettings.grpc on a pool whose protocol towards the origins is not http2. */
+  STREAM_POLICY_CONFLICT: { status: 409, params: ["policy", "field", "source"] },
+  STREAM_PREVIEW_STALE: { status: 409, params: [] },
   ORIGIN_GRPC_REQUIRES_HTTP2: { status: 400, params: [] },
   /** originSettings.tlsTrust originCa with tlsVerify off. */
   ORIGIN_TLS_TRUST_REQUIRES_VERIFY: { status: 400, params: [] },
@@ -315,6 +340,9 @@ export const errorDefs = {
   /** Turning the PURGE method on needs a key (cacheSettings.purgeMethod.key). */
   PURGE_KEY_REQUIRED: { status: 400, params: [] },
   API_KEY_RATE_LIMITED: { status: 429, params: ["retryAfterSeconds"] },
+  L4_FEATURE_REQUIRED: { status: 409, params: ["feature"] },
+  L4_RELAY_INVALID: { status: 400, params: [] },
+  L4_PROXY_TRUST_REQUIRED: { status: 400, params: [] },
   L4_APP_NOT_FOUND: { status: 404, params: [] },
   /** A cluster has at most MAX_L4_APPS_PER_CLUSTER applications. */
   L4_APP_LIMIT: { status: 409, params: ["limit"] },
@@ -347,6 +375,7 @@ export const errorDefs = {
   /** An extra listener port inside a port pool of the cluster ("from-to/protocol"). */
   LISTEN_PORT_IN_POOL: { status: 400, params: ["port", "pools"] },
   /** The tiered cache's port is a listener or TCP application port of these clusters (first 5 names). */
+  TIER_OBSERVATION_REQUIRED: { status: 409, params: [] },
   TIER_PORT_IN_USE: { status: 409, params: ["port", "clusters"] },
   /** A listener port that sites of the cluster still use (first 5 names). */
   LISTEN_PORT_IN_USE: { status: 409, params: ["port", "sites"] },
@@ -482,6 +511,9 @@ export const revisionReasonDefs = {
   sites_enabled: { params: ["count"], en: "{count} sites enabled" },
   sites_disabled: { params: ["count"], en: "{count} sites disabled" },
   sites_deleted: { params: ["count"], en: "{count} sites deleted" },
+  site_template_applied: { params: ["site"], en: "template applied to {site}" },
+  sites_template_applied: { params: ["count"], en: "template applied to {count} sites" },
+  site_template_restored: { params: ["site"], en: "template change restored on {site}" },
   site_settings_copied: { params: ["site", "source"], en: "settings of {source} copied to {site}" },
   site_cloned: { params: ["site", "source"], en: "site {site} cloned from {source}" },
   usage_limit_reached: { params: ["site"], en: "usage limit of {site} reached" },

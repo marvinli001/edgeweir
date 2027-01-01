@@ -40,6 +40,11 @@ export const accessLog = pgTable(
     sampleRate: integer("sample_rate").notNull(),
     /** JA4 TLS client fingerprint; empty unless the site records it. */
     ja4: text("ja4").notNull().default(""),
+    ja3: text("ja3"),
+    ja3State: text("ja3_state")
+      .$type<"present" | "notApplicable" | "unsupported" | "incomplete" | "disabled">()
+      .notNull()
+      .default("disabled"),
     /** OWASP CRS rules the request matched (at most 16, ascending). */
     wafRuleIds: bigint("waf_rule_ids", { mode: "number" }).array().notNull().default(sql`'{}'`),
     /** CRS blocked the request. */

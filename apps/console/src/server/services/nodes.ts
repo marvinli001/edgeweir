@@ -4,11 +4,13 @@ import {
   type Node,
   type NodeAddressesInput,
   nodeSupportsFeature,
+  schedulingLevels,
   unicastAddress,
 } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
 import { and, asc, eq, inArray, notInArray, type SQL } from "drizzle-orm";
 import { fail } from "../lib/errors";
+import { lockClusterScheduling, lockListenerPorts } from "../lib/locks";
 import { isOnline, onlineWindowSeconds } from "../lib/node-online";
 import { alertPolicySetting } from "./alert-policy";
 import { type Actor, recordAudit } from "./audit";
@@ -16,20 +18,23 @@ import { skipNodeTasks } from "./cache-tasks";
 import { syncCertificateFailureAlerts } from "./certificate-failures";
 import { publishClusterDns } from "./dns";
 import {
+  addressesVersion,
   downAddresses,
   effectiveAddresses,
   locateAddressOf,
-  MAX_CONFIGURED_ADDRESSES,
   nodeIpRows,
+  readAddressPolicy,
   schedulingAddressesOf,
 } from "./node-addresses";
 import { toNodeChannelStatus } from "./node-channel-status";
 import { findNodeGroup } from "./node-groups";
 import { resolveNodeLocation } from "./node-location";
 import { trafficLimitView } from "./node-traffic-limit";
+import { MAX_PROBE_RESULTS, probeTargets } from "./probes";
 import {
   type Executor,
   latestRevision,
+  missingAdmissionFeature,
   notifyClusterTargets,
   publishRevision,
   type RevisionHead,
@@ -81,17 +86,27 @@ async function readNodeDtos(db: Executor, where: SQL | undefined): Promise<Node[
   const ips = await nodeIpRows(db, ids);
   const down = await downAddresses(db, ids);
   const { clockSkewSeconds } = await alertPolicySetting.read(db);
+  const policies = new Map<string, Awaited<ReturnType<typeof readAddressPolicy>>>();
+  const portCounts = new Map<string, number>();
   const required = new Map<string, string[]>();
   const targets = new Map<string, RolloutTargets<RevisionHead>>();
   for (const clusterId of new Set(rows.map((r) => r.node.clusterId))) {
     const latest = await latestRevision(db, clusterId);
-    required.set(clusterId, latest ? nodeRequirements(decodeNodeConfig(latest.ir)) : []);
+    const config = latest ? decodeNodeConfig(latest.ir) : null;
+    policies.set(clusterId, await readAddressPolicy(db, clusterId));
+    portCounts.set(clusterId, new Set(config?.listeners.map((l) => l.port)).size);
+    required.set(clusterId, config ? nodeRequirements(config) : []);
     targets.set(clusterId, await rolloutTargets(db, clusterId, "head"));
   }
   return rows.map(({ node: r, status: st, clusterName, nodeGroupName, regionName }) => {
     const own = ips.get(r.id) ?? [];
     const scheduling = schedulingAddressesOf(own);
     const unreachable = down.get(r.id) ?? new Set<string>();
+    const policy = policies.get(r.clusterId) as Awaited<ReturnType<typeof readAddressPolicy>>;
+    const schedulingAddresses = scheduling.map((a) => ({
+      ...a,
+      reachable: !unreachable.has(a.address),
+    }));
     return {
       id: r.id,
       name: r.name,
@@ -133,10 +148,11 @@ async function readNodeDtos(db: Executor, where: SQL | undefined): Promise<Node[
       probeEnabled: r.probeEnabled,
       metrics: r.metrics ?? null,
       trafficLimit: trafficLimitView(r.trafficLimit),
-      schedulingAddresses: scheduling.map((a) => ({
-        ...a,
-        reachable: !unreachable.has(a.address),
-      })),
+      ...policy,
+      addressesVersion: addressesVersion(r.id, policy.addressPolicyVersion, own),
+      probePortCount: portCounts.get(r.clusterId) ?? 0,
+      schedulingAddresses,
+      schedulingLevels: schedulingLevels(schedulingAddresses),
       schedulingLevel: effectiveAddresses(scheduling, unreachable).level,
       remoteAddress: r.remoteAddress,
       dnsIssue: scheduling.length === 0 ? "no_public_address" : null,
@@ -307,18 +323,31 @@ export async function setNodeStatus(
         "NODE_TRAFFIC_LIMIT_REACHED",
         "reset usage or raise the node traffic limit before enabling",
       );
-    if (status === "active" && !row.supportedFeatures.includes(EXTENSIONS_CACHE_ONLY_FEATURE)) {
+    const missing =
+      status === "active" &&
+      (await missingAdmissionFeature(tx, row.clusterId, row.supportedFeatures));
+    if (missing)
+      fail("NODE_CAPABILITY_REQUIRED", "Node lacks required feature", {
+        features: missing,
+        nodes: row.name,
+      });
+    if (status === "active") {
       const head = await latestRevision(tx, row.clusterId);
-      if (
-        head &&
-        nodeRequirements(decodeNodeConfig(head.ir)).includes(EXTENSIONS_CACHE_ONLY_FEATURE)
-      )
-        fail("NODE_CAPABILITY_REQUIRED", "node lacks local cache constraints", {
-          features: EXTENSIONS_CACHE_ONLY_FEATURE,
+      const missing = head
+        ? nodeRequirements(decodeNodeConfig(head.ir)).filter(
+            (f) =>
+              (f === EXTENSIONS_CACHE_ONLY_FEATURE || /^l4-(access|relay|bandwidth)-/.test(f)) &&
+              !row.supportedFeatures.includes(f),
+          )
+        : [];
+      if (missing.length)
+        fail("NODE_CAPABILITY_REQUIRED", "node lacks required features", {
+          features: missing.join(", "),
           nodes: row.name,
         });
     }
     await tx.update(schema.node).set({ status }).where(eq(schema.node.id, id));
+    if (status !== row.status) await refreshRelayMembers(tx, row, actor);
     const skippedTasks = status === "disabled" ? await skipNodeTasks(tx, id) : 0;
     if (status === "disabled") await discardNodeUpgrades(tx, id);
     await recordAudit(tx, actor, {
@@ -376,6 +405,7 @@ export async function deleteNode(
       .from(schema.nodeConfigStatus)
       .where(eq(schema.nodeConfigStatus.nodeId, id));
     await tx.delete(schema.node).where(eq(schema.node.id, id));
+    await refreshRelayMembers(tx, row, actor);
     await syncCertificateFailureAlerts(
       tx,
       (status?.certificateFailures ?? []).map((f) => f.certificateId),
@@ -439,7 +469,7 @@ export async function setNodeAddresses(
   actor: Actor,
 ): Promise<Node> {
   const addresses: { address: string; level: number }[] = [];
-  for (const entry of input.addresses.slice(0, MAX_CONFIGURED_ADDRESSES)) {
+  for (const entry of input.addresses) {
     const address = unicastAddress(entry.address);
     if (!address || entry.address.includes("/") || addresses.some((a) => a.address === address))
       fail("NODE_ADDRESS_INVALID", "not a single unicast IP address", {
@@ -448,8 +478,27 @@ export async function setNodeAddresses(
     addresses.push({ address, level: entry.level });
   }
   return db.transaction(async (tx) => {
+    await lockListenerPorts(tx);
     const row = await findNode(tx, input.id);
+    await lockClusterScheduling(tx, row.clusterId);
+    const policy = await readAddressPolicy(tx, row.clusterId);
     const before = (await nodeIpRows(tx, [row.id])).get(row.id) ?? [];
+    const current = before.filter((r) => r.source === "configured");
+    const extended = (list: { level: number }[]) =>
+      list.length > 8 || list.some((a) => a.level > 2);
+    if (
+      input.expectedAddressesVersion !== undefined
+        ? input.expectedAddressesVersion !==
+          addressesVersion(row.id, policy.addressPolicyVersion, before)
+        : extended(current) || extended(addresses)
+    )
+      fail("NODE_ADDRESS_CONFLICT", "refresh addresses before replacing them");
+    const above = addresses.find((a) => a.level > policy.maxBackupLevel);
+    if (above)
+      fail("NODE_ADDRESS_LIMIT", "address exceeds the cluster limit", {
+        node: row.name,
+        level: above.level,
+      });
     await tx
       .delete(schema.nodeIp)
       .where(and(eq(schema.nodeIp.nodeId, row.id), eq(schema.nodeIp.source, "configured")));
@@ -463,6 +512,14 @@ export async function setNodeAddresses(
           kind: "configured",
         })),
       );
+    const afterCount =
+      addresses.length ||
+      schedulingAddressesOf(before.filter((r) => r.source !== "configured")).length;
+    if (row.status === "active" && afterCount > schedulingAddressesOf(before).length) {
+      const count = (await probeTargets(tx, null)).length;
+      if (count > MAX_PROBE_RESULTS)
+        fail("PROBE_TARGET_LIMIT", "probe round too large", { count, limit: MAX_PROBE_RESULTS });
+    }
     await recordAudit(tx, actor, {
       action: "node.set_addresses",
       targetType: "node",
@@ -550,4 +607,21 @@ export async function isSerialRevoked(db: Executor, serial: string | undefined):
     .from(schema.nodeCertificateRevocation)
     .where(eq(schema.nodeCertificateRevocation.serial, key));
   return !!row;
+}
+
+export async function refreshRelayMembers(
+  tx: Parameters<typeof publishRevision>[0],
+  row: { clusterId: string; name: string },
+  actor: Actor,
+) {
+  const [cluster] = await tx
+    .select({ pool: schema.cluster.l4RelayPool })
+    .from(schema.cluster)
+    .where(eq(schema.cluster.id, row.clusterId));
+  if (cluster?.pool)
+    await publishRevision(tx, {
+      clusterId: row.clusterId,
+      reason: { code: "node_addresses_updated", params: { node: row.name } },
+      actor,
+    });
 }

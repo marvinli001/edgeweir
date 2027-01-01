@@ -1,18 +1,29 @@
+import { isDeepStrictEqual } from "node:util";
 import { clone } from "@bufbuild/protobuf";
 import {
   ConfigCapacityError,
   compileNodeConfig,
   decodeNodeConfig,
   encodeNodeConfig,
+  ja3Rules,
   MAX_SITES_PER_CLUSTER,
   nodeRequirements,
+  StreamPolicyConflict,
   usesChallengeKeys,
 } from "@edgeweir/config-compiler";
 import {
+  BUILTIN_CHALLENGE_FEATURES,
+  CHALLENGE_V4_FEATURE,
+  JA3_FEATURE,
+  OBS_FEATURE,
   type ReasonParams,
   type Revision,
   type RevisionReasonCode,
   reasonText,
+  STREAM_POLICIES_FEATURE,
+  WAF_CATALOG_VERSION,
+  WAF_CATEGORY_FEATURE,
+  WAF_OBSERVE_FEATURE,
 } from "@edgeweir/contract";
 import { type Database, schema } from "@edgeweir/db";
 import { type NodeConfig, NodeConfigSchema } from "@edgeweir/proto";
@@ -20,7 +31,12 @@ import { and, desc, eq, getTableColumns, inArray, lt, ne, notInArray, or, sql } 
 import { fail } from "../lib/errors";
 import { CONFIG_CHANNEL } from "../lib/events";
 import { lockClusterPublish } from "../lib/locks";
-import { assertNodeFeatures } from "../lib/node-features";
+import {
+  assertActiveSupport,
+  assertNodeFeatures,
+  puzzleSupport,
+  wafCategoryModes,
+} from "../lib/node-features";
 import { isOnline } from "../lib/node-online";
 import { deleteInBatches } from "../lib/retention";
 import { type Actor, recordAudit, systemActor } from "./audit";
@@ -132,6 +148,26 @@ export interface RevisionReason {
   params: ReasonParams;
 }
 
+// After a downgrade several sites may need separate saves to remove all dependencies.
+function onlyRemovesJa3(previous: NodeConfig | undefined, next: NodeConfig) {
+  if (!previous?.requiredFeatures.includes(JA3_FEATURE)) return false;
+  const references = (config: NodeConfig) =>
+    new Map([
+      ...ja3Rules(config.platformRules).map((rule) => [rule.id, rule] as const),
+      ...config.sites.flatMap((site) =>
+        ja3Rules(site.rules, site.cacheRules).map(
+          (rule) => [site.id + "/" + rule.id, rule] as const,
+        ),
+      ),
+    ]);
+  const old = references(previous);
+  const current = references(next);
+  return (
+    current.size < old.size &&
+    [...current].every(([id, rule]) => isDeepStrictEqual(old.get(id), rule))
+  );
+}
+
 export async function insertRevision(
   tx: Tx,
   clusterId: string,
@@ -170,7 +206,63 @@ export async function insertRevision(
   if (latest && latest.revision >= highest && latest.contentHash === config.contentHash) {
     return { row: latest, created: false };
   }
-  const previousFeatures = new Set(latest ? nodeRequirements(decodeNodeConfig(latest.ir)) : []);
+  const previous = latest && decodeNodeConfig(latest.ir);
+  const previousFeatures = new Set(previous ? nodeRequirements(previous) : []);
+  if (config.requiredFeatures.includes(CHALLENGE_V4_FEATURE)) {
+    const puzzles = (c: NodeConfig | undefined) =>
+      new Map(
+        c?.sites
+          .filter((s) => s.protection?.interactive?.kind === "builtin")
+          .map((s) => [s.id, s.protection?.interactive]),
+      );
+    const old = puzzles(previous);
+    const next = puzzles(config);
+    // Recovery after capability loss may take one save per site.
+    if (next.size >= old.size || [...next].some(([id, p]) => !isDeepStrictEqual(p, old.get(id))))
+      await puzzleSupport(tx, [clusterId], true);
+  }
+  if (config.requiredFeatures.includes(JA3_FEATURE) && !onlyRemovesJa3(previous, config))
+    await assertNodeFeatures(tx, [clusterId], [JA3_FEATURE], "Active nodes lack JA3 support");
+  if (config.requiredFeatures.includes(OBS_FEATURE)) {
+    const old = new Map(
+      previous?.sites.flatMap(
+        (s) => s.originPool?.origins.map((o) => [o.id, o.obs] as const) ?? [],
+      ),
+    );
+    if (
+      config.sites.some((s) =>
+        s.originPool?.origins.some((o) => o.obs && !isDeepStrictEqual(o.obs, old.get(o.id))),
+      )
+    )
+      await assertActiveSupport(tx, clusterId, OBS_FEATURE);
+  }
+  if (config.requiredFeatures.includes(STREAM_POLICIES_FEATURE)) {
+    const old = new Map(previous?.sites.map((s) => [s.id, s.originPool?.streamPolicies]));
+    if (
+      config.sites.some(
+        (s) =>
+          s.originPool?.streamPolicies.length &&
+          JSON.stringify(old.get(s.id)) !== JSON.stringify(s.originPool.streamPolicies),
+      )
+    )
+      await assertActiveSupport(tx, clusterId);
+  }
+  // A second site or a rollback can change policy without adding a cluster feature.
+  if (config.requiredFeatures.includes(WAF_CATEGORY_FEATURE)) {
+    const old = new Map(previous?.sites.map((site) => [site.id, site.waf?.categoryPolicy]));
+    const changed = config.sites.flatMap(({ id, waf }) => {
+      const policy = waf?.categoryPolicy;
+      if (!policy || JSON.stringify(old.get(id)) === JSON.stringify(policy)) return [];
+      if (policy.catalogVersion !== WAF_CATALOG_VERSION)
+        fail("WAF_CATALOG_MISMATCH", "Reload the WAF catalog");
+      return policy.overrides;
+    });
+    if (changed.length) {
+      const modes: string[] = await wafCategoryModes(tx, clusterId);
+      if (changed.some(({ mode }) => !modes.includes(mode)))
+        fail("WAF_CATEGORY_UNAVAILABLE", "Active nodes do not support this WAF category mode");
+    }
+  }
   const addedFeatures = nodeRequirements(config).filter(
     (feature) => !previousFeatures.has(feature),
   );
@@ -179,9 +271,16 @@ export async function insertRevision(
   await assertNodeFeatures(
     tx,
     [clusterId],
-    userId
+    userId &&
+      !["site_template_applied", "sites_template_applied", "site_template_restored"].includes(
+        reason.code,
+      )
       ? addedFeatures.filter(
-          (feature) => feature.startsWith("geoip-") || feature === "extensions-cache-only-v1",
+          (feature) =>
+            feature.startsWith("geoip-") ||
+            feature === "extensions-cache-only-v1" ||
+            feature === WAF_CATEGORY_FEATURE ||
+            feature === WAF_OBSERVE_FEATURE,
         )
       : addedFeatures,
     "cluster nodes do not support this change",
@@ -253,8 +352,15 @@ export async function publishRevision(
   const sessionTicketKeys = input.sites.some((site) => site.enabled && site.certificateId)
     ? await ensureSessionTicketKeys(tx, opts.clusterId)
     : [];
-  const build = (revision: bigint) =>
-    compileNodeConfig({ ...input, challengeKeys, sessionTicketKeys }, revision);
+  const build = (revision: bigint) => {
+    try {
+      return compileNodeConfig({ ...input, challengeKeys, sessionTicketKeys }, revision);
+    } catch (error) {
+      if (error instanceof StreamPolicyConflict)
+        fail("STREAM_POLICY_CONFLICT", error.message, error.conflict);
+      throw error;
+    }
+  };
   const userId = publisher(opts.actor);
   const rollout = await loadRollout(tx, opts.clusterId);
   if (!rollout?.enabled) return insertRevision(tx, opts.clusterId, build, opts.reason, userId);
@@ -352,6 +458,52 @@ export async function rolloutTargets<C extends RevisionColumns = "row">(
 export function targetFor<R>(node: { id: string }, targets: RolloutTargets<R>): R | undefined {
   if (targets.candidate && targets.canaryNodeIds.has(node.id)) return targets.candidate;
   return targets.stable;
+}
+
+/** Serialize admission with publication, including a candidate not yet on stable nodes. */
+export async function missingAdmissionFeature(
+  tx: Tx,
+  clusterId: string,
+  supported: readonly string[],
+) {
+  if (!supported.includes("defense-v1")) {
+    await lockClusterPublish(tx, clusterId);
+    const p = schema.defensePolicy;
+    const [active] = await tx
+      .select({ id: p.siteId })
+      .from(p)
+      .where(
+        and(
+          eq(p.clusterId, clusterId),
+          eq(p.paused, false),
+          sql`${p.settings}->>'action' <> 'observe'`,
+        ),
+      )
+      .limit(1);
+    if (active) return "defense-v1";
+  }
+  const missing = [
+    OBS_FEATURE,
+    STREAM_POLICIES_FEATURE,
+    JA3_FEATURE,
+    ...BUILTIN_CHALLENGE_FEATURES,
+  ].filter((f) => !supported.includes(f));
+  if (!missing.length) return;
+  await lockClusterPublish(tx, clusterId);
+  const { stable, candidate } = await rolloutTargets(tx, clusterId);
+  for (const row of [stable, candidate]) {
+    if (!row) continue;
+    const required = decodeNodeConfig(row.ir).requiredFeatures;
+    const feature = missing.find(
+      (f) =>
+        required.includes(f) &&
+        (f === OBS_FEATURE ||
+          f === STREAM_POLICIES_FEATURE ||
+          f === JA3_FEATURE ||
+          required.includes(CHALLENGE_V4_FEATURE)),
+    );
+    if (feature) return feature;
+  }
 }
 
 /** The revision a node should run (its target), per the cluster's rollout. */

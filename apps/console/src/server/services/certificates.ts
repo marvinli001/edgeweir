@@ -22,6 +22,7 @@ import {
 } from "../lib/certificate-names";
 import type { AppContext } from "../lib/context";
 import { fail } from "../lib/errors";
+import { lockCertificateOrders } from "../lib/locks";
 import { namesHosts } from "../lib/site-domains";
 import { issuedBy } from "../pki/ca";
 import { customAcmeDirectory, defaultAcmeCa, readPemCertificates } from "./acme-directory";
@@ -522,6 +523,22 @@ export async function requestCertificate(
       );
   }
   return app.db.transaction(async (tx) => {
+    await lockCertificateOrders(tx);
+    const [pending] = await tx
+      .select({ id: schema.certificate.id })
+      .from(schema.certificate)
+      .where(
+        and(
+          or(
+            eq(schema.certificate.orderUncertain, true),
+            ne(schema.certificate.orderEnvelope, ""),
+            sql`${schema.certificate.batchItemId} is not null`,
+          ),
+          sql`${schema.certificate.names} && ${sql.param(input.names, schema.certificate.names)}`,
+        ),
+      )
+      .limit(1);
+    if (pending) fail("CERTIFICATE_BUSY", "an order already exists for this name");
     const [row] = await tx
       .insert(schema.certificate)
       .values({
@@ -727,7 +744,12 @@ export async function bindIssuedCertificate(
 export async function renewCertificate(app: AppContext, id: string, ctx: CertificateContext) {
   return app.db.transaction(async (tx) => {
     const cert = await findCertificate(tx, id);
-    if (cert.source !== "acme" || cert.status === "issuing")
+    if (
+      cert.source !== "acme" ||
+      cert.status === "issuing" ||
+      cert.orderUncertain ||
+      cert.batchItemId
+    )
       fail("CERTIFICATE_BUSY", "certificate cannot be renewed now");
     const [updated] = await tx
       .update(schema.certificate)
@@ -773,7 +795,23 @@ export async function deleteCertificate(app: AppContext, id: string, ctx: Certif
       fail("CERTIFICATE_IN_USE_BY_L4", "certificate is used by layer-4 applications", {
         apps: apps.map((app) => app.name).join(", "),
       });
-    if (cert.status === "issuing") fail("CERTIFICATE_BUSY", "certificate is issuing");
+    const [retained] = await tx
+      .select({ id: schema.certificateBatch.id })
+      .from(schema.certificateBatch)
+      .innerJoin(
+        schema.certificateBatchItem,
+        eq(schema.certificateBatchItem.batchId, schema.certificateBatch.id),
+      )
+      .where(
+        and(
+          sql`${id} = ANY(${schema.certificateBatch.previous})`,
+          eq(schema.certificateBatchItem.status, "deploying"),
+        ),
+      )
+      .limit(1);
+    if (retained) fail("CERTIFICATE_BUSY", "waiting for certificate delivery");
+    if (cert.status === "issuing" || cert.batchItemId || cert.orderEnvelope || cert.orderUncertain)
+      fail("CERTIFICATE_BUSY", "certificate is issuing");
     const leases = await tx
       .delete(schema.dnsChallengeLease)
       .where(eq(schema.dnsChallengeLease.certificateId, id))
@@ -865,6 +903,19 @@ export async function getHttps(app: AppContext, id: string) {
   const site = await tlsSite(app.db, id);
   return siteTlsSettings(app.db, site);
 }
+
+export async function usableCertificates(tx: Executor, app: AppContext, ids: string[]) {
+  const certs = [];
+  for (const id of ids) {
+    const cert = await findCertificate(tx, id);
+    if (!cert.chainPem || !cert.notAfter || cert.notAfter.getTime() <= Date.now())
+      fail("CERTIFICATE_UNAVAILABLE", "certificate is not issued yet or expired");
+    assertLoadable(app, cert);
+    certs.push(cert);
+  }
+  return certs;
+}
+
 export async function updateHttps(
   app: AppContext,
   id: string,
@@ -891,62 +942,63 @@ export async function updateHttps(
     };
   }
   return app.db.transaction(async (tx) => {
-    const site = await tlsSite(tx, id, true);
-    const ids = siteCertificateIds(settings);
-    if (ids.length) {
-      const certs = [];
-      for (const certificateId of ids) {
-        const cert = await findCertificate(tx, certificateId);
-        if (!cert.chainPem || !cert.notAfter || cert.notAfter.getTime() <= Date.now())
-          fail("CERTIFICATE_UNAVAILABLE", "certificate is not issued yet or expired");
-        // Also when the site has it already: no revision nodes cannot apply.
-        assertLoadable(app, cert);
-        certs.push(cert);
-      }
-      const domains = await tx
-        .select()
-        .from(schema.siteDomain)
-        .where(eq(schema.siteDomain.siteId, id));
-      // The site's own first ACME certificate may be being reissued for
-      // domains added since (coverSiteDomains): they wait for it, as before.
-      const first = certs[0] as CertificateRow;
-      const waiting = (domain: { name: string; kind: string }) =>
-        first.id === site.certificateId &&
-        first.source === "acme" &&
-        namesCover(first.names, domain);
-      // Every domain needs one of the site's certificates.
-      const uncovered = uncoveredByAll(
-        certs.map((cert) => cert.chainPem),
-        domains,
-      ).filter((d) => !waiting(d));
-      if (uncovered.length) failUncovered(uncovered);
-    }
-    // Ports were checked when saved; without a certificate the site must
-    // keep an HTTP port, and the redirect needs one of its HTTPS ports.
-    await assertSitePorts(
-      tx,
-      { id, clusterId: site.clusterId, certificateId: settings.certificateId },
-      portsOf(site),
-      { checkPorts: false, tls: settings },
-    );
-    await tx
-      .update(schema.site)
-      .set({ certificateId: settings.certificateId, tlsSettings: storedTlsOptions(settings) })
-      .where(eq(schema.site.id, id));
-    await writeAdditionalCertificates(tx, id, settings.additionalCertificateIds);
-    await publishRevision(tx, {
-      clusterId: site.clusterId,
-      reason: { code: "certificate_updated", params: { site: site.name } },
-      actor: ctx.actor,
-    });
-    await recordAudit(tx, ctx.actor, {
-      action: "site.https_update",
-      targetType: "site",
-      targetId: id,
-      targetName: site.name,
-    });
+    await writeHttps(app, tx, id, settings, ctx);
     return settings;
   });
+}
+
+export async function writeHttps(
+  app: AppContext,
+  tx: import("./revisions").Tx,
+  id: string,
+  settings: TlsSettings,
+  ctx: CertificateContext,
+) {
+  const site = await tlsSite(tx, id, true);
+  const ids = siteCertificateIds(settings);
+  if (ids.length) {
+    const certs = await usableCertificates(tx, app, ids);
+    const domains = await tx
+      .select()
+      .from(schema.siteDomain)
+      .where(eq(schema.siteDomain.siteId, id));
+    // The site's own first ACME certificate may be being reissued for
+    // domains added since (coverSiteDomains): they wait for it, as before.
+    const first = certs[0] as CertificateRow;
+    const waiting = (domain: { name: string; kind: string }) =>
+      first.id === site.certificateId && first.source === "acme" && namesCover(first.names, domain);
+    // Every domain needs one of the site's certificates.
+    const uncovered = uncoveredByAll(
+      certs.map((cert) => cert.chainPem),
+      domains,
+    ).filter((d) => !waiting(d));
+    if (uncovered.length) failUncovered(uncovered);
+  }
+  // Ports were checked when saved; without a certificate the site must
+  // keep an HTTP port, and the redirect needs one of its HTTPS ports.
+  await assertSitePorts(
+    tx,
+    { id, clusterId: site.clusterId, certificateId: settings.certificateId },
+    portsOf(site),
+    { checkPorts: false, tls: settings },
+  );
+  await tx
+    .update(schema.site)
+    .set({ certificateId: settings.certificateId, tlsSettings: storedTlsOptions(settings) })
+    .where(eq(schema.site.id, id));
+  await writeAdditionalCertificates(tx, id, settings.additionalCertificateIds);
+  const published = await publishRevision(tx, {
+    clusterId: site.clusterId,
+    reason: { code: "certificate_updated", params: { site: site.name } },
+    actor: ctx.actor,
+  });
+  await recordAudit(tx, ctx.actor, {
+    action: "site.https_update",
+    targetType: "site",
+    targetId: id,
+    targetName: site.name,
+  });
+  return Number(published.row.revision);
 }
 
 export async function findDnsCredential(db: Executor, id: string, lock = false) {

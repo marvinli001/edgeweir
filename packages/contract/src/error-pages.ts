@@ -1,7 +1,7 @@
 import { RULES_V3_PLACEHOLDERS, usesRulesV3Placeholders } from "@edgeweir/rule-engine";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { type Cidr, cidrContains, formatCidr, parseCidr, parseIp } from "./addresses";
+import { normalizeClientCidr } from "./addresses";
 import { expectedUpdatedAt, isoDateTime, pathPrefix, uuid } from "./schemas";
 
 /**
@@ -194,34 +194,13 @@ const siteMaintenance = z.object({
 const MAINTENANCE_MAX_CIDRS = 64;
 const MAINTENANCE_MAX_PREFIXES = 32;
 
-const MAPPED_V4 = parseCidr("::ffff:0:0/96") as Cidr;
-
-/**
- * A maintenance exception as nodes read it (Go netip): host bits cleared,
- * and an address written in IPv4-mapped form (::ffff:a.b.c.d) is the IPv4
- * prefix it covers (nodes look IPv4 clients up as IPv4), refused under /96
- * as ambiguous, as in IP lists. IPv4-compatible addresses (::a.b.c.d) stay
- * IPv6. Null when invalid.
- */
-function maintenanceCidr(text: string): string | null {
-  const cidr = parseCidr(text);
-  if (!cidr) return null;
-  const slash = text.indexOf("/");
-  const written = parseIp(slash < 0 ? text : text.slice(0, slash));
-  if (cidr.version === 6 && written && cidrContains(MAPPED_V4, written)) {
-    if (cidr.prefix < 96) return null;
-    return formatCidr({ version: 4, bytes: cidr.bytes.slice(12), prefix: cidr.prefix - 96 });
-  }
-  return formatCidr(cidr);
-}
-
 export const siteMaintenanceInput = z.object({
   id: uuid,
   enabled: z.boolean(),
   /** 0-65536 bytes (UTF-8), with the error page placeholders; larger fails with ERROR_PAGE_TOO_LARGE. */
   template: z.string().default(""),
   retryAfterSeconds: z.number().int().min(0).max(86_400).default(0),
-  /** Addresses or CIDRs, as maintenanceCidr normalizes them. */
+  /** Addresses or CIDRs, as normalizeClientCidr normalizes them. */
   allowedCidrs: z
     .array(
       z
@@ -229,7 +208,7 @@ export const siteMaintenanceInput = z.object({
         .trim()
         .max(64)
         .transform((value, ctx) => {
-          const cidr = maintenanceCidr(value);
+          const cidr = normalizeClientCidr(value);
           if (cidr === null) {
             ctx.addIssue({ code: "custom", message: "invalid CIDR", input: value });
             return z.NEVER;

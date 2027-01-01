@@ -7,6 +7,7 @@ import {
   type TierCandidate,
   type TierHopModel,
   tierTargetId,
+  validTierGraph,
 } from "../src/index";
 import { site } from "./v0230-models";
 
@@ -197,6 +198,15 @@ describe("chooseTiers", () => {
 });
 
 describe("compileTieredCache", () => {
+  it("rejects cycles through a backup and a third relay", () => {
+    const hop = (nodeId: string, ...upper: string[]): TierHopModel => ({
+      nodeId,
+      uppers: upper.map((id) => ({ nodeId: id, reason: "custom", rttMs: null })),
+    });
+    expect(validTierGraph([hop("a", "b", "c"), hop("c", "a")])).toBe(false);
+    expect(validTierGraph([hop("a", "b"), hop("b", "c"), hop("c", "d")])).toBe(false);
+    expect(validTierGraph([hop("a", "b", "c"), hop("b", "c")])).toBe(true);
+  });
   const hops = (upper: string): TierHopModel[] => [
     { nodeId: "n2", uppers: [{ nodeId: upper, reason: "lowest_latency", rttMs: 3 }] },
     { nodeId: "n3", uppers: [{ nodeId: upper, reason: "lowest_latency", rttMs: 3 }] },

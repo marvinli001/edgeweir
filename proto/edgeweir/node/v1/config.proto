@@ -393,6 +393,45 @@ message L4App {
   string certificate_id = 16;
   // With certificate_id: "1.2" (TLS 1.2 and 1.3) or "1.3".
   string tls_minimum_version = 17;
+  // Presence requires the corresponding feature, independently per transport.
+  L4Access access = 18;
+  L4Bandwidth bandwidth = 19;
+  L4Relay relay = 20;
+}
+
+// L4Access gates new sessions by trusted address on this node across the entire port range.
+message L4Access {
+  uint32 max_connections = 1;
+  uint32 new_connections_per_second = 2;
+  repeated string trusted_proxy_cidrs = 3;
+  // Empty disables geo. Otherwise "allow" or "deny", ISO alpha-2.
+  string geo_mode = 4;
+  repeated string countries = 5;
+  bool allow_unknown = 6;
+  bool allow_missing_database = 7;
+}
+
+// L4Bandwidth shares one bucket per application, source and direction. Zero rate disables it. Zero burst uses one second.
+message L4Bandwidth {
+  uint32 upload_bytes_per_second = 1;
+  uint32 upload_burst = 2;
+  uint32 download_bytes_per_second = 3;
+  uint32 download_burst = 4;
+}
+
+// L4Relay authorizes one mutually authenticated hop for this revision and application.
+message L4Relay {
+  uint32 port = 1;
+  bool direct_allowed = 2;
+  repeated string client_ids = 3;
+  // Only these nodes may accept one hop. Empty during drain.
+  repeated L4RelayPeer peers = 4;
+}
+
+// L4RelayPeer names an eligible node and its primary scheduling address.
+message L4RelayPeer {
+  string id = 1;
+  string address = 2;
 }
 
 // L4Origin is one upstream of a layer-4 application.
@@ -605,6 +644,12 @@ message Site {
   // site's configuration. Only ids present in NodeConfig.extensions.
   // Added in v1.9.0 (feature extensions-v1).
   repeated SiteExtension extensions = 60;
+  // ja3-v1. Compute once per complete ClientHello only when requested.
+  // A rule (including a rate key) requires the feature; observation alone does not.
+  bool collect_ja3 = 81;
+  // Independent opt-ins. Neither follows from a rule.
+  bool log_ja3 = 82;
+  bool aggregate_ja3 = 83;
 }
 
 // DevelopmentMode bypasses the edge cache of a site until expires_at, on
@@ -1133,6 +1178,22 @@ message SiteWaf {
   // site-wide ones without targets are in excluded_rule_ids). Added in
   // v0.29.0 (feature waf-v2).
   repeated WafExclusion exclusions = 6;
+  // Absent for inheritance. Requires the exact catalog capability.
+  WafCategoryPolicy category_policy = 7;
+}
+
+// WafCategoryPolicy selects inbound detections from a pinned CRS catalog.
+message WafCategoryPolicy {
+  string catalog_version = 1;
+  // Unique categories in ascending ASCII order.
+  repeated WafCategoryOverride overrides = 2;
+}
+
+// WafCategoryOverride affects one category without changing site defaults.
+message WafCategoryOverride {
+  string category = 1;
+  // standard (PL1), strict (PL1+2), observe (site PL, log without scoring).
+  string mode = 2;
 }
 
 // WafExclusion removes CRS rules for the requests of a path, or only some of
@@ -1196,14 +1257,14 @@ message SiteProtection {
   // answers within 600 seconds; 0 off, else 3-100.
   uint32 failure_threshold = 10;
   uint32 failure_ban_seconds = 11;
-  // Third-party widget of the interactive challenge (level 4); unset means
+  // Provider of the interactive challenge (level 4); unset means
   // the built-in image captcha. Added in v1.9.0 (feature
   // challenge-v3).
   ChallengeProvider interactive = 12;
 }
 
-// ChallengeProvider is a third-party CAPTCHA widget of a site's interactive
-// challenge. The secret travels as an OriginCredential (access_key_id
+// ChallengeProvider configures an interactive challenge. For third-party
+// widgets the secret travels as an OriginCredential (access_key_id
 // empty, secret_access_key a JSON document of the kind's secret fields) and
 // never in NodeConfig; the agent verifies answers with the provider. When
 // the provider cannot be reached (timeout, network or server error) or the
@@ -1211,7 +1272,7 @@ message SiteProtection {
 // instead, so that visitors are never locked out.
 message ChallengeProvider {
   // turnstile, recaptcha_v2, recaptcha_v3, recaptcha_enterprise, tencent,
-  // aliyun or geetest; anything else rejects the configuration.
+  // aliyun, geetest or builtin (challenge-v4); reject any other kind.
   string kind = 1;
   // Public key of the widget: the Turnstile or reCAPTCHA site key, the
   // Tencent CaptchaAppId, the Alibaba Cloud SceneId or the GeeTest
@@ -1229,6 +1290,12 @@ message ChallengeProvider {
   // (ap-southeast-1); and the identity prefix of the account.
   string region = 7;
   string prefix = 8;
+  // Only for builtin (challenge-v4): slider, click or rotate. Fields 2-8
+  // must be empty. The original image captcha still omits interactive.
+  string builtin_kind = 9;
+  // Only for builtin: image or pow_high, both level 4. Never substitute a
+  // weaker challenge. Invalid combinations reject the configuration.
+  string alternative = 10;
 }
 
 // ChallengeText is plain text (no control characters, at most 200
@@ -1656,6 +1723,11 @@ message OriginPool {
   // false and no S3 origin in the pool. Connections are reused only by
   // requests with the same trust. Added in v1.3.0 (feature origin-ca-v1).
   OriginTlsTrust tls_trust = 14;
+  // stream-policies-v1. Empty retains normal proxy behaviour. At most 32.
+  // Match the routed host, method and effective path after rewrites, before
+  // cache lookup or body reads. Exact wins, then longest segment prefix.
+  // Internal endpoints, ACME, upgrades and native gRPC take precedence.
+  repeated StreamPolicy stream_policies = 15;
 }
 
 // OriginTlsTrust selects the trust anchors of a pool's HTTPS origins.
@@ -1808,6 +1880,18 @@ message Origin {
   // "PROXY UNKNOWN" or the LOCAL command. Not for S3 origins. Added in
   // v1.6.0 (feature origin-proxy-protocol-v1).
   uint32 proxy_protocol_version = 11;
+  // Native Huawei OBS, mutually exclusive with s3. Requires origin-obs-v1.
+  ObsAuth obs = 12;
+}
+
+// Credentials are delivered separately over mTLS.
+message ObsAuth {
+  string bucket = 1;
+  string region = 2;
+  string prefix = 3;
+  string default_object = 4;
+  string credential_id = 5;
+  uint64 credential_version = 6;
 }
 
 // S3Auth references the credential used to sign requests to an S3-compatible
@@ -1957,13 +2041,17 @@ message TierHop {
   repeated string upper_node_ids = 2;
 }
 
-// TierLatencyTarget is an origin address and port the nodes measure.
+// TierLatencyTarget names a TCP endpoint. Directed targets are leased via ReportStatus only.
 message TierLatencyTarget {
   // [A-Za-z0-9_-]{1,64}.
   string id = 1;
   // Host name or IP literal (the origin's address).
   string host = 2;
   uint32 port = 3;
+  // Empty for an origin. Otherwise the upper node at the tier mTLS port.
+  string upper_node_id = 4;
+  // Opaque measurement scope, echoed by tier-path-v1 agents.
+  string plan_version = 5;
 }
 
 // Extension is one installed node extension (format
@@ -2057,4 +2145,25 @@ message ExtensionDataItem {
   // Lowercase hex SHA-256 and size of the content.
   string sha256 = 2;
   uint64 size = 3;
+}
+
+// StreamPolicy controls both proxy hops. An unbuffered response cannot
+// use slice, whole-body transformations or delayed compression. Never
+// retry a non-replayable request or splice errors into a started stream.
+message StreamPolicy {
+  // Exact lowercase ASCII host bound to this site.
+  string host = 1;
+  // Exactly one canonical absolute path. A prefix matches itself and
+  // descendants separated by /, with / matching every ordinary path.
+  string path = 2;
+  string path_prefix = 3;
+  repeated string methods = 4;
+  // False is incompatible with any required request body read.
+  bool request_buffering = 5;
+  bool response_buffering = 6;
+  // Mandatory if either buffer is off. Skip all cache reads and writes,
+  // locking, stale, background refresh and tiers.
+  bool bypass_cache = 7;
+  // Idle interval between upstream reads or writes, 15..3600 seconds.
+  uint32 idle_timeout_seconds = 8;
 }

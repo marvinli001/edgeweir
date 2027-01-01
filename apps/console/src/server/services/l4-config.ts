@@ -1,10 +1,12 @@
 import type { L4AppModel } from "@edgeweir/config-compiler";
-import { certificateUnloadable } from "@edgeweir/contract";
+import { certificateUnloadable, type L4RelayPool } from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
 import { L4Protocol, type NodeConfig } from "@edgeweir/proto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { fail } from "../lib/errors";
+import { downAddresses, nodeIpRows } from "./node-addresses";
 import type { Executor } from "./revisions";
+import { TIER_NODE_MAX_SILENCE_MS, tierAddressOf } from "./tiered-cache";
 
 type PoolRow = Pick<typeof schema.clusterPortPool.$inferSelect, "protocol" | "portFrom" | "portTo">;
 
@@ -21,6 +23,29 @@ export function loadPortPools(db: Executor, clusterId: string) {
     .from(schema.clusterPortPool)
     .where(eq(schema.clusterPortPool.clusterId, clusterId))
     .orderBy(asc(schema.clusterPortPool.portFrom), asc(schema.clusterPortPool.protocol));
+}
+
+export async function relayMembers(db: Executor, clusterId: string, pool: L4RelayPool) {
+  const nodes = await db
+    .select()
+    .from(schema.node)
+    .where(and(eq(schema.node.clusterId, clusterId), eq(schema.node.status, "active")))
+    .orderBy(asc(schema.node.id));
+  const ips = await nodeIpRows(db, pool.nodeIds);
+  const down = await downAddresses(db, pool.nodeIds);
+  const peers = nodes.flatMap((n) => {
+    if (
+      !pool.nodeIds.includes(n.id) ||
+      !n.lastSeenAt ||
+      Date.now() - n.lastSeenAt.getTime() > TIER_NODE_MAX_SILENCE_MS
+    )
+      return [];
+    const address = tierAddressOf(
+      (ips.get(n.id) ?? []).filter((ip) => !down.get(n.id)?.has(ip.address)),
+    );
+    return address ? [{ id: n.id, address }] : [];
+  });
+  return { port: pool.port, clientIds: nodes.map((n) => n.id), peers };
 }
 
 /** Every layer-4 application of a cluster with its origins, as the compiler takes them. */
@@ -41,7 +66,24 @@ export async function loadL4AppModels(db: Executor, clusterId: string): Promise<
       ),
     )
     .orderBy(asc(schema.l4Origin.position));
+  const pool = apps.some((a) => a.relay)
+    ? (await db.select().from(schema.cluster).where(eq(schema.cluster.id, clusterId)))[0]
+        ?.l4RelayPool
+    : null;
+  const members = pool ? await relayMembers(db, clusterId, pool) : null;
+  if (!pool && apps.some((a) => a.enabled && a.relay))
+    fail("L4_RELAY_INVALID", "missing relay pool");
   return apps.map((app) => ({
+    access: app.access,
+    bandwidth: app.bandwidth,
+    relay:
+      app.relay && members
+        ? {
+            ...members,
+            directAllowed: app.relay.fallback === "directAllowed",
+            peers: members.peers.filter((p) => !app.relay?.nodeId || app.relay.nodeId === p.id),
+          }
+        : undefined,
     id: app.id,
     enabled: app.enabled,
     protocol: app.protocol === "udp" ? "udp" : "tcp",
@@ -132,6 +174,7 @@ export async function restoreL4Apps(
         .from(schema.certificate)
         .where(inArray(schema.certificate.id, certificateIds))
     : [];
+  const live = apps.some((a) => a.relay) ? await loadL4AppModels(tx, clusterId) : [];
   const restored: NodeConfig["l4Apps"] = [];
   for (const app of apps) {
     const row = current.find((c) => c.id === app.id);
@@ -151,7 +194,23 @@ export async function restoreL4Apps(
     // As for sites: an operator's rollback ships no certificate nodes cannot load.
     if (opts.strict && row?.enabled && certificate && certificateUnloadable(certificate))
       fail("ROLLBACK_RESOURCE_UNAVAILABLE", "rollback certificate cannot be loaded by nodes");
-    if (available && row.enabled) restored.push(app);
+    if (available && row.enabled) {
+      if (app.relay) {
+        const currentRelay = live.find((a) => a.id === app.id)?.relay;
+        if (!currentRelay) {
+          if (opts.strict) fail("ROLLBACK_RESOURCE_UNAVAILABLE", "relay removed");
+          continue;
+        }
+        app.relay.port = currentRelay.port;
+        app.relay.clientIds = currentRelay.clientIds;
+        app.relay.peers = app.relay.peers.filter((p) => {
+          const peer = currentRelay.peers.find((v) => v.id === p.id);
+          if (peer) p.address = peer.address;
+          return !!peer;
+        });
+      }
+      restored.push(app);
+    }
   }
   return restored;
 }

@@ -17,6 +17,7 @@ export function useSaveSite(siteId: string) {
   const queryClient = useQueryClient();
   const update = useMutation({
     ...orpc.sites.update.mutationOptions(),
+    gcTime: 0,
     meta: { invalidates: [orpc.sites.key()] },
   });
   const [error, setError] = React.useState<string | null>(null);
@@ -36,6 +37,8 @@ export function useSaveSite(siteId: string) {
     } catch (err) {
       setError(errorMessage(err));
       return false;
+    } finally {
+      if (patch.origins?.some((o) => o.obs)) update.reset();
     }
   };
   return { save, error, pending: update.isPending };

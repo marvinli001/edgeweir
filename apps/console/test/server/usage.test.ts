@@ -463,7 +463,7 @@ describe("recomputable 5-minute usage", async () => {
     await ingestStatsBatch(ctx.db, nodeA, 900n, [], undefined, undefined, payload);
     await ingestStatsBatch(ctx.db, nodeA, 900n, [], undefined, undefined, payload);
     await ingestStatsBatch(ctx.db, nodeB, 900n, [], undefined, undefined, [
-      { ...point, bytesSent: 1000, bytesReceived: 500 },
+      { ...point, bytesSent: 1000, bytesReceived: 500, relayBytes: 50000 },
     ]);
     const all = await admin.usage.changes({ afterSeq: "0", includeL4: "true" });
     const row = all.items.find((r) => r.siteId === appId);

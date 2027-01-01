@@ -53,6 +53,9 @@ export const ORIGIN_STATS_FEATURE = "origin-stats-v1";
  * (ReportStatsV2Request.l4_stats).
  */
 export const L4_FEATURE = "l4-v1";
+export const L4_ACCESS = "l4-access-v1";
+export const L4_BANDWIDTH = { tcp: "l4-bandwidth-tcp-v1", udp: "l4-bandwidth-udp-v1" } as const;
+export const L4_RELAY = { tcp: "l4-relay-tcp-v1", udp: "l4-relay-udp-v1" } as const;
 /**
  * cache-zone-v1: per-node cache zone sizes (CacheZone.node_sizes, required
  * by configurations where a node has its own size) and the cache usage in
@@ -129,3 +132,19 @@ export const NODE_DECOMMISSION_FEATURE = "decommission-v1";
  * while an active node of its cluster lacks it.
  */
 export const AI_CRAWLERS_FEATURE = "ai-crawlers-v1";
+
+/** Advertised only with the matching installed inbound rules and transaction support. */
+export const WAF_CATEGORY_FEATURE = "waf-categories-crs-4-29-0-v1";
+export const WAF_OBSERVE_FEATURE = "waf-observe-crs-4-29-0-v1";
+
+export const OBS_FEATURE = "origin-obs-v1";
+export const STREAM_POLICIES_FEATURE = "stream-policies-v1";
+export const JA3_FEATURE = "ja3-v1";
+
+/** All three local puzzles, same-level alternatives and wrong-answer-only penalties. */
+export const CHALLENGE_V4_FEATURE = "challenge-v4";
+export const BUILTIN_CHALLENGE_FEATURES = [
+  "challenge-v1",
+  "challenge-v3",
+  CHALLENGE_V4_FEATURE,
+] as const;

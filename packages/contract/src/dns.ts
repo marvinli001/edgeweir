@@ -8,7 +8,7 @@ import {
   dnsProviderCatalog,
   dnsProviderIds,
 } from "./dns-providers";
-import { domainName, isoDateTime, uuid } from "./schemas";
+import { domainName, isoDateTime, MAX_ADDRESSES_PER_NODE, uuid } from "./schemas";
 
 const zoneName = domainName.refine((name) => !name.startsWith("*."));
 const dnsProviderKind = z.enum(dnsProviderIds);
@@ -35,7 +35,16 @@ export const dnsLine = z
     name: dnsLineName,
     nodeGroupId: uuid,
     overrides: z
-      .array(z.object({ nodeId: uuid, addresses: z.array(ipAddress).min(1).max(8) }))
+      .array(
+        z.object({
+          nodeId: uuid,
+          addresses: z
+            .array(ipAddress)
+            .min(1)
+            .max(MAX_ADDRESSES_PER_NODE)
+            .refine((items) => new Set(items).size === items.length),
+        }),
+      )
       .max(1000)
       .default([]),
     /** The resolution line on which `<all>.<domain>` answers with this line's addresses. */
@@ -204,6 +213,7 @@ const dnsProviderDto = z.object({
 });
 const clusterParam = z.object({ clusterId: uuid });
 const bindingState = z.object({
+  plannedRecords: z.array(record),
   binding: dnsBinding,
   revision: revision.nullable(),
   /** The target revision is written and read back. */

@@ -1,0 +1,2 @@
+ALTER TABLE "challenge_provider" ADD COLUMN "builtin_kind" text DEFAULT 'image' NOT NULL;--> statement-breakpoint
+ALTER TABLE "challenge_provider" ADD COLUMN "alternative" text DEFAULT 'pow_high' NOT NULL;

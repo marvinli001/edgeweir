@@ -1,3 +1,4 @@
+import { JA3_PATTERN } from "@edgeweir/rule-engine";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { parseCidr } from "./addresses";
@@ -73,7 +74,21 @@ const cidrFilter = z
   .max(64)
   .refine((text) => text === "" || parseCidr(text) !== null, { message: "invalid CIDR" });
 
+export const JA3_STATES = [
+  "present",
+  "notApplicable",
+  "unsupported",
+  "incomplete",
+  "disabled",
+] as const;
+export { JA3_PATTERN };
+
+const digest = z.string().regex(JA3_PATTERN);
+const ja3State = z.enum(JA3_STATES);
+
 export const logQuery = z.object({
+  ja3: digest.optional(),
+  ja3State: ja3State.optional(),
   siteId: z.uuid(),
   from: z.iso.datetime(),
   to: z.iso.datetime(),
@@ -135,6 +150,8 @@ export const logEntry = z.object({
   sampleRate: z.number(),
   /** JA4 TLS client fingerprint; empty unless the site records it. */
   ja4: z.string().default(""),
+  ja3: digest.nullable().default(null),
+  ja3State: ja3State.default("disabled"),
   /** OWASP CRS rules the request matched (at most 16, ascending). */
   wafRuleIds: z.array(z.number().int()).default([]),
   /** CRS blocked the request (block mode, anomaly score at or above the threshold). */
@@ -205,6 +222,8 @@ const logSettings = z.object({
   logHeaders: z.array(z.string()),
   /** Lines carry the connection's peer address when it differs from the client's. */
   logPeer: z.boolean(),
+  logJa3: z.boolean(),
+  aggregateJa3: z.boolean(),
 });
 export type LogSettings = z.infer<typeof logSettings>;
 const logSettingsInput = z.object({
@@ -215,6 +234,8 @@ const logSettingsInput = z.object({
   logQuery: z.boolean().optional(),
   logHeaders: logHeaders.optional(),
   logPeer: z.boolean().optional(),
+  logJa3: z.boolean().optional(),
+  aggregateJa3: z.boolean().optional(),
 });
 export type LogSettingsInput = z.infer<typeof logSettingsInput>;
 

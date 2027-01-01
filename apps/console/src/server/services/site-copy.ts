@@ -31,6 +31,7 @@ import { readCacheKey } from "../lib/cache-key";
 import type { MasterKey } from "../lib/envelope";
 import { fail } from "../lib/errors";
 import { readImageConvert } from "../lib/image-convert";
+import { lockProtectionSettings } from "../lib/locks";
 import { readMarkdown } from "../lib/markdown";
 import { assertGeoFeatures } from "../lib/node-features";
 import { readActiveHealthCheck, readSessionAffinity } from "../lib/pool-settings";
@@ -54,6 +55,7 @@ import {
   assertDomainsFree,
   assertOriginProtection,
   CACHE_RULE_FIELDS,
+  checkObsPool,
   findSite,
   s3SecretBinding,
   setNewSiteTags,
@@ -68,6 +70,7 @@ interface CopyContext {
   masterKey: MasterKey;
   /** Planning for a new site (cloneSite): settings that need a certificate are turned off. */
   clone?: boolean;
+  bindStreamDomains?: boolean;
 }
 
 /**
@@ -203,6 +206,7 @@ interface AuthRuleValue {
 }
 
 const WAF_COLUMNS = {
+  categoryPolicy: null as unknown,
   mode: WAF_DEFAULTS.mode as string,
   paranoiaLevel: WAF_DEFAULTS.paranoiaLevel as number,
   anomalyThreshold: WAF_DEFAULTS.anomalyThreshold as number,
@@ -282,6 +286,7 @@ const POOL_COLUMNS = [
   "clientCertificate",
 ] as const satisfies readonly (keyof typeof schema.originPool.$inferSelect)[];
 type PoolValue = Pick<typeof schema.originPool.$inferSelect, (typeof POOL_COLUMNS)[number]> & {
+  streamPolicies?: unknown[];
   websocket: boolean;
 };
 
@@ -498,7 +503,7 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
       return columnsOf(WAF_COLUMNS, row);
     },
     async write(tx, target, value) {
-      await storeSiteWaf(tx, target.id, value as Parameters<typeof storeSiteWaf>[2]);
+      await storeSiteWaf(tx, target, value as Parameters<typeof storeSiteWaf>[2]);
     },
   }),
   protection: part<ProtectionValue>({
@@ -596,7 +601,7 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
     count: (rules) => rules.length,
   }),
   originSettings: part<PoolValue>({
-    async read(db, site) {
+    async read(db, site, ctx) {
       const pool = await poolOf(db, site.id);
       const defaults = {
         policy: "weighted_random",
@@ -624,6 +629,7 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
         activeHealthCheck: readActiveHealthCheck(value.activeHealthCheck),
         sessionAffinity: readSessionAffinity(value.sessionAffinity),
         websocket: site.websocket,
+        ...(ctx.bindStreamDomains ? { streamPolicies: pool?.streamPolicies ?? [] } : {}),
       };
     },
     async write(tx, target, value, ctx) {
@@ -631,6 +637,7 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
       const pool = await sitePool(tx, target.id);
       await tx.update(schema.originPool).set(columns).where(eq(schema.originPool.id, pool.id));
       await tx.update(schema.site).set({ websocket }).where(eq(schema.site.id, target.id));
+      await checkObsPool(tx, await sitePool(tx, target.id));
       // The origins stay the target's: an S3 origin there rules out the Origin CA.
       const s3 = await tx
         .select({ id: schema.origin.id })
@@ -656,6 +663,8 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
     logQuery: boolean;
     logHeaders: string[];
     logPeer: boolean;
+    logJa3: boolean;
+    aggregateJa3: boolean;
     logJa4: boolean;
   }>({
     async read(db, site) {
@@ -665,6 +674,8 @@ export const COPY_PARTS: Record<SiteCopyPart, Part<unknown>> = {
         logQuery: site.logQuery,
         logHeaders: site.logHeaders,
         logPeer: site.logPeer,
+        logJa3: site.logJa3,
+        aggregateJa3: site.aggregateJa3,
         logJa4: (await protectionRow(db, site.id))?.logJa4 ?? false,
       };
     },
@@ -747,7 +758,7 @@ async function readSource(
  * earlier part may have written the same row), planned and written when it
  * differs. Returns how each part changes.
  */
-async function applyParts(
+export async function applyParts(
   tx: Tx,
   siteId: string,
   values: Map<SiteCopyPart, unknown>,
@@ -953,6 +964,7 @@ async function cloneOrigins(tx: Tx, source: SiteRow, cloneId: string, masterKey:
     .from(schema.origin)
     .where(eq(schema.origin.poolId, sourcePool.id))
     .orderBy(asc(schema.origin.createdAt), asc(schema.origin.id));
+  if (origins.some((o) => o.obs || o.obsSecretEnvelope)) fail("OBS_INVALID", "Cannot clone an OBS credential");
   // As creating a site: the allow list may have narrowed since the source's origins were saved.
   await assertOriginsAllowed(tx, origins);
   const base = Date.now();
@@ -998,6 +1010,7 @@ export async function cloneSite(
   const domains = normalizeDomains(input.domains);
   const name = input.name ?? (input.domains[0] ?? "").slice(0, 100);
   return db.transaction(async (tx) => {
+    await lockProtectionSettings(tx, "shared");
     // The source stays until the clone is written.
     if (!(await shareSites(tx, [input.id])).has(input.id)) fail("SITE_NOT_FOUND", "site not found");
     const source = await findSite(tx, input.id);

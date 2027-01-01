@@ -27,13 +27,19 @@ import {
   acmeAccountsContract,
   acmeDirectoryInput,
   acmeDirectorySetting,
+  certificateBatchesContract,
   certificatesContract,
   dnsCredentialsContract,
   httpsContract,
 } from "./certificates";
 import { connectionLimitProcedures } from "./connection-limits";
+import { defenseContract } from "./defense";
 import { demoProcedures } from "./demo";
 import { developmentModeContract } from "./development-mode";
+import { diagnosticProcedures } from "./diagnostics";
+
+export * from "./diagnostics";
+
 import { dnsContract } from "./dns";
 import { edgeProcedures } from "./edge";
 import { errorPagesContract, maintenanceContract, platformErrorPages } from "./error-pages";
@@ -74,7 +80,9 @@ import {
   siteTagsContract,
   siteTagsInput,
 } from "./site-tags";
+import { siteTemplatesContract } from "./site-templates";
 import { sshInstallsContract } from "./ssh-install";
+import { streamPolicies, streamPreview, streamRequest } from "./stream-policies";
 import { tieredCacheContract } from "./tiered-cache";
 import { cnamePrefixInput, cnamePrefixState, unknownHostProcedures } from "./unknown-hosts";
 import { usageContract, usageSettings } from "./usage";
@@ -92,6 +100,7 @@ export * from "./bootstrap";
 export * from "./bulk-redirects";
 export * from "./certificates";
 export * from "./connection-limits";
+export * from "./defense";
 export * from "./domains";
 export * from "./error-pages";
 export * from "./errors";
@@ -113,6 +122,8 @@ export * from "./s3-presets";
 export * from "./schemas";
 export * from "./site-copy";
 export * from "./site-tags";
+export * from "./site-templates";
+export * from "./stream-policies";
 export * from "./tiered-cache";
 export * from "./unknown-hosts";
 export * from "./waf";
@@ -148,6 +159,7 @@ export const contract = {
   bulkRedirects: bulkRedirectsContract,
   /** Tags of sites: the console's own grouping (nodes never see them). */
   siteTags: siteTagsContract,
+  siteTemplates: siteTemplatesContract,
   /** Rules that apply to every site. */
   platformRules: platformRulesContract,
   ipLists: ipListsContract,
@@ -172,6 +184,7 @@ export const contract = {
   /** A site's usage protection: limits on bytes sent, requests and bandwidth. */
   usageGuard: usageGuardContract,
   /** A site's automatic mitigation: CC escalation turns on Under Attack for a while. */
+  defense: defenseContract,
   autoMitigation: autoMitigationContract,
   /** A site's access authentication: Basic, forward authentication and signed URLs. */
   authRules: authRulesContract,
@@ -191,6 +204,7 @@ export const contract = {
   /** What the console knows about an address: lists, bans and client address settings. */
   ipCheck: ipCheckContract,
   certificates: certificatesContract,
+  certificateBatches: certificateBatchesContract,
   acmeAccounts: acmeAccountsContract,
   /** The origin client CA and the clusters' certificates nodes present to origins (origin mutual TLS). */
   originClientCa: originClientCaContract,
@@ -491,7 +505,7 @@ export const contract = {
       .input(nodeProbeInput)
       .output(s.node),
     /**
-     * Scheduling addresses with levels (0 primary, 1-2 backups); DNS and probes
+     * Scheduling addresses with levels (0 primary, up to 10 backup levels); DNS and probes
      * use them instead of the addresses the node reports. Empty clears them.
      */
     setAddresses: oc
@@ -510,6 +524,28 @@ export const contract = {
     ...nodeLogsContract,
   },
   sites: {
+    verifyObs: oc
+      .route({ method: "POST", path: "/sites/{id}/origins/{originId}/verify-obs", tags: ["sites"] })
+      .input(z.strictObject({ id: s.uuid, originId: s.uuid }))
+      .output(
+        z.object({
+          status: z.number().int(),
+          result: z.enum([
+            "ok",
+            "denied",
+            "missing",
+            "region",
+            "clock",
+            "expired",
+            "redirect",
+            "unavailable",
+          ]),
+        }),
+      ),
+    previewStreamPolicies: oc
+      .route({ method: "POST", path: "/sites/{id}/stream-policies/preview", tags: ["sites"] })
+      .input(z.strictObject({ id: s.uuid, streamPolicies, request: streamRequest.optional() }))
+      .output(streamPreview),
     list: oc
       .route({ method: "GET", path: "/sites", tags: ["sites"] })
       .input(s.siteListInput)
@@ -556,6 +592,7 @@ export const contract = {
       .route({ method: "PUT", path: "/sites/{id}/enabled", tags: ["sites"] })
       .input(s.siteSetEnabledInput)
       .output(s.siteMutationResult),
+    ...diagnosticProcedures,
     /**
      * Whether the site is ready to serve: where its domains point compared
      * with the cluster's edge addresses (looked up now, which can take
@@ -815,14 +852,21 @@ export const installerCredentialProcedures: ReadonlySet<string> = new Set([
  * Everything else, including procedures added later, is reachable.
  */
 const mcpForbiddenGroups: ReadonlySet<string> = new Set([
+  "siteTemplates",
+  "certificateBatches",
   "accessKeys",
   "serviceAccounts",
   "mcp",
   "extensionKeys",
 ]);
 const mcpForbiddenProcedures: ReadonlySet<string> = new Set([
+  "sites.verifyObs",
   ...oneTimeSecretProcedures,
   ...installerCredentialProcedures,
+  "sites.diagnose",
+  "sites.diagnostic",
+  "sites.cancelDiagnostic",
+  "rules.simulate",
   "settings.loginAllowList",
   "settings.setLoginAllowList",
   "settings.demo",
@@ -844,6 +888,7 @@ export * from "./development-mode";
 export * from "./dns";
 export * from "./dns-providers";
 export * from "./edge";
+export { type NetworkPolicy, networkPolicy } from "./key-network-policy";
 export * from "./l4";
 export * from "./login-allow-list";
 export * from "./mcp";

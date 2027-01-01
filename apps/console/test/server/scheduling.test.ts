@@ -658,4 +658,69 @@ describe("scheduling", async () => {
     expect(await allEdge()).not.toContain("8.8.1.3");
     await admin.scheduling.delete({ id: rule.id });
   });
+
+  it("keeps healthy A on primary while AAAA skips to 3 and a rule advances it to 4", async () => {
+    nextHour();
+    const id = node("n1");
+    const cluster = await admin.clusters.get({ id: clusterId });
+    await admin.clusters.update({
+      id: clusterId,
+      maxBackupLevel: 7,
+      expectedAddressPolicyVersion: cluster.addressPolicyVersion,
+    });
+    await admin.nodes.setAddresses({
+      id,
+      expectedAddressesVersion: (await admin.nodes.get({ id })).addressesVersion,
+      addresses: [
+        { address: "8.8.10.1", level: 0 },
+        { address: "8.8.10.7", level: 7 },
+        { address: "fd00::1", level: 0 },
+        { address: "fd00::3", level: 3 },
+        { address: "fd00::4", level: 4 },
+      ],
+    });
+    const round = async (lost: number) => {
+      await report("p1", "n1", "fd00::1", lost);
+      await evaluate();
+    };
+    const v6 = async () =>
+      (await published())
+        .filter((r) => r.name === "main.edge" && r.type === "AAAA")
+        .map((r) => r.data);
+    await round(4);
+    tick(15);
+    await round(0);
+    tick(20);
+    await round(4);
+    expect(await v6()).toEqual(["fd00::1"]);
+    tick(30);
+    await round(4);
+    expect(await v6()).toEqual(["fd00::3"]);
+    expect(await allEdge()).toContain("8.8.10.1");
+    const prior = (await revisions())[0]?.revision;
+    await round(4);
+    expect((await revisions())[0]?.revision).toBe(prior);
+    const rule = await admin.scheduling.create({
+      clusterId,
+      name: "advance family",
+      conditions: [{ metric: "memory_percent", comparator: "ge", threshold: 50 }],
+      action: "backup_ip",
+      holdSeconds: 0,
+      recoverSeconds: 0,
+    });
+    await metrics("n1", { memory: 75 });
+    await round(4);
+    expect(await v6()).toEqual(["fd00::4"]);
+    expect(await allEdge()).toContain("8.8.10.7");
+    await admin.scheduling.delete({ id: rule.id });
+    await round(0);
+    tick(60);
+    await round(0);
+    expect(await v6()).toEqual(["fd00::1"]);
+    expect(
+      (await audits("node.address_health")).some((r) =>
+        JSON.stringify(r.metadata).includes("fd00::1"),
+      ),
+    ).toBe(true);
+  });
 });

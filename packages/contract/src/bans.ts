@@ -25,7 +25,7 @@ export const AUTO_BAN_REASONS = ["cc_ip_rate", "unknown_host_scan", "challenge_f
 export const RULE_BAN_REASONS = ["waf_rule", "rate_limit"] as const;
 
 const banScope = z.enum(["platform", "site"]);
-const banSource = z.enum(["manual", "auto", "rule"]);
+const banSource = z.enum(["manual", "auto", "rule", "defense"]);
 const manualBanReason = z.enum(MANUAL_BAN_REASONS);
 const banReason = z.enum([...MANUAL_BAN_REASONS, ...AUTO_BAN_REASONS, ...RULE_BAN_REASONS]);
 

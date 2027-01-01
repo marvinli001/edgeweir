@@ -14,6 +14,7 @@ import { generateCa } from "../../src/server/pki/ca";
 import { caKeyBinding, loadOrCreateNodeCa, NODE_CA_ID } from "../../src/server/pki/store";
 import { ACME_DIRECTORY_KEY, acmeDirectoryBinding } from "../../src/server/services/acme-directory";
 import { BOOTSTRAP_BINDING, BOOTSTRAP_KEY } from "../../src/server/services/bootstrap";
+import { orderBinding } from "../../src/server/services/certificate-worker";
 import {
   acmeAccountBinding,
   certificateAccountBinding,
@@ -44,6 +45,7 @@ import {
   SMTP_KEY,
   smtpBinding,
 } from "../../src/server/services/notification-delivery";
+import { obsSecretBinding } from "../../src/server/services/obs";
 import { originClientKeyBinding } from "../../src/server/services/origin-pki";
 import { sessionTicketKeyBinding } from "../../src/server/services/session-ticket-keys";
 import {
@@ -161,6 +163,18 @@ describe("master key rotation", () => {
       challengeProvider: crypto.randomUUID(),
       probeSource: crypto.randomUUID(),
     };
+    const [pool] = await db
+      .insert(schema.originPool)
+      .values({ siteId: site?.id ?? "" })
+      .returning();
+    const originId = crypto.randomUUID();
+    await db.insert(schema.origin).values({
+      id: originId,
+      poolId: pool?.id ?? "",
+      address: "obs.test",
+      port: 443,
+      obsSecretEnvelope: seal(obsSecretBinding(originId)),
+    });
     await db.insert(schema.originCredential).values({
       id: ids.credential,
       siteId: site?.id ?? "",
@@ -229,6 +243,7 @@ describe("master key rotation", () => {
         source: "acme",
         privateKeyEnvelope: seal(certificateKeyBinding(ids.certificate)),
         accountEnvelope: seal(certificateAccountBinding(ids.certificate)),
+        orderEnvelope: seal(orderBinding(ids.certificate)),
       },
       // Not issued yet: no envelopes, nothing to do.
       { id: ids.empty, name: "pending", source: "acme" },

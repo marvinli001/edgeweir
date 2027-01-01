@@ -1,6 +1,6 @@
 # 错误码
 
-API 错误响应格式、通用代码、全部 245 个接口错误码与配置版本原因码。
+API 错误响应格式、通用代码、全部 250 个接口错误码与配置版本原因码。
 
 ## 错误响应
 
@@ -68,6 +68,7 @@ oRPC 与 HTTP 层的代码，不在接口错误码表中。
 
 | 代码 | 状态 | `data` | 文案 | 触发条件 |
 | --- | --- | --- | --- | --- |
+| `KEY_POLICY_CONFLICT` | 409 | — | 密钥策略已变化 | 重新获取密钥版本再编辑 |
 | `ACCESS_KEY_NOT_FOUND` | 404 | — | 密钥不存在 | 修改或吊销的 AccessKey 不存在 |
 | `ACCESS_KEY_READ_ONLY` | 403 | — | 此密钥只有只读权限 | 只读 AccessKey 调用 `GET` 与 `rules.validate` 以外的过程 |
 | `ACCESS_KEY_REVOKED` | 409 | — | 密钥已吊销 | 修改已吊销的 AccessKey |
@@ -263,6 +264,11 @@ oRPC 与 HTTP 层的代码，不在接口错误码表中。
 
 | 代码 | 状态 | `data` | 文案 | 触发条件 |
 | --- | --- | --- | --- | --- |
+| `DIAGNOSTIC_TIMEOUT` | 503 | — | 读取诊断快照超时，请稍后重试 | 首次读取超过 3 秒 |
+| `DIAGNOSTIC_BUSY` | 409 | — | 此主机已有诊断在运行 | 等待同站同主机的任务结束 |
+| `DIAGNOSTIC_CHANGED` | 409 | — | 探测目标已变更或确认已过期，请重新诊断 | 重新预览并确认目标 |
+| `DIAGNOSTIC_RATE_LIMITED` | 429 | — | 每分钟最多诊断 5 次 | 稍后重试 |
+| `DIAGNOSTIC_NOT_FOUND` | 404 | — | 主机未匹配本站或记录已失效 | 检查网站、域名归属和有效期 |
 | `SITE_NOT_FOUND` | 404 | — | 网站不存在 | 网站不存在 |
 | `CACHE_RULE_PRIORITY_DUPLICATE` | 400 | `priority` | 两条缓存规则的优先级都是 {priority} | 两条缓存规则的优先级相同 |
 | `SITE_DISABLED` | 409 | — | 网站已停用 | 对停用的网站清缓存或预热 |

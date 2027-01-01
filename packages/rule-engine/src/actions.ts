@@ -43,7 +43,7 @@ export const actionPhases: Record<string, readonly Phase[]> = {
 };
 
 /** Keys a rate_limit rule counts by, besides one request header. */
-export const rateLimitKeys = ["ip.src", "http.host", "tls.ja4"] as const;
+export const rateLimitKeys = ["ip.src", "http.host", "tls.ja4", "tls.ja3"] as const;
 export function isRateLimitKey(key: string): boolean {
   return (
     (rateLimitKeys as readonly string[]).includes(key) ||

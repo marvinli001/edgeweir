@@ -928,12 +928,14 @@ const banSettings: BanSettings = { maxTotal: 20_000, shareAutoBans: true };
 /** The global interactive provider: Tencent Cloud Captcha with its secrets saved. */
 export const globalProvider: ChallengeProvider = {
   ...CHALLENGE_PROVIDER_DEFAULTS,
+  interactive: undefined,
   kind: "tencent",
   siteKey: "190012345",
   secretSet: true,
   updatedAt: ago(6 * DAY),
 };
 const protectionSettings: ProtectionSettingsView = {
+  challengeV4Available: true,
   underAttack: false,
   underAttackChallenge: "managed",
   eventRetentionDays: 90,

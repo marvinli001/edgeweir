@@ -26,11 +26,13 @@ export interface RequestContext {
   app: AppContext;
   headers: Headers;
   ip: string;
+  keyIp?: string;
   userAgent: string;
   /** Forwarding headers came from a peer outside EDGEWEIR_TRUSTED_PROXIES (and were ignored). */
   untrustedForwarding?: boolean;
   /** The account of the request's AccessKey (set by `os`). */
   accessKeyUser?: SessionUser;
+  accessKeyId?: string;
   /** Set when the request authenticated with a service account key. */
   serviceAccount?: ServicePrincipal;
   /**
@@ -74,6 +76,9 @@ function refuseStoredSecret(context: RequestContext, path: readonly string[]) {
 /** POST procedures that change nothing: read-only callers may use them. */
 const READ_ONLY_POSTS: ReadonlySet<string> = new Set([
   "rules.validate",
+  "siteTemplates.exportSnapshot",
+  "siteTemplates.preview",
+  "rules.simulate",
   "apiSecurity.importOpenApi",
 ]);
 
@@ -110,7 +115,7 @@ export const os = implementation.use(async ({ context, next, procedure, path }) 
   if (!apiKey) return next();
   if (isServiceAccountKey(apiKey)) {
     // Service accounts reach only the procedures listed with a scope in the contract.
-    const principal = await authenticateServiceAccountKey(context.app.db, apiKey);
+    const principal = await authenticateServiceAccountKey(context.app.db, apiKey, context.ip);
     if (!principal) throw new ORPCError("UNAUTHORIZED", { message: "invalid credentials" });
     const access = serviceAccountScopeFor(path.join("."));
     if (!access.allowed)
@@ -121,14 +126,16 @@ export const os = implementation.use(async ({ context, next, procedure, path }) 
     return next({ context: { serviceAccount: principal } });
   }
   // AccessKeys: one lookup of the key and its account, the key's request limit (429 over it).
-  const found = await authenticateAccessKey(context.app, apiKey);
+  const found = await authenticateAccessKey(context.app, apiKey, context.ip);
   if (!found) throw new ORPCError("UNAUTHORIZED", { message: "invalid credentials" });
   const method = procedure["~orpc"].route.method ?? "POST";
+  if (found.restricted && path.join(".") === "serviceAccounts.createKey")
+    fail("ACCESS_KEY_SESSION_REQUIRED", "sign in to issue a service account key");
   if (keyScope(found.key.permissions) === "read" && !readOnlyAllowed(method, path))
     fail("ACCESS_KEY_READ_ONLY", "access key is read only");
   refuseStoredSecret(context, path);
   // The account's row, as better-auth's session carries it.
-  return next({ context: { accessKeyUser: found.user as SessionUser } });
+  return next({ context: { accessKeyUser: found.user as SessionUser, accessKeyId: found.key.id } });
 });
 
 /**
@@ -192,11 +199,19 @@ export const authed = os.use(async ({ context, next, procedure, path }) => {
   const actor: Actor = {
     type: context.headers.has(API_KEY_HEADER) ? "api_key" : "user",
     id: user.id,
+    keyId: context.accessKeyId,
     name: user.name,
     ip: context.ip,
     userAgent: context.userAgent,
   };
-  return next({ context: { user, actor, demo } });
+  try {
+    return await next({ context: { user, actor, demo } });
+  } catch (error) {
+    // Template validation issues may echo private input in unknown keys and record paths.
+    if (path[0] === "siteTemplates" && error instanceof ORPCError && error.code === "BAD_REQUEST")
+      throw new ORPCError("BAD_REQUEST", { message: "invalid template input" });
+    throw error;
+  }
 });
 
 /** The caller as the login allow list sees it. */

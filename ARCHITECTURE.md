@@ -109,11 +109,13 @@
 | --- | --- | --- |
 | `/api/auth/*` | 邮箱与密码、TOTP、备用码、passkey | 只放行 `lib/auth.ts` 中 `AUTH_HTTP_ROUTES` 列出的方法与路径（会话、登录、登出、改密码、两步验证、passkey），其余 404；请求中的 `x-api-key` 被丢弃；关闭公开注册，唯一的账号由初始化向导创建；密码至少 12 位 |
 | `/rpc/*` | 会话 cookie + `x-csrf-token` | 请求中的 `x-api-key` 被丢弃 |
-| `/api/v1/*` | `x-api-key`（AccessKey 或服务账号 key） | cookie 被丢弃；AccessKey 以账号本人身份执行，权限与会话相同；只读 AccessKey 只能调用 GET 过程与 `rules.validate`；服务账号只能调用 `serviceAccountProcedures` 列出且 scope 允许的过程 |
+| `/api/v1/*` | `x-api-key`（AccessKey 或服务账号 key） | cookie 被丢弃；AccessKey 以账号本人身份执行，受权限范围与仅会话操作的限制；只读 AccessKey 只能调用 GET 过程与 `rules.validate`；服务账号只能调用 `serviceAccountProcedures` 列出且 scope 允许的过程 |
 | `:8443` | 客户端证书 | 见 [节点通道](#节点通道) |
 | `/node-channel` | WebSocket 握手不认证；其中的节点通道 TLS 与 `:8443` 相同 | 默认 404；带 `Origin` 头时 403，见 [节点通道](#节点通道) |
 
 端点、OpenAPI 文档与 AccessKey 的细节见 [API 与端点](docs/reference/api.md)。控制台只有一个运营者账号，不分组织与角色：除 `system.status`、`system.setup` 外，所有过程都经 `rpc/base.ts` 的 `authed`（有效会话、启用中的 AccessKey 或服务账号 key）。
+
+API 密钥查询从 PostgreSQL 同时读取当前来源策略，校验通过后才记录使用或访问幂等记录。仅管理会话可编辑策略。事务锁定凭据、核对版本、为受限摘要加 `ip1:` 前缀阻止旧程序命中，并写审计。
 
 客户端 IP（审计日志、登录限速）取 TCP 对端地址；`X-Forwarded-For` 与 `X-Real-IP` 只在对端属于 `EDGEWEIR_TRUSTED_PROXIES` 时采用（`resolveClientIp`）。认证接口的限速计数存在 `rate_limit` 表，多实例共享。经 better-auth 完成的登录与账号变更由 `lib/auth-audit.ts` 的钩子写审计。
 
@@ -197,7 +199,7 @@ IP 封禁（`ip_ban`）不产生 revision，也不经配置金丝雀，经节点
 节点以为 Edgeweir 构建的 OpenResty（`edgeweir-openresty`，可选模块 `edgeweir-openresty-modsecurity`）执行压缩与 CRS，按实际构建上报 `brotli-v1`、`zstd-v1`、`modsecurity-v1`。控制台负责设置、能力门槛与命中统计：
 
 1. 网站的 Brotli、Zstandard 设置与 Gzip 一起保存在 `site.tls_settings`，编译进 `TlsOptions`；只有开启的算法带级别、最小长度与类型（类型排序去重），未开启时内容哈希不变。有启用网站开启时 `required_features` 加 `brotli-v1` / `zstd-v1`。
-2. 网站的 CRS 设置保存在 `site_waf`；模式不为关闭时编译为 `Site.waf`（排除的规则 id 升序去重），`required_features` 加 `modsecurity-v1`。
+2. 网站的 CRS 设置保存在 `site_waf`；模式不为关闭时编译为 `Site.waf`（排除的规则 id 升序去重），`required_features` 加 `modsecurity-v1`。 分类覆盖按分类键排序写入 `SiteWaf.category_policy`（7），空覆盖省略。目录由 `scripts/waf-catalog.mjs` 校验锁定的 CRS 归档后生成。活动节点须同时支持模块和该版目录，观察另需独立计分能力。
 3. 与其他能力相同，引入集群活动节点缺少的能力时，服务账号与后台任务的发布返回 `NODE_CAPABILITY_REQUIRED`，运营者本人可以发布。`sites.features` 按网站给出三项功能能否开启（原因 `nodes`），界面据此禁用开关。回滚按保留的网站重新计算这三项能力。
 4. `ReportStats` 的 `waf_rules`（规则 id → 请求数）按节点、网站、分钟最多保留 50 条（节点只上报命中最多的 20 条），与其他分钟统计一起汇总到小时和天，并写入 ClickHouse `minute_stats` 副本；`waf.topRules` 按时间范围汇总。访问日志保存命中的规则 id（最多 16 个，升序）与 `waf_blocked`（PostgreSQL、ClickHouse、CSV）。「记录」动作的规则同样：`MinuteStats.logged_rules`（proto v0.18.0，节点能力 `rule-log-v1`；规则 id → 请求数，只收 UUID）按节点、网站、分钟最多保留 50 条（节点同样只上报 20 条），存为 `logged_rules`，经同样的汇总与 ClickHouse 副本；`rules.topLogged` 按时间范围汇总并关联规则的当前名称（网站自己的规则与全局规则），同时给出网站所在集群里缺少 `rule-log-v1` 的活动节点数。
 
@@ -485,12 +487,15 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `dns.reconcile` | 每分钟 | 删除到期的旧 CNAME 前缀并发布受影响集群的 DNS；DNS 调度发布与外部记录维护 |
 | `traffic.rollup` | 每分钟 | 流量汇总与清理（含 L4 应用的分钟统计）、用量汇总与保留期清理（随后评估各网站的用量保护，告警有变化时立即触发一次告警扫描）、访问日志分区维护、升级任务到期；一项失败不影响其他各项 |
 | `certificates.sweep` | 每分钟 | 证书签发与续期 |
+| `certificates.batch` | 每分钟 | 首次签发与绑定后的握手核实 |
+| `certificates.ari` | 每分钟 | 独立查询到期的续期窗口 |
 | `tiers.select` | 每分钟 | 重新选择分层缓存的上层，变化时发布 |
 | `maintenance.recompile` | 启动时；`system_setting` 的 `config_recompiled` 与当前标记一致时跳过 | 升级改变了已存数据的编译结果时，为每个集群重新发布一次 revision |
 | `maintenance.check-certificates` | 启动时 | 检查尚未标记的已上传证书，把节点无法加载的（EC 密钥使用显式曲线参数）标记为错误 |
 | `maintenance.link-acme-accounts` | 启动时 | 为证书补上签发所用的 ACME 账户；环境变量时代签发的证书记为自定义 ACME 目录 |
 | `maintenance.prune-revisions` | 每小时第 17 分 | 删除超出保留数量的 revision 与 DNS 版本 |
 | `maintenance.prune-idempotency-keys` | 每小时第 29 分 | 删除过期（超过 24 小时）的幂等键 |
+| `maintenance.diagnostics` | 每分钟及启动时 | 删除到期结果，中断且超时的任务标为未知，不重放 |
 | `maintenance.expire-cache-tasks` | 每小时第 43 分 | 把超期未完成的刷新预热交付记为失败；删除 90 天前的任务（节点仍需补发的刷新保留） |
 | `maintenance.prune-oauth` | 每小时第 47 分 | 删除过期的 MCP 访问令牌、过期或撤销超过 1 天的刷新令牌，以及 30 天内无人授权的 OAuth 客户端 |
 | `maintenance.expire-enrollment-tokens` | 每 30 分钟 | 删除过期或使用超过 7 天的注册 token |
@@ -524,6 +529,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `oauth_client_assertion` | 已用过的 `private_key_jwt` 断言 id（防重放） |
 | `service_account` | 服务账号：名称、scope、启用状态（不能登录） |
 | `service_account_key` | 服务账号 key 的 SHA-256、前缀、最后使用与吊销时间 |
+| `key_network_policy` | 按密钥类型与 ID 保存当前允许网段、策略版本与分原因最近拒绝时间。 |
 | `idempotency_key` | `/api/v1` 写请求的幂等键：调用方、方法、路径、请求体哈希与最终响应，保留 24 小时 |
 | `rate_limit` | 认证接口限速计数 |
 
@@ -555,8 +561,10 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `site_star` | 用户星标 |
 | `hidden_cards` | 用户在概览与网站统计中隐藏的卡片 |
 | `tag` | 网站标签：名称（1–32 字符）与 `key`（NFC 后小写，唯一，不区分大小写去重）；只在控制台使用，不下发节点 |
+| `site_template`、`site_template_version` | 本机模板目录、归档状态与只追加的可移植快照。保存版本不发布站点。 |
+| `site_template_run`、`site_template_item` | 按调用方隔离请求 ID、绑定、原值和结果。每组最多十站，逐站设保存点，回执随集群发布一同提交。撤回时比较改动部件的原值、应用值和当前值。 |
 | `site_tag` | 网站与标签（每个网站最多 10 个） |
-| `origin_pool` | 源站池：超时、keepalive、失败阈值、回源 TLS 校验、回源 HTTP 版本与 gRPC、主动健康检查与会话保持（关闭时保留设置） |
+| `origin_pool` | 源站池：超时、keepalive、失败阈值、回源 TLS 校验、回源 HTTP 版本与 gRPC、流式策略、主动健康检查与会话保持（关闭时保留设置） |
 | `origin` | 源站、所属的源站组（空为默认组）与回源 PROXY protocol 版本 |
 | `origin_credential` | S3 源站密钥，信封加密 |
 | `site_secret` | 网站的其他密钥（PURGE 方法的密钥），信封加密，只经节点通道下发 |
@@ -743,6 +751,18 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | `0095_natural_squirrel_girl` | `site_api_endpoint`；`site.api_security` 保存网站策略，`access_log.api_security` 保存有界检查结果 |
 | `0096_careful_gabe_jones` | `node_minute_stats.ext_counters` 保存节点按分钟上报的扩展计数 |
 | `0097_marvelous_puck` | 新增 `cache_guard`，约束同一网站的请求头和标记组合唯一 |
+| `0098_next_sabra` | `site_diagnostic` 保存诊断证据、有效期与目标快照。删除网站或域名绑定时级联删除。 |
+| `0099_talented_spencer_smythe` | 可空的 `site_waf.category_policy` 保存目录版本及分类覆盖 |
+| `0100_numerous_polaris` | `origin_pool.stream_policies` 保存按主机、路径与方法匹配的流式策略，默认空数组 |
+| `0101_spotty_switch` | 新增 `key_network_policy`，不修改旧密钥和 Better Auth 表结构 |
+| `0102_strange_ink` | 网站 JA3 记录与统计开关、访问日志的可空指纹与状态、按站点保留的有界指纹排名和状态计数 |
+| `0103_bored_zaran` | `challenge_provider` 新增 `builtin_kind` 和 `alternative`。本地新题型要求 `challenge-v4`，仅用 `ChallengeProvider` 字段 9 和 10 指定题型与备用方式，不带凭据。默认图片仍省略 `SiteProtection.interactive` |
+| `0104_rapid_doctor_octopus` | 新增站点模板、版本、任务和逐站回执表，不改现有站点记录。 |
+| `0105_complex_smasher` | 增加集群四层中继池、应用来源和带宽策略、中继配置及独立的分钟诊断计数 |
+| `0106_slippery_pet_avengers` | 新增可空 `origin.obs` 元数据和 `origin.obs_secret_envelope` 密文。AK、SK 和临时令牌绑定源站行、站点和目标。`Origin.obs` 使用字段 12，`OriginCredential.security_token` 使用字段 5。 |
+| `0107_chilly_lily_hollister` | 分层有向探测任务、分族窗口样本与站点决策状态 |
+| `0108_daffy_nuke` | 站点策略与成员代次 `defense_policy`、按节点去重的五秒子桶 `defense_bucket`、兼作事务发件箱的决策与回执 `defense_event` |
+| `0109_many_robin_chapel` | `certificate_batch`, `certificate_batch_item`, `certificate_budget`, `certificate.order_envelope` |
 
 ## 构建产物
 

@@ -197,6 +197,7 @@ DNS 服务商账号、集群 DNS 绑定与记录、DNS 版本与对账、区域�
 | `revision` | [DNS 版本](#dns-版本对象) | 目标版本，或 `null` |
 | `applied` | boolean | 目标版本已写入并读回确认 |
 | `records` | [DNS 记录](#dns-记录对象)[] | 目标版本的记录；没有版本时为 `[]` |
+| `plannedRecords` | [DNS 记录](#dns-记录对象)[] | 有 `blocked` 时为被拦截的计划，否则同 `records`。自动模式下通过 `applied` 判断供应商是否已确认 |
 | `blocked` | object | 被大面积摘除保护拦下的最新版本，或 `null`：[DNS 版本](#dns-版本对象)的字段，另有 `removedRecords`（integer，该版本会移除的地址记录数）、`previousRecords`（integer，目标版本中的地址记录数） |
 
 | 错误 | 状态 | 条件 |
@@ -787,7 +788,7 @@ DNS 服务商账号、集群 DNS 绑定与记录、DNS 版本与对账、区域�
 | --- | --- | --- | --- | --- |
 | `name` | string | 是 | 1–32 位小写字母、数字、`-`，以字母或数字开头和结尾，不能为 `all` | 线路名称，记录名为 `<name>.<domain>` |
 | `nodeGroupId` | uuid | 是 | 本集群的节点组 | 线路的节点组 |
-| `overrides` | `array<object>` | 否 | 至多 1000 个 `{ nodeId, addresses }`，默认 `[]`；`nodeId` 为该节点组的节点，不重复；`addresses` 为 1–8 个 IP 地址（规范化），不能是回环、链路本地、组播、文档等特殊用途地址（私网 `10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`fc00::/7` 除外） | 节点在该线路上使用的地址 |
+| `overrides` | `array<object>` | 否 | 至多 1000 个 `{ nodeId, addresses }`，默认 `[]`；`nodeId` 为该节点组的节点，不重复；`addresses` 为 1–32 个不同的 IP 地址（规范化），不能是回环、链路本地、组播、文档等特殊用途地址（私网 `10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`fc00::/7` 除外） | 节点在该线路上使用的地址 |
 | `resolutionLine` | enum | 否 | `default` / `telecom` / `unicom` / `mobile` / `edu` / `overseas`，默认 `default` | 汇总记录在该解析线路上返回本线路的地址 |
 | `backupNodeGroupIds` | `array<uuid>` | 否 | 至多 4 个本集群的节点组，不重复，不含 `nodeGroupId`，默认 `[]` | 备用节点组 |
 | `minHealthyIps` | integer | 否 | 1–64，默认 `1` | 本线路节点组的健康地址少于此数时，由第一个达到此数的备用节点组应答 |

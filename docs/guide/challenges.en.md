@@ -9,7 +9,7 @@ Make visitors pass a challenge first: by rule, per site or globally (Under Attac
 | Challenge | A verification page the node returns instead of the origin; passing it returns to the original URL. |
 | Level | Strength of a challenge, from low to high: cookie redirect (1), JavaScript (2), non-interactive challenge (3), interactive challenge (4). A pass of level L satisfies every requirement up to L. |
 | Managed challenge | Asks for interaction only when the node finds the visitor suspicious; otherwise passes as a non-interactive challenge. |
-| CAPTCHA provider | The CAPTCHA of the interactive challenge: the built-in image captcha or a third-party provider, per site or global. |
+| CAPTCHA provider | The CAPTCHA of the interactive challenge: a local challenge or a third-party provider, per site or global. |
 | Pass | Signed cookie issued after a challenge, bound to the site, the level, the client network and the User-Agent. |
 | Under Attack | Every GET/HEAD request without a valid pass is challenged first. Turned on per site, or for every site (global Under Attack). |
 | CC mitigation | Per-site policy that escalates automatically: a trigger that holds raises the level by one step, and the level falls one step after a cool-down. |
@@ -160,7 +160,8 @@ With **Challenge failure bans** on, an address (an IPv4 address, the `/64` of an
 
 | Item | Behavior |
 | --- | --- |
-| Counted as a failure | A wrong answer; a challenge token that is invalid, expired or already used |
+| Nodes with `challenge-v4` | Only confirmed wrong answers count. Invalid, expired or reused tokens, reissues after switching nodes, overload and server errors do not count |
+| Older nodes | Wrong answers and invalid, expired or reused tokens may count |
 | Not counted | Addresses on the global allow lists and the site's allow lists, the cluster's trusted proxies |
 | Node capability | `challenge-v2` |
 
@@ -185,11 +186,27 @@ The CAPTCHA of the interactive challenge. **Security → Interactive challenge**
 | --- | --- |
 | Follow global (default) | Uses **Interactive challenge** under **Protection settings → Protection** |
 | Built-in image | No third-party provider |
-| This site's own | The site's own provider and keys |
+| This site's own | A local mode or third-party provider selected for this site |
+
+### Built-in challenges
+
+Choose **Built-in** under **This site's own** or the global **Interactive challenge** and select a mode. Under Attack, rule challenges, managed escalation and CC share the site's level 4 settings. Platform rules use the matching site's provider. The explicit high-difficulty CC override still applies. Selecting a mode does not turn on Under Attack.
+
+| Mode | Visitor action |
+| --- | --- |
+| Built-in image | Enter the characters in the image. Works without scripts |
+| Slide the puzzle | Move the slider horizontally to align the piece |
+| Select text in order | Select the characters in the requested order |
+| Rotate the image | Turn the image upright |
+
+Nodes generate puzzles locally without asset URLs or provider secrets. The alternative defaults to the built-in image. High-difficulty proof of work is also available. Both require level 4. If a puzzle is unavailable, use a same-level alternative or retry. Answers still go to `POST /.edgeweir/challenge/verify`. Switching modes never lowers the pass level or replays the original POST.
+
+Each affected cluster needs at least one active node. Every active node must report `challenge-v1`, `challenge-v3` and `challenge-v4`. Check the revision and node receipts after saving. Replacing a third-party provider clears its saved secret. To force the image on one site while keeping its provider, select **Built-in image** directly. Before downgrading, switch site and global puzzles back to the image, confirm application on every node and check that no candidate still requires the feature. Valid passes retain their original lifetime. Request a new puzzle when an old one expires.
+
+### Third-party verification
 
 | Provider | Site parameters | Secrets | Verification |
 | --- | --- | --- | --- |
-| Built-in image captcha | — | — | On the node |
 | Cloudflare Turnstile | Site key | Secret key | `challenges.cloudflare.com/turnstile/v0/siteverify` |
 | reCAPTCHA v2 | Site key | Secret key | `www.google.com/recaptcha/api/siteverify` |
 | reCAPTCHA v3 | Site key, minimum score (1–100, 50 by default) | Secret key | Same; the action must be `edgeweir_challenge` |
@@ -291,6 +308,26 @@ The parts of a site's **Attacks** view (see [Attacks and automatic mitigation](a
 
 Events are kept for 30 days by default, adjustable to 7–365 days with **Security event retention (days)** in the **Protection** card of **Protection settings**. A site leaving the normal level on any node raises the **CC mitigation raised** alert (`cc_mitigation`), at most once per site in 15 minutes (a raise held back fires once they are over if the site has not recovered); it resolves when every node is back to normal, see [Set alert rules](alerts.en.md#set-alert-rules).
 
+## JA3
+
+The node capability `ja3-v1` covers complete TLS ClientHello fingerprints. Use JA3 to classify clients alongside other signals. It cannot authenticate a client or prove abuse.
+
+A node computes MD5 once per connection over five comma-separated decimal lists in wire order. These are ClientHello `legacy_version`, cipher suites, extension IDs (including unfamiliar ones), supported groups and EC point formats. Join list entries with hyphens, retain empty lists and remove GREASE. The result is 32 lowercase hexadecimal digits. Do not derive this value from JA4, the negotiated version or a partial list of extensions. See [Salesforce JA3](https://github.com/salesforce/ja3#how-it-works) (BSD-3-Clause).
+
+| Connection | Reporting contract |
+| --- | --- |
+| HTTP without TLS | `notApplicable` |
+| HTTP/1.1 or HTTP/2 over TLS 1.2 or 1.3 | `present` only for a complete ClientHello. Requests on one connection share its digest. |
+| Resumed session | Use the new ClientHello. Never reuse a previous digest. |
+| Unavailable fields or truncated extension list | `incomplete` |
+| HTTP/3 or a node without the capability | `unsupported` |
+| TLS terminated upstream | Only the connection to this node is visible. Never trust a request header for the fingerprint. |
+| Access log option off | `disabled` even when a rule uses the fingerprint |
+
+A site or platform rule that reads `tls.ja3`, including a computed value, cache condition or rate key, requests collection without enabling logs. The console rejects a required policy when an active node lacks `ja3-v1`. A condition that needs an unavailable digest does not match, even when negated. Skip that rate counter entirely. For separate coverage add an IP rule.
+
+Before downgrade, search site and platform rules, rate keys, computed values and cache conditions for `tls.ja3`. Remove the references and disable both [observation options](access-logs.en.md#ja3). Confirm the new revision on each node. With no remaining demand the node skips JA3 work. Historical records expire normally and are never reconstructed.
+
 ## JA4
 
 JA4 is a TLS client fingerprint (format `a_b_c`, e.g. `t13d1516h2_8daaf6152771_02713d6af862`) computed during the TLS handshake and shared by the requests of a connection.
@@ -312,7 +349,6 @@ GREASE values are left out.
 > [!NOTE]
 > The TLS version is the highest version of the client's `supported_versions` extension; clients that do not send it get the version negotiated in the handshake, an approximation. Nodes only count the extensions OpenSSL knows; unknown ones (such as ALPS or ECH) are missing from the extension count and hash, so fingerprints may differ from other JA4 implementations.
 
-Only JA4 (the TLS client fingerprint) is implemented; JA4S, JA4H and the other methods are not.
 
 ## Permissions
 

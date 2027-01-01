@@ -10,7 +10,8 @@ import { sweepAlerts } from "../services/alerts";
 import { sweepAutoMitigation } from "../services/auto-mitigation";
 import { pruneBans } from "../services/bans";
 import { expireCacheTasks, pruneCacheTasks } from "../services/cache-tasks";
-import { sweepCertificates } from "../services/certificate-worker";
+import { sweepBatches } from "../services/certificate-batches";
+import { checkRenewalInfo, sweepCertificates } from "../services/certificate-worker";
 import { markUnloadableCertificates } from "../services/certificates";
 import { rotateChallengeKeys } from "../services/challenge-keys";
 import { expireCnamePrefixes } from "../services/cname-prefixes";
@@ -32,6 +33,7 @@ import {
 } from "../services/scheduling";
 import { pruneSecurityEvents } from "../services/security";
 import { rotateSessionTicketKeys } from "../services/session-ticket-keys";
+import { maintainDiagnostics } from "../services/site-diagnostics";
 import { maintainTraffic } from "../services/stats-rollup";
 import { selectTiers } from "../services/tiered-cache";
 import { expireUpgrades } from "../services/upgrades";
@@ -47,11 +49,14 @@ export const QUEUES = {
   recompile: "maintenance.recompile",
   traffic: "traffic.rollup",
   certificates: "certificates.sweep",
+  batches: "certificates.batch",
+  ari: "certificates.ari",
   tiers: "tiers.select",
   checkCertificates: "maintenance.check-certificates",
   linkAcmeAccounts: "maintenance.link-acme-accounts",
   pruneRevisions: "maintenance.prune-revisions",
   expireEnrollmentTokens: "maintenance.expire-enrollment-tokens",
+  diagnostics: "maintenance.diagnostics",
   expireCacheTasks: "maintenance.expire-cache-tasks",
   pruneIdempotencyKeys: "maintenance.prune-idempotency-keys",
   pruneBans: "maintenance.prune-bans",
@@ -72,6 +77,8 @@ const MINUTE_QUEUES = [
   QUEUES.dns,
   QUEUES.traffic,
   QUEUES.certificates,
+  QUEUES.batches,
+  QUEUES.ari,
   QUEUES.tiers,
 ] as const;
 
@@ -147,6 +154,14 @@ export async function startWorker(ctx: AppContext): Promise<PgBoss> {
   await boss.schedule(QUEUES.traffic, "* * * * *");
   await boss.send(QUEUES.traffic, {}, { singletonKey: "traffic-rollup" });
 
+  await boss.work(QUEUES.batches, async () => {
+    await sweepBatches(ctx);
+  });
+  await boss.schedule(QUEUES.batches, "* * * * *");
+  await boss.work(QUEUES.ari, async () => {
+    await checkRenewalInfo(ctx);
+  });
+  await boss.schedule(QUEUES.ari, "* * * * *");
   await boss.work(QUEUES.certificates, async () => {
     await sweepCertificates(ctx);
   });
@@ -189,6 +204,10 @@ export async function startWorker(ctx: AppContext): Promise<PgBoss> {
     );
     if (deleted) log.info("deleted stale enrollment tokens", { count: deleted });
   });
+
+  await boss.work(QUEUES.diagnostics, async () => maintainDiagnostics(ctx));
+  await boss.schedule(QUEUES.diagnostics, "* * * * *");
+  await boss.send(QUEUES.diagnostics, {}, { singletonKey: "diagnostics" });
 
   await boss.work(QUEUES.expireCacheTasks, async () => {
     const expired = await expireCacheTasks(ctx.db);
@@ -299,7 +318,7 @@ export async function startWorker(ctx: AppContext): Promise<PgBoss> {
   await boss.schedule(QUEUES.rotateChallengeKeys, "11 * * * *");
   await boss.schedule(QUEUES.rotateSessionTicketKeys, "13 * * * *");
   await boss.schedule(QUEUES.rotateOriginClientCertificates, "19 * * * *");
-  await boss.schedule(QUEUES.pruneSecurityEvents, "37 * * * *");
+  await boss.schedule(QUEUES.pruneSecurityEvents, "* * * * *");
   await boss.schedule(QUEUES.pruneNodeLogs, "*/10 * * * *");
   await boss.schedule(QUEUES.pruneRevisions, "17 * * * *");
   await boss.schedule(QUEUES.pruneIdempotencyKeys, "29 * * * *");

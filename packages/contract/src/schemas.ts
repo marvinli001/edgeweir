@@ -17,6 +17,7 @@ import {
 import { siteDomains } from "./domains";
 import { addExpressionIssue } from "./expressions";
 import { MAX_SITE_TAGS, queryList, siteTagNames, siteTagRef } from "./site-tags";
+import { streamPolicies } from "./stream-policies";
 
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const HOSTNAME_RE = new RegExp(`^(?:${LABEL}\\.)*${LABEL}$`);
@@ -153,6 +154,55 @@ const s3Input = z.object({
   secretAccessKey: z.string().min(1).max(256).optional(),
 });
 
+export const OBS_REGIONS = [
+  "cn-north-4",
+  "cn-east-3",
+  "cn-south-1",
+  "cn-north-1",
+  "cn-east-2",
+  "cn-southwest-2",
+  "ap-southeast-1",
+  "ap-southeast-3",
+] as const;
+export const obsHost = (bucket: string, region: string) =>
+  bucket + ".obs." + region + ".myhuaweicloud.com";
+const objectKey = z
+  .string()
+  .max(512)
+  .refine(
+    (s) =>
+      !/[\\\p{Cc}]/u.test(s) &&
+      new TextEncoder().encode(s).length <= 512 &&
+      !s.startsWith("/") &&
+      !s.split("/").some((p) => p === "." || p === "..") &&
+      !s.includes("//"),
+  );
+const obsTarget = z.strictObject({
+  bucket: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/),
+  region: z.enum(OBS_REGIONS),
+  prefix: objectKey.refine((s) => !s || s.endsWith("/")).default(""),
+  defaultObject: objectKey.default(""),
+});
+const obsClear = z.strictObject({ credentialsAction: z.literal("clear"), originId: uuid });
+const obsInput = z.discriminatedUnion("credentialsAction", [
+  obsTarget.extend({
+    credentialsAction: z.literal("keep"),
+    originId: uuid,
+    credentialVersion: z.number().int().positive(),
+  }),
+  obsTarget.extend({
+    credentialsAction: z.literal("replace"),
+    originId: uuid.optional(),
+    credentialVersion: z.number().int().positive().optional(),
+    accessKeyId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+    secretAccessKey: z.string().regex(/^[!-~]{1,256}$/),
+    securityToken: z
+      .string()
+      .regex(/^[!-~]{1,4096}$/)
+      .optional(),
+  }),
+  obsClear,
+]);
 const originFields = z.object({
   address: originAddress,
   /** Defaults to the scheme's port: 80 for HTTP, 443 for HTTPS. */
@@ -168,6 +218,8 @@ const originFields = z.object({
   hostHeader: z.string().trim().max(MAX_HOST_HEADER_LENGTH).default(""),
   /** TLS server name for HTTPS origins; empty derives it from the Host or address. */
   sni: optionalHostname.default(""),
+  kind: z.enum(["obs", "s3", "http"]).optional(),
+  obs: obsInput.optional(),
   s3: s3Input.nullable().default(null),
   /**
    * Origin group inside the site, [a-z0-9_-]{1,32}; empty is the default
@@ -185,10 +237,29 @@ const originFields = z.object({
   proxyProtocolVersion: z.number().int().min(0).max(2).default(0),
 });
 
-export const originInput = originFields.transform((origin) => ({
-  ...origin,
-  port: origin.port ?? (origin.scheme === "https" ? 443 : 80),
-}));
+export const originInput = originFields
+  .refine(
+    (o) => {
+      const obs = o.obs;
+      if (!obs || obs.credentialsAction === "clear")
+        return o.kind !== "obs" && (!o.kind || (o.kind === "s3") === !!o.s3);
+      return (
+        o.kind === "obs" &&
+        !o.s3 &&
+        !o.proxyProtocolVersion &&
+        !o.hostHeader &&
+        !o.sni &&
+        o.scheme === "https" &&
+        (o.port ?? 443) === 443 &&
+        o.address === obsHost(obs.bucket, obs.region)
+      );
+    },
+    { message: "Invalid OBS endpoint or signing mode" },
+  )
+  .transform((origin) => ({
+    ...origin,
+    port: origin.port ?? (origin.scheme === "https" ? 443 : 80),
+  }));
 
 /** A site's origins: 1 to 32, at least one of them in the default group. */
 const siteOrigins = z
@@ -547,7 +618,14 @@ export const siteCreateInput = z.object({
    * (DOMAIN_INVALID when UTS #46 refuses them).
    */
   domains: siteDomains,
-  origins: siteOrigins,
+  streamPolicies: streamPolicies.optional(),
+  origins: siteOrigins.refine((rows) =>
+    rows.every(
+      (o) =>
+        !o.obs ||
+        (o.obs.credentialsAction === "replace" && !o.obs.originId && !o.obs.credentialVersion),
+    ),
+  ),
   cacheRules: z.array(cacheRuleInput).max(64).default([]),
   /** grpc needs protocol http2 (ORIGIN_GRPC_REQUIRES_HTTP2). */
   originSettings: originSettings.prefault({}),
@@ -559,7 +637,13 @@ export const siteCreateInput = z.object({
   tags: siteTagNames.default([]),
 });
 
-const origin = originFields.omit({ s3: true }).extend({
+export const obsStatus = obsTarget.extend({
+  credentialsConfigured: z.literal(true),
+  credentialVersion: z.number().int(),
+});
+
+const origin = originFields.omit({ s3: true, obs: true }).extend({
+  obs: obsStatus.optional(),
   id: uuid,
   port,
   /** Secrets are never returned. */
@@ -683,6 +767,7 @@ export const site = z.object({
   origins: z.array(origin),
   cacheRules: z.array(cacheRule),
   originSettings: originSettings.required(),
+  streamPolicies: streamPolicies.optional(),
   cacheSettings: z.object({
     cacheKey: cacheKeyPolicy.required(),
     rangeSlice: z.boolean(),
@@ -748,7 +833,28 @@ export const siteSetEnabledInput = z.object({
   expectedUpdatedAt,
 });
 
+export const MAX_ADDRESSES_PER_NODE = 32;
+export const SUPPORTED_MAX_BACKUP_LEVEL = 10;
+export const backupLevel = z.number().int().min(0).max(SUPPORTED_MAX_BACKUP_LEVEL);
+const addressPolicy = {
+  maxBackupLevel: backupLevel,
+  supportedMaxBackupLevel: z.number().int(),
+  maxAddressesPerNode: z.number().int(),
+  addressPolicyVersion: uuid,
+};
+
 export const cluster = z.object({
+  ...addressPolicy,
+  addressReferences: z.array(
+    z.object({
+      nodeId: uuid,
+      node: z.string(),
+      address: z.string(),
+      level: z.number().int(),
+      lines: z.array(z.string()),
+      rules: z.array(z.string()),
+    }),
+  ),
   id: uuid,
   name: z.string(),
   description: z.string(),
@@ -775,11 +881,14 @@ const clusterName = z
   .regex(/^[a-z0-9][a-z0-9-]*$/, "lowercase letters, digits and dashes only");
 
 export const clusterCreateInput = z.object({
+  maxBackupLevel: backupLevel.optional(),
   name: clusterName,
   description: z.string().trim().max(500).default(""),
 });
 
 export const clusterUpdateInput = z.object({
+  maxBackupLevel: backupLevel.optional(),
+  expectedAddressPolicyVersion: uuid.optional(),
   id: uuid,
   name: clusterName.optional(),
   description: z.string().trim().max(500).optional(),
@@ -1116,7 +1225,11 @@ export const node = z.object({
   metrics: nodeMetrics.nullable(),
   trafficLimit: nodeTrafficLimit.nullish(),
   schedulingAddresses: z.array(nodeSchedulingAddress),
-  /** Address level DNS uses now (0 primary; higher while lower levels are unreachable). */
+  ...addressPolicy,
+  addressesVersion: z.string(),
+  probePortCount: z.number().int(),
+  schedulingLevels: z.object({ A: z.number().int().nullable(), AAAA: z.number().int().nullable() }),
+  /** Legacy summary: lowest selected level across both families. */
   schedulingLevel: z.number().int(),
   /**
    * Source address of the node's latest connection to the console (its
@@ -1583,7 +1696,11 @@ export const siteUpdateInput = z.object({
   id: uuid,
   name: z.string().trim().min(1).max(100).optional(),
   domains: siteDomains.optional(),
+  /** Replaces only the pool's stream policies. [] disables. Requires streamPreviewHash. */
+  streamPolicies: streamPolicies.optional(),
+  streamPreviewHash: z.string().length(64).optional(),
   origins: siteOrigins.optional(),
+  obsRemovals: z.array(obsClear).max(32).optional(),
   cacheRules: z.array(cacheRuleInput).max(64).optional(),
   /**
    * Replaces the pool settings; omitted fields take their defaults, except

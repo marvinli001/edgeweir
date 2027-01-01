@@ -41,7 +41,7 @@ The client opens a browser: sign in to the console if needed (the login allow li
 
 A change without `edgeweir:write` gets 403 `insufficient_scope` from `/mcp`, so the client can ask for it.
 
-MCP clients cannot call AccessKeys, service accounts, extension publisher keys, MCP settings, the login allow list, the demo account, setup, or procedures that return a credential once (`MCP_PROCEDURE_FORBIDDEN`).
+MCP clients cannot call site diagnostics, AccessKeys, service accounts, extension publisher keys, MCP settings, the login allow list, the demo account, setup, or procedures that return a credential once (`MCP_PROCEDURE_FORBIDDEN`).
 
 ## Tools
 

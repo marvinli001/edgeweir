@@ -32,6 +32,7 @@ type HelperEvent = {
   /** All HTTP-01 challenges of an order (http01.present, http01.cleanup). */
   challenges?: HttpToken[];
   account?: AcmeAccount;
+  checkpoint?: { url: string; key: string };
 };
 /** What certd needs to use or register an ACME account. */
 type AcmeAccount = {
@@ -46,7 +47,13 @@ type CertificateRow = typeof schema.certificate.$inferSelect;
  * when its custom directory is not configured) and the CA certificates
  * certd trusts for it besides the system roots.
  */
-type Issuance = { row: CertificateRow; directoryUrl: string; rootCa?: string; eabKid?: string };
+type Issuance = {
+  row: CertificateRow;
+  directoryUrl: string;
+  rootCa?: string;
+  eabKid?: string;
+  account?: AcmeAccount;
+};
 
 /**
  * A failed helper command. `code` classifies it: DNS provider errors
@@ -57,6 +64,7 @@ export class CertdError extends Error {
   constructor(
     command: string,
     readonly code: string,
+    readonly retryAfter = 0,
   ) {
     super(`certificate helper ${command} failed`);
   }
@@ -122,7 +130,7 @@ export async function runCertd<T = Record<string, unknown>>(
   child.stderr.resume(); // dependency diagnostics may quote credentials
   child.stdin.on("error", () => {});
   child.stdin.write(`${JSON.stringify({ command, params })}\n`);
-  let result: { ok?: boolean; result?: T; code?: string } | undefined;
+  let result: { ok?: boolean; result?: T; code?: string; retryAfter?: number } | undefined;
   try {
     for await (const line of createInterface({ input: child.stdout })) {
       let message: Record<string, unknown>;
@@ -144,6 +152,7 @@ export async function runCertd<T = Record<string, unknown>>(
       throw new CertdError(
         command,
         typeof result?.code === "string" && CODE.test(result.code) ? result.code : "certd_failed",
+        result?.retryAfter,
       );
     return result.result as T;
   } finally {
@@ -243,6 +252,19 @@ async function issuanceAccount(
   issuance: Issuance,
   request: AcmeAccount,
 ): Promise<AcmeAccount> {
+  if (issuance.row.acmeAccountId && issuance.row.acme.accountKey) {
+    const [stored] = await app.db
+      .select()
+      .from(schema.acmeAccount)
+      .where(eq(schema.acmeAccount.id, issuance.row.acmeAccountId));
+    if (!stored || stored.directoryUrl !== issuance.directoryUrl)
+      throw new IssuanceError("acme_account_does_not_exist", "account mismatch");
+    return JSON.parse(
+      app.masterKey
+        .open(JSON.parse(stored.accountEnvelope), acmeAccountBinding(stored.id))
+        .toString(),
+    );
+  }
   const eabKid = request.eabKid ?? "";
   const [shared] = await app.db
     .select()
@@ -409,8 +431,86 @@ async function presentHttpChallenges(
   );
 }
 
+export const orderBinding = (recordId: string) => ({
+  purpose: "certificate.order_envelope",
+  recordId,
+});
 async function challengeEvent(app: AppContext, issuance: Issuance, event: HelperEvent) {
   const certificate = issuance.row;
+  if (certificate.batchItemId) {
+    if (
+      event.event === "order.intent" ||
+      event.event === "order.finalizing" ||
+      event.event === "http01.present" ||
+      event.event === "dns01.prepare"
+    ) {
+      const [task] = await app.db
+        .select({ status: schema.certificateBatchItem.status })
+        .from(schema.certificateBatchItem)
+        .where(eq(schema.certificateBatchItem.id, certificate.batchItemId));
+      if (task?.status === "cancelled") throw new Error("cancelled issuance");
+    }
+    const phase: Record<string, string> = {
+      "order.created": "validating",
+      "http01.present": "validating",
+      "dns01.prepare": "propagating",
+      "order.finalizing": "finalizing",
+    };
+    if (phase[event.event]) {
+      await app.db
+        .update(schema.certificateBatchItem)
+        .set({ status: phase[event.event] })
+        .where(
+          and(
+            eq(schema.certificateBatchItem.id, certificate.batchItemId),
+            inArray(schema.certificateBatchItem.status, [
+              "issuing",
+              "validating",
+              "propagating",
+              "finalizing",
+            ]),
+          ),
+        );
+    }
+  }
+  if (event.event === "order.finalizing") return;
+  if (["order.intent", "order.created", "order.invalid", "order.rejected"].includes(event.event)) {
+    const created = event.event === "order.created";
+    if (
+      created &&
+      (!event.checkpoint?.url || !event.checkpoint.key || !issuance.account?.registration?.uri)
+    )
+      throw new Error("incomplete ACME checkpoint");
+    const envelope = created
+      ? JSON.stringify(
+          app.masterKey.seal(
+            JSON.stringify({
+              checkpoint: event.checkpoint,
+              account: issuance.account,
+              directory: issuance.directoryUrl,
+            }),
+            orderBinding(certificate.id),
+          ),
+        )
+      : "";
+    const changed = await app.db
+      .update(schema.certificate)
+      .set({ orderUncertain: event.event === "order.intent", orderEnvelope: envelope })
+      .where(
+        and(
+          attempt(certificate),
+          event.event === "order.intent"
+            ? and(
+                eq(schema.certificate.orderUncertain, false),
+                eq(schema.certificate.orderEnvelope, ""),
+              )
+            : undefined,
+        ),
+      )
+      .returning({ id: schema.certificate.id });
+    if (!changed.length) throw new Error("stale order");
+    return;
+  }
   if (event.event === "dns01.prepare" || event.event === "dns01.cleanup") {
     if (!event.token || !TOKEN.test(event.token) || !certificate.operationStartedAt)
       throw new Error("invalid DNS challenge event");
@@ -463,6 +563,7 @@ async function challengeEvent(app: AppContext, issuance: Issuance, event: Helper
       .from(schema.certificate)
       .where(attempt(certificate));
     if (!active.length) throw new Error("stale issuance attempt");
+    issuance.account = { privateKeyPem: account.privateKeyPem, registration: account.registration };
     await storeAccount(app, issuance, issuance.eabKid ?? "", account);
     return;
   }
@@ -491,18 +592,34 @@ function openRequest(app: AppContext, certificate: CertificateRow): AcmeAccount 
 }
 
 const due = () =>
-  or(
-    eq(schema.certificate.status, "pending"),
-    and(
-      inArray(schema.certificate.status, ["ready", "error"]),
-      eq(schema.certificate.autoRenew, true),
-      lt(schema.certificate.renewAt, new Date()),
-    ),
-    and(
-      eq(schema.certificate.status, "issuing"),
-      lt(schema.certificate.operationStartedAt, new Date(Date.now() - 10 * 60_000)),
+  and(
+    isNull(schema.certificate.batchItemId),
+    eq(schema.certificate.orderUncertain, false),
+    or(
+      eq(schema.certificate.status, "pending"),
+      and(
+        inArray(schema.certificate.status, ["ready", "error"]),
+        eq(schema.certificate.autoRenew, true),
+        lt(schema.certificate.renewAt, new Date()),
+      ),
+      and(
+        eq(schema.certificate.status, "issuing"),
+        lt(schema.certificate.operationStartedAt, new Date(Date.now() - 10 * 60_000)),
+      ),
     ),
   );
+
+const dueRenewal = () =>
+  and(eq(schema.certificate.source, "acme"), ne(schema.certificate.chainPem, ""), due());
+
+export async function renewalWaiting(app: AppContext, credentialId: string) {
+  const [pending] = await app.db
+    .select({ id: schema.certificate.id })
+    .from(schema.certificate)
+    .where(and(dueRenewal(), sql`${schema.certificate.acme}->>'dnsCredentialId' = ${credentialId}`))
+    .limit(1);
+  return !!pending;
+}
 
 /**
  * How long a failed issuance waits: a tenth of the certificate's remaining
@@ -532,15 +649,40 @@ export async function issueCertificate(app: AppContext, id: string) {
     .select({ acme: schema.certificate.acme })
     .from(schema.certificate)
     .where(eq(schema.certificate.id, id));
-  const credentialId = row?.acme.challenge === "dns01" ? row.acme.dnsCredentialId : undefined;
-  if (!credentialId) return issueNow(app, id);
-  await withLease(app.db, `credential:${credentialId}`, 10 * 60, () => issueNow(app, id));
+  if (row) await withIssuanceLease(app, row.acme, () => issueNow(app, id));
 }
-async function issueNow(app: AppContext, id: string) {
+
+// Take the provider lease before claiming a batch item. A busy credential
+// must not consume a new-order slot, retry attempt or supervised approval.
+export async function withIssuanceLease(
+  app: AppContext,
+  acme: CertificateRow["acme"],
+  work: () => Promise<void>,
+) {
+  if (acme.challenge !== "dns01" || !acme.dnsCredentialId) return work();
+  await withLease(app.db, `credential:${acme.dnsCredentialId}`, 10 * 60, work);
+}
+
+export async function issueNow(app: AppContext, id: string, batchItemId?: string) {
   const [row] = await app.db
     .update(schema.certificate)
     .set({ status: "issuing", operationStartedAt: new Date() })
-    .where(and(eq(schema.certificate.id, id), eq(schema.certificate.source, "acme"), due()))
+    .where(
+      and(
+        eq(schema.certificate.id, id),
+        eq(schema.certificate.source, "acme"),
+        batchItemId
+          ? and(
+              eq(schema.certificate.batchItemId, batchItemId),
+              eq(schema.certificate.orderUncertain, false),
+              or(
+                ne(schema.certificate.status, "issuing"),
+                lt(schema.certificate.operationStartedAt, new Date(Date.now() - 600000)),
+              ),
+            )
+          : due(),
+      ),
+    )
     .returning();
   if (!row) return;
   const issuance: Issuance = { row, directoryUrl: "" };
@@ -570,7 +712,16 @@ async function issueNow(app: AppContext, id: string) {
         ? { ...opened, eabKid: directory.eab.kid, eabHmacKey: directory.eab.hmacKey }
         : opened;
     issuance.eabKid = request.eabKid;
-    const account = await issuanceAccount(app, issuance, request);
+    const saved = row.orderEnvelope
+      ? JSON.parse(app.masterKey.open(JSON.parse(row.orderEnvelope), orderBinding(id)).toString())
+      : undefined;
+    if (
+      (saved && saved.directory !== directory.url) ||
+      (row.batchItemId && row.acme.directoryUrl !== directory.url)
+    )
+      throw new IssuanceError("acme_directory_not_configured", "directory changed");
+    const account: AcmeAccount = saved?.account ?? (await issuanceAccount(app, issuance, request));
+    issuance.account = account;
     let dns: Record<string, unknown> | undefined;
     if (row.acme.dnsCredentialId) {
       const credential = await findDnsCredential(app.db, row.acme.dnsCredentialId);
@@ -587,6 +738,8 @@ async function issueNow(app: AppContext, id: string) {
       {
         email: row.acme.email,
         domains: names,
+        durable: true,
+        resume: saved?.checkpoint,
         challenge: row.acme.challenge,
         account,
         dns,
@@ -657,6 +810,10 @@ async function issueNow(app: AppContext, id: string) {
           notAfter: inspected.notAfter,
           renewAt,
           renewalInfoAt: new Date(Date.now() + RENEWAL_INFO_INTERVAL),
+          orderEnvelope: "",
+          orderUncertain: false,
+          batchItemId: null,
+          autoRenew: row.batchItemId ? true : row.autoRenew,
           status: added.length ? "pending" : "ready",
           operationStartedAt: null,
           lastError: "",
@@ -666,6 +823,17 @@ async function issueNow(app: AppContext, id: string) {
         .where(attempt(row))
         .returning({ id: schema.certificate.id });
       if (!updated.length) throw new Error("stale issuance attempt");
+      if (row.batchItemId) {
+        await tx
+          .update(schema.certificateBatchItem)
+          .set({ status: "issued", error: "", retryAt: null })
+          .where(
+            and(
+              eq(schema.certificateBatchItem.id, row.batchItemId),
+              ne(schema.certificateBatchItem.status, "cancelled"),
+            ),
+          );
+      }
       // One-click HTTPS: the site gets the certificate now (published below).
       if (row.acme.bindSiteId)
         await bindIssuedCertificate(tx, { id, name: row.name, siteId: row.acme.bindSiteId });
@@ -704,6 +872,7 @@ async function issueNow(app: AppContext, id: string) {
       .select({ names: schema.certificate.names })
       .from(schema.certificate)
       .where(attempt(row));
+    const after = error instanceof CertdError ? error.retryAfter : 0;
     const grown = current?.names.some((name) => !row.names.includes(name));
     await app.db
       .update(schema.certificate)
@@ -712,7 +881,14 @@ async function issueNow(app: AppContext, id: string) {
         lastError: code,
         operationStartedAt: null,
         acme: issuance.directoryUrl ? usedDirectory(issuance) : row.acme,
-        renewAt: new Date(grown ? Date.now() : Date.now() + retryDelay(row.notAfter)),
+        renewAt: new Date(
+          Date.now() +
+            (after > 0
+              ? after * 1000 + Math.random() * 30000
+              : grown
+                ? 0
+                : retryDelay(row.notAfter)),
+        ),
       })
       .where(attempt(row));
     // Never the helper's output, which may quote credentials or keys (a
@@ -720,12 +896,6 @@ async function issueNow(app: AppContext, id: string) {
     app.log.warn("certificate operation failed", {
       certificateId: id,
       code,
-      reason:
-        error instanceof SyntaxError
-          ? "invalid helper output"
-          : error instanceof Error
-            ? error.message
-            : "unknown",
     });
   } finally {
     const leases = await app.db
@@ -978,7 +1148,13 @@ export async function sweepCertificates(app: AppContext) {
     pointingChecked.set(app, now);
     await retryWhenPointing(app);
   }
-  const queue = await dueCertificates(app);
+  const urgent = await app.db
+    .select({ id: schema.certificate.id })
+    .from(schema.certificate)
+    .where(dueRenewal())
+    .orderBy(asc(schema.certificate.notAfter))
+    .limit(3);
+  const queue = [...new Set([...urgent.map((r) => r.id), ...(await dueCertificates(app))])];
   await Promise.all(
     Array.from({ length: SWEEP_CONCURRENCY }, async () => {
       for (let id = queue.shift(); id; id = queue.shift()) {
@@ -993,5 +1169,4 @@ export async function sweepCertificates(app: AppContext) {
       }
     }),
   );
-  await checkRenewalInfo(app);
 }

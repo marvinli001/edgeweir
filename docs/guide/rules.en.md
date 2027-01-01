@@ -112,7 +112,7 @@ Phases run in the order of this table.
 | Rate limit | Preset | Loose (300 per minute), Standard (100 per minute), Strict (20 per minute), or Custom; Custom shows the next two fields | Standard |
 | Rate limit | Requests per window | 1–100000 | 100 |
 | Rate limit | Window (seconds) | 1–3600 | 60 |
-| Rate limit | Rate limit key | `ip.src`, `http.host`, `tls.ja4`, or `http.request.headers.<name>` (pick **Request header** and enter the name in **Header name**: 1–64 lowercase letters, digits, or `-`; prefilled with `x-client-id`) | `ip.src` |
+| Rate limit | Rate limit key | `ip.src`, `http.host`, `tls.ja3`, `tls.ja4`, or `http.request.headers.<name>` (pick **Request header** and enter the name in **Header name**: 1–64 lowercase letters, digits, or `-`; prefilled with `x-client-id`) | `ip.src` |
 | Rate limit | Status code | 429 / 403 | 429 |
 | Rate limit | Ban when exceeded (s) | 0 or 60–86400; 0 bans nothing | 0 |
 | Log | Write access log | On / Off | Off |
@@ -313,6 +313,7 @@ substring(sha256(http.request.uri.path), 0, 8) eq "a1b2c3d4"
 | `ip.geoip.subdivision` | String | First-level subdivision code from the City MMDB, or its English name when it has no code; empty string without a record or when the City MMDB's country differs from `ip.geoip.country` |
 | `ip.geoip.asnum` | Integer | ASN; 0 without a record |
 | `ip.geoip.as_name` | String | AS name from the database that gave the ASN: IPinfo Lite's `as_name` or the ASN MMDB's `autonomous_system_organization`; empty string without a record |
+| `tls.ja3` | String | [JA3](challenges.en.md#ja3) on a complete ClientHello. Missing values skip rate counting. |
 | `tls.ja4` | String | JA4 TLS client fingerprint of the connection; empty string over plain HTTP, see [JA4](challenges.en.md#ja4) |
 | `tls.client.verified` | Boolean | `true` when the visitor presented a client certificate the site's CA issued and it passed verification, see [Client certificates](https.en.md#client-certificates); `false` on sites without client certificates and over plain HTTP |
 | `tls.client.cert_sha256` | String | SHA-256 of the verified client certificate's DER (lowercase hex); empty string otherwise |
@@ -505,7 +506,7 @@ API: `GET` and `POST /api/v1/ip-lists`, `PUT` and `DELETE /api/v1/ip-lists/{id}`
 
 | Item | Behavior |
 | --- | --- |
-| Capabilities | Rules and block/allow lists need the node capability `rules-v1`; `ip.geoip.country` and `ip.geoip.subdivision` need `geoip-city-v1`; `ip.geoip.asnum` and `ip.geoip.as_name` need `geoip-asn-v1`; the challenge action and override settings that turn Under Attack on need `challenge-v1`, the managed challenge also `challenge-v3`; `tls.ja4` (field or rate limit key) needs `ja4-v1`; `tls.client.*` needs `client-cert-v1`; when `ip.geoip.subdivision` is used, the console also checks `geoip-subdivision-v1` (not written into the configuration) |
+| Capabilities | Rules and block/allow lists need the node capability `rules-v1`; `ip.geoip.country` and `ip.geoip.subdivision` need `geoip-city-v1`; `ip.geoip.asnum` and `ip.geoip.as_name` need `geoip-asn-v1`; the challenge action and override settings that turn Under Attack on need `challenge-v1`, the managed challenge also `challenge-v3`; `tls.ja3` needs `ja3-v1`. `tls.ja4` (field or rate limit key) needs `ja4-v1`; `tls.client.*` needs `client-cert-v1`; when `ip.geoip.subdivision` is used, the console also checks `geoip-subdivision-v1` (not written into the configuration) |
 | Rule engine extensions | Any of these needs `rules-v2`: functions and `http.request.full_uri`, `http.request.uri.path.extension`, `http.response.content_type.media_type`; expression targets, query parameter edits, and a redirect with **Keep query string** on or a rewrite with it off; origin overrides; the compression phase; the overrides available only in the configuration phase and **Gzip** On; cache rule conditions not in the [builder](origins-and-cache.en.md#request-conditions)'s shape and **Browser TTL (s)**; bulk redirects; origin groups other than the default group |
 | Expression fields and header values | Any of these needs `rules-v3`: `http.request.cookies[…]`, `http.request.uri.args[…]`, `http.referer`, `http.user_agent`, `http.request.version`, `http.request.scheme`, `http.request.id`, `http.request.timestamp.sec`, `edge.server_port`, `ip.geoip.as_name` (also `geoip-asn-v1`), `http.response.cache_status`; `url_encode`, `base64_encode`, `base64_decode`, `md5`, `sha1`, `sha256`, `substring`, `to_string`; `wildcard` and `strict wildcard`; expression values of request headers, response headers, and query parameters; response header **Append**; redirect status 303; `{{time}}` and `{{path}}` in [error pages](error-pages.en.md) |
 | Direct peer | Configurations that read `ip.peer` need `client-ip-v1` |
@@ -610,3 +611,11 @@ GeoIP fields read MMDB files on the node. Nodes download no updates and send no 
 | A rule on body fields does not apply | The body exceeds the rules body limit, is chunked, or the request is HTTP/2 or HTTP/3 without `Content-Length`: it was not read | Raise the limit, or also check `http.request.body.truncated` |
 | "Request body and crawler fields are only available in the request phases" | A body or crawler field in the cache phase, a cache rule or a response phase | Move it to a request phase |
 | Some visitors are not rate limited and the node log shows `rate limit partition full` | The site's rate-limit partition is full and new clients are not counted | Raise the node flag `--rate-limit-dict-kb` |
+
+### Simulation
+
+Expand a request in the site's access logs and choose Simulation. The link carries only the log reference and time. Alternatively, open Simulation in custom rules and enter a synthetic request. Keep the body within 16 KiB and omit real credentials.
+
+Single rule compares one condition. Full pipeline uses the current revision and replaces only the selected rule in the draft run. Other edits and unsaved reordering are excluded. Select a rule name to focus it. Run again after changing the input. Saving is a separate action.
+
+Unknown indicates unavailable evidence or a decision requiring live state. Historical CRS IDs and blocks are recorded facts. Simulation never runs ModSecurity, resends the request, issues bans or increments counters.
