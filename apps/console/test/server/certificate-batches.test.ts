@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../src/server/app";
 import { sweepBatches } from "../../src/server/services/certificate-batches";
+import { withLease } from "../../src/server/services/dns-lease";
 import {
   type ApiClient,
   createTestContext,
@@ -27,6 +28,7 @@ describe("certificate batches", async () => {
  const reply=v=>console.log(JSON.stringify(v));
  rl.once("line",line=>{
  const {command,params}=JSON.parse(line);
+ if(command==="dns.test"){reply({ok:true,result:{records:1}});return process.stdout.write("",()=>process.exit(0))}
  if(command==="registered-domains"){reply({ok:true,result:Object.fromEntries(params.map(n=>[n,"batch.test"]))});return process.stdout.write("",()=>process.exit(0))}
  fs.appendFileSync(__dirname+"/calls","x");
  const name=params.domains[0];
@@ -118,9 +120,19 @@ describe("certificate batches", async () => {
     });
     expect(san.newOrders).toBe(1);
     expect(san.groups[0]?.names).toHaveLength(4);
+    const manual = await api.certificateBatches.preview({
+      ...form([]),
+      grouping: "manual",
+      items: domains.slice(0, 4).map((name, j) => ({ line: j + 1, name, group: String(j % 2) })),
+    });
+    expect(manual.groups.map((g) => g.lines)).toEqual([
+      [1, 3],
+      [2, 4],
+    ]);
+    expect(manual.newOrders).toBe(2);
   });
-  it("deduplicates submissions, fences lost orders and honors Retry-After across workers", async () => {
-    const input = form(domains.slice(1, 4));
+  it("deduplicates submissions and fences lost orders across workers", async () => {
+    const input = form(["lost.batch.test", "fail.batch.test"]);
     const { revision } = await api.certificateBatches.preview(input);
     const request = { ...input, revision, idempotencyKey: randomUUID() };
     const { id } = await api.certificateBatches.create(request);
@@ -130,19 +142,96 @@ describe("certificate batches", async () => {
     );
     await Promise.all([sweepBatches(ctx), sweepBatches(ctx)]);
     const { items } = await api.certificateBatches.get({ id });
-    expect(items.map((x) => x.status)).toEqual(["unknown", "limited", "failed"]);
-    expect(Date.parse(items[1]?.retryAt ?? "")).toBeGreaterThan(Date.now() + 110000);
+    expect(items.map((x) => x.status)).toEqual(["unknown", "failed"]);
     const retry = (index: number) =>
       api.certificateBatches.retry({ id, itemIds: [items[index]?.id ?? ""] });
     expect((await rpcError(retry(0))).code).toBe("CERTIFICATE_BATCH_CONFLICT");
-    await retry(2);
+    await retry(1);
     await sweepBatches(ctx);
-    expect(readFileSync(join(dir, "calls"), "utf8")).toBe("xxxx");
+    expect(readFileSync(join(dir, "calls"), "utf8")).toBe("xxx");
     await api.certificateBatches.cancel({ id });
     expect((await api.certificateBatches.get({ id, offset: 1, limit: 1 })).items[0]?.status).toBe(
       "cancelled",
     );
     expect((await api.certificateBatches.export({ id })).csv).not.toContain("PRIVATE");
+  });
+  it("applies Retry-After to subsequent orders of the account even after cancellation", async () => {
+    writeFileSync(join(dir, "calls"), "");
+    const input = { ...form(["rate.batch.test"]), email: "limited@example.com" };
+    const { revision } = await api.certificateBatches.preview(input);
+    const { id } = await api.certificateBatches.create({
+      ...input,
+      revision,
+      idempotencyKey: randomUUID(),
+    });
+    await Promise.all([sweepBatches(ctx), sweepBatches(ctx)]);
+    const [limited] = (await api.certificateBatches.get({ id })).items;
+    expect(limited?.status).toBe("limited");
+    expect(Date.parse(limited?.retryAt ?? "")).toBeGreaterThan(Date.now() + 110000);
+    const calls = readFileSync(join(dir, "calls"), "utf8");
+    expect(calls).toBe("x");
+    await api.certificateBatches.cancel({ id });
+    const next = { ...form(["batch.test"]), email: input.email };
+    const plan = await api.certificateBatches.preview(next);
+    expect(plan.groups[0]?.retryAt).toBe(limited?.retryAt);
+    const later = await api.certificateBatches.create({
+      ...next,
+      revision: plan.revision,
+      idempotencyKey: randomUUID(),
+    });
+    await sweepBatches(ctx);
+    expect((await api.certificateBatches.get({ id: later.id })).items[0]).toMatchObject({
+      status: "limited",
+      attempts: 0,
+    });
+    expect(readFileSync(join(dir, "calls"), "utf8")).toBe(calls);
+    await api.certificateBatches.cancel({ id: later.id });
+  });
+  it("does not charge a busy DNS credential or consume a retry", async () => {
+    const credential = await api.dnsCredentials.create({
+      name: "batch",
+      provider: "cloudflare",
+      zone: "batch.test",
+      credentials: { api_token: randomUUID() },
+    });
+    const input = {
+      ...form(["*.batch.test"]),
+      challenge: "dns01" as const,
+      dnsCredentialId: credential.id,
+    };
+    const { revision } = await api.certificateBatches.preview(input);
+    const { id } = await api.certificateBatches.create({
+      ...input,
+      revision,
+      idempotencyKey: randomUUID(),
+    });
+    const ledger = () => ctx.db.select().from(schema.certificateBudget);
+    const before = await ledger();
+    const lease = await withLease(ctx.db, `credential:${credential.id}`, 60, () =>
+      sweepBatches(ctx),
+    );
+    expect(lease.ran).toBe(true);
+    expect(await ledger()).toEqual(before);
+    const renewalId = randomUUID();
+    await ctx.db.insert(schema.certificate).values({
+      id: renewalId,
+      name: "existing",
+      names: ["renew.batch.test"],
+      source: "acme",
+      status: "ready",
+      chainPem: (await ctx.nodeCa.issueServerCertificate(["renew.batch.test"])).certificatePem,
+      autoRenew: true,
+      renewAt: new Date(0),
+      acme: { challenge: "dns01", dnsCredentialId: credential.id },
+    });
+    await sweepBatches(ctx);
+    expect(await ledger()).toEqual(before);
+    await ctx.db.delete(schema.certificate).where(eq(schema.certificate.id, renewalId));
+    expect((await api.certificateBatches.get({ id })).items[0]).toMatchObject({
+      status: "queued",
+      attempts: 0,
+    });
+    await api.certificateBatches.cancel({ id });
   });
   it("retries only binding, keeps the previous certificate and waits for delivery", async () => {
     const name = "rotate.batch.test";

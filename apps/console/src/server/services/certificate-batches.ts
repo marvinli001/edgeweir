@@ -23,7 +23,7 @@ import { isOnline } from "../lib/node-online";
 import { namesHosts } from "../lib/site-domains";
 import { caaIssuers, defaultAcmeCa, issuanceDirectory } from "./acme-directory";
 import { type Actor, recordAudit, systemActor } from "./audit";
-import { issueCertificate, runCertd } from "./certificate-worker";
+import { issueNow, renewalWaiting, runCertd, withIssuanceLease } from "./certificate-worker";
 import {
   additionalCertificateIds,
   outsideZone,
@@ -106,6 +106,18 @@ function groupNames(input: BatchInput, allowed: Set<string>) {
   return [...groups.values()];
 }
 
+// A CA rejection holds the account across batches, even if the caller cancels the item.
+const cooldownKey = (account: string) => `acme-retry-after:${account}`;
+async function accountCooldown(db: Executor, account: string) {
+  const [hold] = await db
+    .select({ until: schema.dnsLease.until })
+    .from(schema.dnsLease)
+    .where(
+      and(eq(schema.dnsLease.key, cooldownKey(account)), gt(schema.dnsLease.until, new Date())),
+    );
+  return hold?.until.getTime() ?? 0;
+}
+
 type Charge = { keys: string[]; createdAt: Date };
 const recent = (db: Executor) =>
   db
@@ -120,6 +132,7 @@ function quota(
   directory: string,
   account: string,
   registered: Record<string, string>,
+  cooldown: number,
 ) {
   const limits: [string, number, number][] = [
     ["all", app.env.EDGEWEIR_CERTIFICATE_BATCH_LIMIT, 3],
@@ -130,12 +143,12 @@ function quota(
   for (const domain of new Set(names.map((n) => registered[n])))
     limits.push([`domain/${domain}`, 50, 168]);
   for (const name of names) limits.push([`failure/${account}/${name}`, 5, 1]);
-  let wait = 0;
+  let wait = cooldown;
   for (const [key, count, hours] of limits) {
     const used = charges.filter(
       (entry) => entry.keys.includes(key) && entry.createdAt.getTime() + hours * hour > Date.now(),
     );
-    if (!count) wait = Date.now() + hour;
+    if (!count) wait = Math.max(wait, Date.now() + hour);
     else if (used.length >= count)
       wait = Math.max(
         wait,
@@ -205,6 +218,7 @@ async function inspect({ app, actor }: Context, input: BatchInput) {
     ? await runCertd<Record<string, string>>(app, "registered-domains", names)
     : {};
   const charges: Charge[] = await recent(app.db);
+  const cooldown = await accountCooldown(app.db, accountKey);
   const rows = await app.db
     .select({
       id: c.id,
@@ -222,9 +236,16 @@ async function inspect({ app, actor }: Context, input: BatchInput) {
   const coverage = rows
     .filter((r) => keep.includes(r.id) && r.chain && r.notAfter && r.notAfter > new Date())
     .map((r) => r.names);
-  let newOrders = 0;
   for (const g of groups) {
     if (g.action === "blocked") continue;
+    if (
+      rows.some(
+        (r) =>
+          (r.order || r.status === "pending" || r.status === "issuing") &&
+          r.names.some((n) => g.names.includes(n)),
+      )
+    )
+      g.reasons.push("busy");
     const hosts = domains.filter((d) => g.names.includes(certificateName(d)));
     if (g.names.length > 100) g.reasons.push("size");
     if (http && g.names.some((n) => n.startsWith("*."))) g.reasons.push("wildcard");
@@ -249,14 +270,6 @@ async function inspect({ app, actor }: Context, input: BatchInput) {
       g.action = keep.includes(reuse.id) ? "satisfied" : "reuse";
     } else {
       if (!directory || accountBad) g.reasons.push("account");
-      if (
-        rows.some(
-          (r) =>
-            (r.order || r.status === "pending" || r.status === "issuing") &&
-            r.names.some((n) => g.names.includes(n)),
-        )
-      )
-        g.reasons.push("busy");
       if (http) {
         if (offline.length || lacking.length || !portsOf(site).http.includes(80) || !site.enabled)
           g.reasons.push("http01");
@@ -275,8 +288,15 @@ async function inspect({ app, actor }: Context, input: BatchInput) {
     else {
       coverage.push(g.names);
       if (!g.certificateId) {
-        newOrders++;
-        const q = quota(app, charges, g.names, directory?.url ?? "", accountKey, registered);
+        const q = quota(
+          app,
+          charges,
+          g.names,
+          directory?.url ?? "",
+          accountKey,
+          registered,
+          cooldown,
+        );
         g.retryAt = q.retryAt?.toISOString() ?? null;
         if (!q.retryAt) charges.push({ keys: q.keys, createdAt: new Date() });
       }
@@ -300,7 +320,7 @@ async function inspect({ app, actor }: Context, input: BatchInput) {
   const result: BatchPreview = {
     revision,
     groups,
-    newOrders,
+    newOrders: groups.filter((g) => g.action === "issue" || g.action === "replace").length,
     slots: slots.size,
     ca,
     challenge: input.challenge,
@@ -677,6 +697,7 @@ async function claim(app: AppContext, id: string) {
         directoryUrl,
         accountKey,
         Object.fromEntries(task.names.map((n, j) => [n, domains[j] as string])),
+        await accountCooldown(tx, accountKey),
       );
       if (q.retryAt) return stop(batch.supervised ? "held" : "limited", "quota", q.retryAt);
       await tx.insert(budget).values({ keys: q.keys });
@@ -707,7 +728,7 @@ async function runOne(app: AppContext, id: string) {
   const taken = await claim(app, id);
   if (!taken) return;
   const { cert, batch, task } = taken;
-  await issueCertificate(app, cert.id, id);
+  await issueNow(app, cert.id, id);
   const [row] = await app.db.select().from(c).where(eq(c.id, cert.id));
   if (!row) return;
   let status: string;
@@ -716,15 +737,32 @@ async function runOne(app: AppContext, id: string) {
   else if (row.orderUncertain) status = "unknown";
   else if (row.status === "pending" || row.status === "issuing")
     status = batch.supervised ? "held" : "queued";
-  else if (temporary.has(row.lastError) && task.attempts < 5) {
+  else if (
+    (temporary.has(row.lastError) || (row.orderEnvelope && row.lastError === "certd_failed")) &&
+    task.attempts < 5
+  ) {
     status = batch.supervised ? "held" : "limited";
     retryAt = row.renewAt;
-  } else status = "failed";
+  } else {
+    status = "failed";
+    if (row.lastError === "acme_rate_limited") retryAt = row.renewAt;
+  }
   await app.db.transaction(async (tx) => {
     await tx
       .update(i)
       .set({ status, retryAt, error: row.orderUncertain ? "order" : row.lastError })
       .where(and(eq(i.id, id), inArray(i.status, [...active, "issued"])));
+    if (row.lastError === "acme_rate_limited" && row.renewAt && row.acme.accountKey) {
+      const until = row.renewAt;
+      await tx
+        .insert(schema.dnsLease)
+        .values({ key: cooldownKey(row.acme.accountKey), holder: randomUUID(), until })
+        .onConflictDoUpdate({
+          target: schema.dnsLease.key,
+          set: { until },
+          setWhere: lt(schema.dnsLease.until, until),
+        });
+    }
     if (["acme_unauthorized", "acme_incorrect_response", "acme_dns"].includes(row.lastError))
       await tx
         .insert(budget)
@@ -816,6 +854,14 @@ async function confirm(app: AppContext, item: Item) {
 }
 
 export async function sweepBatches(app: AppContext) {
+  await app.db
+    .delete(schema.dnsLease)
+    .where(
+      and(
+        sql`${schema.dnsLease.key} like 'acme-retry-after:%'`,
+        lt(schema.dnsLease.until, new Date()),
+      ),
+    );
   await app.db.delete(budget).where(lt(budget.createdAt, new Date(Date.now() - 168 * hour)));
   const queued = await app.db
     .select({ id: i.id, acme: c.acme })
@@ -825,7 +871,10 @@ export async function sweepBatches(app: AppContext) {
     .orderBy(asc(i.updatedAt), i.id)
     .limit(10);
   for (const row of queued) {
-    await withLease(app.db, `batch-account:${row.acme.accountKey}`, 600, () => runOne(app, row.id));
+    if (row.acme.dnsCredentialId && (await renewalWaiting(app, row.acme.dnsCredentialId))) continue;
+    await withLease(app.db, `batch-account:${row.acme.accountKey}`, 600, () =>
+      withIssuanceLease(app, row.acme, () => runOne(app, row.id)),
+    );
   }
   await app.db
     .update(i)

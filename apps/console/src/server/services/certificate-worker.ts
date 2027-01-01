@@ -609,6 +609,18 @@ const due = () =>
     ),
   );
 
+const dueRenewal = () =>
+  and(eq(schema.certificate.source, "acme"), ne(schema.certificate.chainPem, ""), due());
+
+export async function renewalWaiting(app: AppContext, credentialId: string) {
+  const [pending] = await app.db
+    .select({ id: schema.certificate.id })
+    .from(schema.certificate)
+    .where(and(dueRenewal(), sql`${schema.certificate.acme}->>'dnsCredentialId' = ${credentialId}`))
+    .limit(1);
+  return !!pending;
+}
+
 /**
  * How long a failed issuance waits: a tenth of the certificate's remaining
  * validity, from 10 minutes to 12 hours (a renewal with weeks left does not
@@ -632,18 +644,26 @@ const issuedSettings = (issuance: Issuance) => sql`(${usedDirectory(issuance)}) 
  * `_acme-challenge` record set at once (a busy credential waits for the next
  * sweep).
  */
-export async function issueCertificate(app: AppContext, id: string, batchItemId?: string) {
+export async function issueCertificate(app: AppContext, id: string) {
   const [row] = await app.db
     .select({ acme: schema.certificate.acme })
     .from(schema.certificate)
     .where(eq(schema.certificate.id, id));
-  const credentialId = row?.acme.challenge === "dns01" ? row.acme.dnsCredentialId : undefined;
-  if (!credentialId) return issueNow(app, id, batchItemId);
-  await withLease(app.db, `credential:${credentialId}`, 10 * 60, () =>
-    issueNow(app, id, batchItemId),
-  );
+  if (row) await withIssuanceLease(app, row.acme, () => issueNow(app, id));
 }
-async function issueNow(app: AppContext, id: string, batchItemId?: string) {
+
+// Take the provider lease before claiming a batch item. A busy credential
+// must not consume a new-order slot, retry attempt or supervised approval.
+export async function withIssuanceLease(
+  app: AppContext,
+  acme: CertificateRow["acme"],
+  work: () => Promise<void>,
+) {
+  if (acme.challenge !== "dns01" || !acme.dnsCredentialId) return work();
+  await withLease(app.db, `credential:${acme.dnsCredentialId}`, 10 * 60, work);
+}
+
+export async function issueNow(app: AppContext, id: string, batchItemId?: string) {
   const [row] = await app.db
     .update(schema.certificate)
     .set({ status: "issuing", operationStartedAt: new Date() })
@@ -1131,7 +1151,7 @@ export async function sweepCertificates(app: AppContext) {
   const urgent = await app.db
     .select({ id: schema.certificate.id })
     .from(schema.certificate)
-    .where(and(eq(schema.certificate.source, "acme"), ne(schema.certificate.chainPem, ""), due()))
+    .where(dueRenewal())
     .orderBy(asc(schema.certificate.notAfter))
     .limit(3);
   const queue = [...new Set([...urgent.map((r) => r.id), ...(await dueCertificates(app))])];

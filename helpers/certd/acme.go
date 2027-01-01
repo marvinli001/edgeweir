@@ -107,7 +107,7 @@ func acmeHTTPClient(rootCA string) (*http.Client, error) {
 	return &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}}}, nil
 }
 
-func acmeCommand(ctx context.Context, command string, raw json.RawMessage, session *protocolSession) (any, error) {
+func acmeCommand(ctx context.Context, command string, raw json.RawMessage, session *protocolSession) (result any, failure error) {
 	var p acmeParams
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, fmt.Errorf("invalid ACME request")
@@ -158,6 +158,11 @@ func acmeCommand(ctx context.Context, command string, raw json.RawMessage, sessi
 	}
 	tracker := &retryTransport{RoundTripper: config.HTTPClient.Transport}
 	config.HTTPClient.Transport = tracker
+	defer func() {
+		if after := tracker.after.Load(); failure != nil && after > 0 {
+			failure = &orderFailure{failure, after}
+		}
+	}()
 	client, err := lego.NewClient(config)
 	if err != nil {
 		return nil, coded("acme_directory_unreachable", fmt.Errorf("ACME directory request failed: %w", err))
@@ -217,7 +222,7 @@ func acmeCommand(ctx context.Context, command string, raw json.RawMessage, sessi
 	}
 	resource, err := issueOrder(ctx, core, solver, session, p, req.ReplacesCertID, keyType)
 	if err != nil {
-		return nil, &orderFailure{err, tracker.after.Load()}
+		return nil, err
 	}
 	block, _ := pem.Decode(resource.Certificate)
 	if block == nil {
