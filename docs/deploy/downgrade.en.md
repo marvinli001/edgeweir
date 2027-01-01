@@ -4,13 +4,13 @@ Conditions, steps, and risks of returning the console and nodes to an earlier ve
 
 ## Restricted API keys
 
-Upgrade all API entry points before setting restrictions. Migration 0100 leaves existing key digests untouched. Saving an allow list tags the digest with `ip1:` in the policy transaction. Older readers cannot authenticate the tagged key or replay a stored result.
+Upgrade all API entry points before setting restrictions. Migration 0101 leaves existing key digests untouched. Saving an allow list tags the digest with `ip1:` in the policy transaction. Older readers cannot authenticate the tagged key or replay a stored result.
 
 `deploy.sh update` blocks a detected downgrade with active restricted keys or a failed check. Keep compatible authentication in front of all requests or revoke the affected keys before replacing the console. Never clear all restrictions to pass the check. Isolate restored databases until revocations have been reconciled, since a pre-upgrade backup can still hold old unrestricted digests.
 
 ## Site templates
 
-Stop submissions and check all runs before downgrading. Archiving keeps applied settings. Revert unwanted changes per site and resolve conflicts before taking a fresh backup. A database restored from before 0103 loses later edits, template versions and pending work. Reconcile revisions with node receipts before reopening traffic.
+Stop submissions and check all runs before downgrading. Archiving keeps applied settings. Revert unwanted changes per site and resolve conflicts before taking a fresh backup. A database restored from before 0104 loses later edits, template versions and pending work. Reconcile revisions with node receipts before reopening traffic.
 
 ## Extensions and read-only cache requests
 

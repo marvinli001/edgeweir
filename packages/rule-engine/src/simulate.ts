@@ -342,8 +342,9 @@ export function simulatePipeline(
     if (phase === "redirect" && options.bulk?.length) {
       for (const b of branches) {
         if (b.stop) continue;
-        const host = b.values["http.host"],
-          p = b.values[path];
+        // The node looks up bulk redirects against the original request, before rewrites.
+        const host = sample.values["http.host"],
+          p = sample.values[path];
         if (!host || !p) {
           dynamic(b, "bulk_redirect");
           continue;

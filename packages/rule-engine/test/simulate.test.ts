@@ -43,6 +43,24 @@ describe("offline replay", () => {
     expect(values["http.request.uri.path"]).toBe("/a/b");
     expect(simulatePipeline(empty, rules.slice(-1)).steps[0]?.reason).toBe("no_response");
   });
+  it("uses the original host and path for bulk redirects after a rewrite", () => {
+    const sample = {
+      values: { "http.host": "a.test", "http.request.uri.path": "/moved" },
+      unavailable: {},
+    };
+    const rewrite = {
+      ...rule("rewrite"),
+      phase: "request-transform",
+      action: { kind: "rewrite", value: "/old" },
+    };
+    const bulk = [{ source: "/old", statusCode: 301 }];
+    expect(simulatePipeline(sample, [rewrite], { bulk }).action).toBe("continue");
+    bulk.push({ source: "a.test/moved", statusCode: 308 });
+    expect(simulatePipeline(sample, [rewrite], { bulk })).toMatchObject({
+      action: "redirect",
+      status: 308,
+    });
+  });
   it("02a scopes allow and rate skips independently", () => {
     const skip = {
       ...rule("skip"),
