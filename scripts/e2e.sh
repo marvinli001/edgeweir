@@ -1552,13 +1552,16 @@ pass "the installed agent ($NODE_VERSION) runs as the edgeweir user, is online o
 # password. With the stack's own edgeweir-node build on the host (1.7.0 or
 # later: enroll --if-not-enrolled, decommission-v1, ADR-0067) a new
 # run on the enrolled host keeps its node, and a decommission retires it
-# without SSH. Needs github.com and api.github.com.
+# without SSH. Needs github.com.
 section_ssh_install() {
 step "SSH install: a fresh systemd + sshd host with a sudo user"
 local version image password fingerprint cluster run result node_id deadline got
-version="$(curl -fsSL https://api.github.com/repos/marvinli001/edgeweir-node/releases/latest | jq -r .tag_name)" ||
+# Shared CI runners can exhaust the anonymous GitHub API quota.
+local releases=https://github.com/marvinli001/edgeweir-node/releases redirect
+redirect="$(curl -fsS --retry 3 --connect-timeout 15 --max-time 60 -o /dev/null -w '%{redirect_url}' "$releases/latest")" ||
   fail "could not read the latest edgeweir-node release from GitHub"
-version="${version#v}"
+[[ "$redirect" =~ ^"$releases/tag/v"([0-9]+\.[0-9]+\.[0-9]+)$ ]] || fail "unexpected edgeweir-node release redirect"
+version="${BASH_REMATCH[1]}"
 image="edgeweir-e2e-sshd:${E2E_TAG:-local}"
 docker build -q -t "$image" - >/dev/null <<EOF || fail "could not build the sshd host image"
 FROM $INSTALL_IMAGE
