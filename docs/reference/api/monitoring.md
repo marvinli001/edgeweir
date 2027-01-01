@@ -601,7 +601,14 @@
 
 | 过程 | 方法与路径 | 权限 |
 | --- | --- | --- |
+| [`alerts.active`](#alertsactive) | `GET /alerts/active` | 读 |
 | [`alerts.events`](#alertsevents) | `GET /alerts/events` | 读 |
+
+### `alerts.active`
+
+`GET /alerts/active` · 读
+
+无参数。返回所有已触发且尚未恢复的[当前告警](#当前告警对象)，按开始时间从新到旧排列。触发事件超出历史查询范围的告警也包含在内。
 
 ### `alerts.events`
 
@@ -977,6 +984,16 @@
 | `enabled` | boolean | 启用；停用的订阅不发送 |
 | `allSites` | boolean | 全部网站，含以后新建的网站；此时 `sites` 为 `[]` |
 | `sites` | `array<object>` | 覆盖的网站 `{ id, name }`，按名称排列；已删除的网站不在其中 |
+
+### 当前告警对象
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `key` | string | 告警条件的唯一标识 |
+| `kind` | enum | [告警种类](#告警种类) |
+| `objectName` | string | 告警对象的显示名称，名称不可用时为资源标识 |
+| `resourceId` | string | 告警资源标识 |
+| `startedAt` | datetime | 本次告警的开始时间（ISO 8601） |
 
 ### 告警事件对象
 

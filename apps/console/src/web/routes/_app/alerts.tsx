@@ -23,6 +23,7 @@ import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { DropdownMenuItem } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { Input } from "@/components/arc/input/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/arc/tabs/tabs";
 import { FormDialog } from "@/components/form-dialog";
 import { FormSelect } from "@/components/form-select";
 import { Field, FieldLabel } from "@/components/layout/form";
@@ -160,7 +161,7 @@ function channelError(code: string) {
   return m.error_alert_send_failed();
 }
 
-/** Channels and their mail server, the sites subscribed to them, recent alerts and the thresholds, on one page. */
+/** Channels and their mail server, site subscriptions, thresholds and alerts on one page. */
 function AlertsPage() {
   const channels = useQuery(
     orpc.alerts.channels.queryOptions({ refetchInterval: 15000, meta: { background: true } }),
@@ -175,7 +176,7 @@ function AlertsPage() {
         <PanelStack>
           <SubscriptionsCard channels={(channels.data ?? []).filter((c) => c.enabled)} />
           <PolicyCard />
-          <EventsCard />
+          <AlertActivityCard />
         </PanelStack>
       </PanelColumns>
     </Page>
@@ -469,7 +470,73 @@ function SubscriptionsCard({ channels }: { channels: { id: string; name: string 
   );
 }
 
-function EventsCard() {
+function AlertActivityCard() {
+  return (
+    <Panel className="animate-enter" style={{ animationDelay: "180ms" }}>
+      <Tabs defaultValue="active" className="gap-(--panel-gap)">
+        <PanelHeader>
+          <TabsList aria-label={m.alert_title()}>
+            <TabsTrigger value="active">{m.alert_active_title()}</TabsTrigger>
+            <TabsTrigger value="events">{m.alert_recent_events()}</TabsTrigger>
+          </TabsList>
+        </PanelHeader>
+        <PanelContent>
+          <TabsContent value="active">
+            <ActiveAlerts />
+          </TabsContent>
+          <TabsContent value="events">
+            <RecentEvents />
+          </TabsContent>
+        </PanelContent>
+      </Tabs>
+    </Panel>
+  );
+}
+
+function ActiveAlerts() {
+  const active = useQuery(
+    orpc.alerts.active.queryOptions({ refetchInterval: 30000, meta: { background: true } }),
+  );
+  return (
+    <QueryView query={active} empty={<EmptyState compact title={m.alert_no_active()} />}>
+      {(list) => (
+        <ul className="divide-y">
+          {list.map((alert, index) => (
+            <li
+              key={alert.key}
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm animate-enter first:pt-0 last:pb-0"
+              style={enterDelay(index)}
+            >
+              <div className="min-w-0 basis-full [overflow-wrap:anywhere]">
+                <span className="font-medium">{alert.objectName}</span>
+                {alert.resourceId !== alert.objectName ? (
+                  <span className="ms-2 font-mono text-xs text-muted-foreground">
+                    {alert.resourceId}
+                  </span>
+                ) : null}
+              </div>
+              <Badge
+                size="sm"
+                tone="neutral"
+                className="h-auto min-h-5 max-w-full justify-start text-left whitespace-normal"
+              >
+                {label(alert.kind)}
+              </Badge>
+              <time
+                dateTime={alert.startedAt}
+                className="ml-auto text-xs text-muted-foreground tabular-nums"
+              >
+                {m.alert_started_at({ time: formatDateTime(alert.startedAt) })}
+              </time>
+            </li>
+          ))}
+        </ul>
+      )}
+    </QueryView>
+  );
+}
+
+function RecentEvents() {
   const events = useQuery(
     orpc.alerts.events.queryOptions({
       input: {},
@@ -478,59 +545,52 @@ function EventsCard() {
     }),
   );
   return (
-    <Panel className="animate-enter" style={{ animationDelay: "180ms" }}>
-      <PanelHeader>
-        <PanelTitle>{m.alert_recent_events()}</PanelTitle>
-      </PanelHeader>
-      <PanelContent>
-        <QueryView query={events} empty={<EmptyState compact title={m.alert_no_events()} />}>
-          {(list) => (
-            <ul className="divide-y">
-              {list.map((event, index) => {
-                const firing = event.status !== "resolved";
-                return (
-                  <li
-                    key={event.id}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2.5 text-sm animate-enter first:pt-0 last:pb-0 @2xl/panel:grid-cols-[6.5rem_minmax(0,1fr)_auto_auto]"
-                    style={enterDelay(index)}
+    <QueryView query={events} empty={<EmptyState compact title={m.alert_no_events()} />}>
+      {(list) => (
+        <ul className="divide-y">
+          {list.map((event, index) => {
+            const firing = event.status !== "resolved";
+            return (
+              <li
+                key={event.id}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2.5 text-sm animate-enter first:pt-0 last:pb-0 @2xl/panel:grid-cols-[6.5rem_minmax(0,1fr)_auto_auto]"
+                style={enterDelay(index)}
+              >
+                <span className="order-2 justify-self-end @2xl/panel:order-none @2xl/panel:justify-self-start">
+                  <StatusDot tone={firing ? "bad" : "good"}>
+                    <span className={firing ? "font-medium" : "text-muted-foreground"}>
+                      {firing ? m.alert_event_fired() : m.alert_event_resolved()}
+                    </span>
+                  </StatusDot>
+                </span>
+                <span className="order-1 min-w-0 font-medium [overflow-wrap:anywhere] @2xl/panel:order-none">
+                  {event.siteName}
+                </span>
+                {/*
+                  Phones: the kind and the time share the second line while they fit; a longer
+                  kind keeps its full text and the time drops to a line of its own.
+                */}
+                <span className="order-3 col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @2xl/panel:order-none @2xl/panel:contents">
+                  <Badge
+                    size="sm"
+                    tone="neutral"
+                    className="h-auto min-h-5 max-w-full justify-start text-left whitespace-normal"
                   >
-                    <span className="order-2 justify-self-end @2xl/panel:order-none @2xl/panel:justify-self-start">
-                      <StatusDot tone={firing ? "bad" : "good"}>
-                        <span className={firing ? "font-medium" : "text-muted-foreground"}>
-                          {firing ? m.alert_event_fired() : m.alert_event_resolved()}
-                        </span>
-                      </StatusDot>
-                    </span>
-                    <span className="order-1 min-w-0 font-medium [overflow-wrap:anywhere] @2xl/panel:order-none">
-                      {event.siteName}
-                    </span>
-                    {/*
-                      Phones: the kind and the time share the second line while they fit; a longer
-                      kind keeps its full text and the time drops to a line of its own.
-                    */}
-                    <span className="order-3 col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @2xl/panel:order-none @2xl/panel:contents">
-                      <Badge
-                        size="sm"
-                        tone="neutral"
-                        className="h-auto min-h-5 max-w-full justify-start text-left whitespace-normal"
-                      >
-                        {label(event.kind)}
-                      </Badge>
-                      <time
-                        dateTime={event.occurredAt}
-                        className="ml-auto shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums @2xl/panel:justify-self-end"
-                      >
-                        {formatDateTime(event.occurredAt)}
-                      </time>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </QueryView>
-      </PanelContent>
-    </Panel>
+                    {label(event.kind)}
+                  </Badge>
+                  <time
+                    dateTime={event.occurredAt}
+                    className="ml-auto shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums @2xl/panel:justify-self-end"
+                  >
+                    {formatDateTime(event.occurredAt)}
+                  </time>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </QueryView>
   );
 }
 

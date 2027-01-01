@@ -3,6 +3,7 @@ import {
   deleteAlertChannel,
   getAlertPolicy,
   getSmtpConfig,
+  listActiveAlerts,
   listAlertChannels,
   listAlertEvents,
   listAlertSubscriptions,
@@ -55,6 +56,7 @@ export const alertsRouter = {
     unsubscribe: authed.alerts.unsubscribe.handler(({ input, context }) =>
       unsubscribeAlerts(context.app, input.id, { actor: context.actor, userId: context.user.id }),
     ),
+    active: authed.alerts.active.handler(({ context }) => listActiveAlerts(context.app)),
     events: authed.alerts.events.handler(({ input, context }) =>
       listAlertEvents(context.app, input.siteId),
     ),

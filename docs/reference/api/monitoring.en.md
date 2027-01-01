@@ -601,7 +601,14 @@ Response: `{ ok: true }`. Audit `alert.unsubscribe`.
 
 | Procedure | Method and path | Access |
 | --- | --- | --- |
+| [`alerts.active`](#alertsactive) | `GET /alerts/active` | read |
 | [`alerts.events`](#alertsevents) | `GET /alerts/events` | read |
+
+### `alerts.active`
+
+`GET /alerts/active` · read
+
+No parameters. Returns an array of all [active alerts](#active-alert-object), newest start time first. An alert remains in the response until it resolves, even after its firing event drops out of the event history.
 
 ### `alerts.events`
 
@@ -977,6 +984,16 @@ The password is never returned.
 | `enabled` | boolean | Enabled; a disabled subscription sends nothing |
 | `allSites` | boolean | Every site, future ones included; `sites` is then `[]` |
 | `sites` | `array<object>` | Sites covered, `{ id, name }`, by name; deleted sites drop out |
+
+### Active alert object
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `key` | string | Unique identifier of the alert condition |
+| `kind` | enum | [Alert kind](#alert-kinds) |
+| `objectName` | string | Display name of the affected object, or its resource identifier when the name is unavailable |
+| `resourceId` | string | Resource identifier for the alert |
+| `startedAt` | datetime | ISO 8601 time when the alert began firing |
 
 ### Alert event object
 
