@@ -22,17 +22,17 @@ Unmatched requests under `/api/*`, `/rpc/*`, `/downloads/*`, `/install.sh`, `/he
 
 ## Resources
 
-`/api/v1` and `/rpc` come from the same oRPC contract in `packages/contract`: 295 procedures.
+`/api/v1` and `/rpc` come from the same oRPC contract in `packages/contract`: 390 procedures.
 
 | Page | Resources | Procedures |
 | --- | --- | --- |
-| [Sites](api/sites.en.md) | Sites, enabling and disabling sites, tags and batch operations, copying and cloning, cache tasks, error pages and maintenance, access authentication, access control, image format conversion, usage protection, automatic mitigation | 71 |
-| [Access control](api/security.en.md) | Site rules, platform rules, bulk redirects, IP lists, IP check, bans, greylist, challenges and CC mitigation, OWASP CRS | 32 |
+| [Sites](api/sites.en.md) | Sites, diagnostics, templates, cross-node defense, tiered cache, tags and batch operations, copying and cloning, cache tasks, error pages and maintenance, access authentication, access control, image format conversion, usage protection, automatic mitigation | 93 |
+| [Access control](api/security.en.md) | Site rules, rule simulation, platform rules, bulk redirects, IP lists, IP check, bans, greylist, challenges and CC mitigation, OWASP CRS | 39 |
 | [Certificates](api/certificates.en.md) | Certificates, ACME accounts, DNS credentials, origin client CA, Origin CA, origin certificates | 36 |
-| [Clusters and nodes](api/clusters.en.md) | Clusters, revisions and canary, cluster network settings, enrollment tokens, node groups, nodes, node logs, regions, node upgrades, port pools and L4 apps | 60 |
-| [DNS and scheduling](api/dns.en.md) | DNS providers, DNS bindings and records, DNS revisions and reconciliation, regional probes, scheduling rules | 28 |
-| [Overview, analytics and alerts](api/monitoring.en.md) | Overview, analytics, access logs, usage, audit log, alerts | 29 |
-| [System and account](api/system.en.md) | Setup and status, account, AccessKeys, service accounts, system settings | 53 |
+| [Clusters and nodes](api/clusters.en.md) | Clusters, revisions and canary, cluster network settings, enrollment tokens, node groups, nodes, node logs, regions, node upgrades, port pools and L4 apps | 69 |
+| [DNS and scheduling](api/dns.en.md) | DNS providers, DNS bindings and records, DNS revisions and reconciliation, regional probes, scheduling rules | 40 |
+| [Overview, analytics and alerts](api/monitoring.en.md) | Overview, analytics, access logs, usage, audit log, alerts | 31 |
+| [System and account](api/system.en.md) | Setup and status, account, AccessKeys, service accounts, extensions, MCP, system settings | 82 |
 
 ## OpenAPI document
 

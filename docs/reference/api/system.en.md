@@ -1,6 +1,6 @@
 # API: System and account
 
-Procedures for setup, the caller's account, AccessKeys, service accounts and system settings; 53 in total.
+Procedures for setup, the caller's account, AccessKeys, service accounts and system settings; 82 in total.
 
 Access levels, authentication, idempotency keys and the error format: [API overview](../api.en.md).
 

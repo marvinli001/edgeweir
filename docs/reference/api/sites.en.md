@@ -1,6 +1,6 @@
 # API: Sites
 
-The 71 procedures of sites, tags, copies, cache tasks, HTTPS, error pages, access authentication and control, image conversion, usage protection and mitigation.
+The 93 procedures of sites, tags, copies, cache tasks, HTTPS, error pages, access authentication and control, image conversion, usage protection and mitigation.
 
 Access levels, authentication, idempotency keys and the error format: [API overview](../api.en.md).
 
