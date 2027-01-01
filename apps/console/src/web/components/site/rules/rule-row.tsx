@@ -87,6 +87,7 @@ export function RuleRow({
         isDragging && "relative z-10 rounded-lg bg-card shadow-elev-2",
       )}
       data-testid="rule-row"
+      id={`rule-row-${row.id}`}
     >
       <div className="flex items-center gap-2">
         <Button

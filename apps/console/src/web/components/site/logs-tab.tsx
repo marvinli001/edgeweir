@@ -31,6 +31,7 @@ import {
 import { Field, FieldError, FieldLabel } from "@/components/layout/form";
 import { Panel, PanelContent } from "@/components/layout/panel";
 import { Spinner } from "@/components/layout/spinner";
+import { LinkButton } from "@/components/link-button";
 import { RowMenu } from "@/components/quick-actions";
 import { SafetyNote } from "@/components/safety-note";
 import { ListInput } from "@/components/site/fields";
@@ -64,9 +65,11 @@ import { formatNumber, m } from "@/lib/i18n";
 import { client, errorMessage, orpc } from "@/lib/orpc";
 import { requestUrl } from "@/lib/purge";
 import { rowActivationHandlers, rowLink } from "@/lib/row-link";
+import { siteHref } from "@/lib/site-tabs";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { exclusionPath } from "@/lib/waf-exclusions";
+import { workspaceLink } from "@/lib/workspace-link";
 
 export function LogsTab({ siteId, jump }: { siteId: string; jump?: LogJump }) {
   const settings = useQuery(orpc.logs.settings.queryOptions({ input: { siteId } }));
@@ -694,7 +697,7 @@ function LogTable({ entries, siteId }: { entries: LogEntry[]; siteId: string }) 
             const row = entries[item.index];
             if (!row) return null;
             const more = details(row);
-            const expanded = more.length > 0 && open.has(row.id);
+            const expanded = open.has(row.id);
             const detailsId = `log-details-${item.index}`;
             return (
               <tr
@@ -708,7 +711,7 @@ function LogTable({ entries, siteId }: { entries: LogEntry[]; siteId: string }) 
                   LOG_COLUMNS,
                 )}
                 style={{ transform: `translateY(${item.start}px)` }}
-                {...(more.length > 0 ? rowActivationHandlers : {})}
+                {...rowActivationHandlers}
                 data-testid="log-row"
               >
                 <td
@@ -724,29 +727,27 @@ function LogTable({ entries, siteId }: { entries: LogEntry[]; siteId: string }) 
                 </td>
                 <td className={cn("order-4 flex min-w-0 basis-full flex-col gap-1", CELL)}>
                   <span className="flex min-w-0 items-start gap-1">
-                    {more.length > 0 ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="icon-button size-6 min-h-6 -my-0.5 -ml-1 shrink-0 font-sans"
-                        aria-label={m.logs_details()}
-                        aria-expanded={expanded}
-                        aria-controls={expanded ? detailsId : undefined}
-                        onClick={() => toggle(row.id)}
-                        {...rowLink}
-                        data-testid="log-details-toggle"
-                      >
-                        <HugeiconsIcon
-                          icon={ArrowRight01Icon}
-                          strokeWidth={2}
-                          className={cn(
-                            "transition-transform motion-reduce:transition-none",
-                            expanded && "rotate-90",
-                          )}
-                        />
-                      </Button>
-                    ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="icon-button size-6 min-h-6 -my-0.5 -ml-1 shrink-0 font-sans"
+                      aria-label={m.logs_details()}
+                      aria-expanded={expanded}
+                      aria-controls={expanded ? detailsId : undefined}
+                      onClick={() => toggle(row.id)}
+                      {...rowLink}
+                      data-testid="log-details-toggle"
+                    >
+                      <HugeiconsIcon
+                        icon={ArrowRight01Icon}
+                        strokeWidth={2}
+                        className={cn(
+                          "transition-transform motion-reduce:transition-none",
+                          expanded && "rotate-90",
+                        )}
+                      />
+                    </Button>
                     <span className="min-w-0 break-all">
                       <span className="text-muted-foreground">{row.method}</span> {row.host}
                       {row.path}
@@ -971,6 +972,17 @@ function LogTable({ entries, siteId }: { entries: LogEntry[]; siteId: string }) 
                     data-testid="log-details"
                     data-row-ignore
                   >
+                    <LinkButton
+                      {...workspaceLink(
+                        siteHref(siteId, "rules", { replayRef: row.id, replayTime: row.time }),
+                        true,
+                      )}
+                      className="my-2 font-sans"
+                      size="sm"
+                      data-testid="log-replay"
+                    >
+                      {m.replay_title()}
+                    </LinkButton>
                     <dl className="grid gap-x-4 gap-y-1.5 rounded-md bg-card/60 px-3 py-2.5 sm:grid-cols-[8rem_minmax(0,1fr)]">
                       {more.map((entry) => (
                         <div key={entry.key} className="contents">

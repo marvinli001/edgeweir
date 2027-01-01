@@ -6,6 +6,8 @@ import * as z from "zod";
 export const siteWorkspaceSearch = z.object({
   returnTo: z.string().optional(),
   range: analyticsRange.optional(),
+  replayRef: z.string().min(1).max(128).optional(),
+  replayTime: z.iso.datetime().optional(),
   // A jump into the logs tab: the filters and the time window of the search.
   blockReason: z.enum([...BLOCK_REASONS, "any"]).optional(),
   ip: z.string().max(64).optional(),

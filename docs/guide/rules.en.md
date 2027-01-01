@@ -610,3 +610,11 @@ GeoIP fields read MMDB files on the node. Nodes download no updates and send no 
 | A rule on body fields does not apply | The body exceeds the rules body limit, is chunked, or the request is HTTP/2 or HTTP/3 without `Content-Length`: it was not read | Raise the limit, or also check `http.request.body.truncated` |
 | "Request body and crawler fields are only available in the request phases" | A body or crawler field in the cache phase, a cache rule or a response phase | Move it to a request phase |
 | Some visitors are not rate limited and the node log shows `rate limit partition full` | The site's rate-limit partition is full and new clients are not counted | Raise the node flag `--rate-limit-dict-kb` |
+
+### Simulation
+
+Expand a request in the site's access logs and choose Simulation. The link carries only the log reference and time. Alternatively, open Simulation in custom rules and enter a synthetic request. Keep the body within 16 KiB and omit real credentials.
+
+Single rule compares one condition. Full pipeline uses the current revision and replaces only the selected rule in the draft run. Other edits and unsaved reordering are excluded. Select a rule name to focus it. Run again after changing the input. Saving is a separate action.
+
+Unknown indicates unavailable evidence or a decision requiring live state. Historical CRS IDs and blocks are recorded facts. Simulation never runs ModSecurity, resends the request, issues bans or increments counters.
