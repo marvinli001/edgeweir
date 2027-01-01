@@ -394,9 +394,10 @@ database_url() {
 
 # --- deployment directory and compose -------------------------------------------
 
+readonly COMPOSE_NAMES=(compose.yml compose.yaml docker-compose.yml docker-compose.yaml)
 compose_file_in() {
   local f
-  for f in compose.yml compose.yaml docker-compose.yml docker-compose.yaml; do
+  for f in "${COMPOSE_NAMES[@]}"; do
     if [[ -f $1/$f ]] && grep -q "container_name: $CONTAINER" "$1/$f"; then
       printf '%s' "$f"
       return 0
@@ -1031,12 +1032,15 @@ backup_keep() {
   printf '%s' "$((10#$keep))"
 }
 
-# prune_backups <keep>: removes all but the newest <keep> backups/<time>* directories.
+# Older scripts wrote directly to timestamped directories, even on failure.
 prune_backups() {
-  local LC_ALL=C keep=$1 all=() d i
+  local LC_ALL=C keep=$1 all=() d f i
   ((keep > 0)) || return 0
-  for d in "$DIR"/backups/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]*/; do
-    if [[ -d $d ]]; then all+=("${d%/}"); fi
+  for d in "$DIR"/backups/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]*; do
+    [[ ! -L $d && -f $d/edgeweir.dump && -s $d/edgeweir.dump && -f $d/env ]] || continue
+    for f in "${COMPOSE_NAMES[@]}"; do
+      if [[ -f $d/$f && -s $d/$f ]]; then all+=("$d"); break; fi
+    done
   done
   # The glob is sorted, and the names start with the time.
   for ((i = 0; i + keep < ${#all[@]}; i++)); do
@@ -1045,38 +1049,59 @@ prune_backups() {
   done
 }
 
-# backup [label]: database dump plus .env (without the master key) and the
-# compose files, into backups/<time> (LAST_BACKUP); keeps the newest
-# EDGEWEIR_BACKUP_KEEP.
-LAST_BACKUP=''
-cmd_backup() {
-  local dest keep f
-  keep=$(backup_keep)
-  dest=$DIR/backups/$(date +%Y%m%d-%H%M%S)${1:+-$1}
-  LAST_BACKUP=$dest
-  mkdir -p "$DIR/backups"
-  chmod 700 "$DIR/backups"
-  mkdir -m 700 "$dest"
+write_backup() (
+  local dest=$1 staging override
+  umask 077
+  staging=$(mktemp -d "$DIR/backups/.backup.XXXXXXXX")
+  trap 'rm -rf -- "$staging"' EXIT
   step "备份到 ${dest}"
   if [[ $(deploy_mode) == host ]]; then
     db_parse "$(database_url)" || die "DATABASE_URL（.env 或 DATABASE_URL_FILE）无法解析，不能备份。"
     select_pg_image
-    pg_client pg_dump --format=custom >"$dest/edgeweir.dump" || die "pg_dump 失败，已中止。"
+    pg_client pg_dump --format=custom >"$staging/edgeweir.dump" || die "pg_dump 失败，已中止。"
   else
-    compose exec -T postgres pg_dump -U edgeweir -d edgeweir --format=custom >"$dest/edgeweir.dump" ||
+    compose exec -T postgres pg_dump -U edgeweir -d edgeweir --format=custom >"$staging/edgeweir.dump" ||
       die "pg_dump 失败（数据库容器在运行吗？），已中止。"
   fi
-  chmod 600 "$dest/edgeweir.dump"
-  (
-    umask 077
-    env_for_backup >"$dest/env"
-  )
-  for f in "$COMPOSE_FILE" "$(override_file)"; do
-    if [[ -f $DIR/$f ]]; then install -m 600 "$DIR/$f" "$dest/$f"; fi
-  done
+  [[ -s $staging/edgeweir.dump ]] || die "pg_dump 输出为空，已中止。"
+  env_for_backup >"$staging/env"
+  chmod 600 "$staging/edgeweir.dump" "$staging/env"
+  install -m 600 "$DIR/$COMPOSE_FILE" "$staging/$COMPOSE_FILE"
+  override=$(override_file)
+  if [[ -f $DIR/$override ]]; then install -m 600 "$DIR/$override" "$staging/$override"; fi
+  mv -nT -- "$staging" "$dest"
+  [[ ! -d $staging ]] || die "备份目录 ${dest} 已存在。"
+  trap - EXIT
   ok "edgeweir.dump（$(du -h "$dest/edgeweir.dump" | awk '{print $1}')）、env、${COMPOSE_FILE}"
   info "备份不含主密钥（EDGEWEIR_MASTER_KEY）：它只在 ${DIR}/.env 里，另行离线保存；恢复用 ./deploy.sh restore（docs/deploy/backup.md）。"
-  prune_backups "$keep"
+)
+
+# backup [label]: publish a complete backup, then rotate under the same lock.
+LAST_BACKUP=''
+cmd_backup() {
+  local LC_ALL=C keep base existing seq=0 dest
+  keep=$(backup_keep)
+  mkdir -p -m 700 "$DIR/backups"
+  chmod 700 "$DIR/backups"
+  {
+    flock -x 9
+    base=$DIR/backups/$(date +%Y%m%d-%H%M%S)
+    # A sequence before the label keeps same-second backups in publication order,
+    # including when retention has already removed the unnumbered one.
+    for existing in "$base"*; do
+      [[ -e $existing || -L $existing ]] || continue
+      if [[ ${existing#"$base"} =~ ^\.([0-9]{9})(-|$) ]]; then
+        seq=$((10#${BASH_REMATCH[1]} + 1))
+      elif ((seq == 0)); then
+        seq=1
+      fi
+    done
+    if ((seq)); then printf -v base '%s.%09d' "$base" "$seq"; fi
+    dest=$base${1:+-$1}
+    write_backup "$dest"
+    LAST_BACKUP=$dest
+    prune_backups "$keep"
+  } 9<"$DIR/backups"
 }
 
 # restore_dump <path>: the edgeweir.dump a restore argument names: a backup

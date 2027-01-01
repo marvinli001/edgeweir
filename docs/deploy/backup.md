@@ -63,7 +63,7 @@ grep -c '__drizzle_migrations' edgeweir.dump.list
 
 | 部署 | 备份方式 |
 | --- | --- |
-| `deploy.sh` | `./deploy.sh backup`（`update` 前自动执行）：写出同格式的 `edgeweir.dump`、`.env` 副本（主密钥、`EDGEWEIR_MASTER_KEY_PREVIOUS` 与 `BETTER_AUTH_SECRET` 改为注释）与编排文件，保留最近 `EDGEWEIR_BACKUP_KEEP` 份（默认 5），见 [deploy.sh 参考](deploy-script.md#备份) |
+| `deploy.sh` | `./deploy.sh backup`（`update` 前自动执行）将 `edgeweir.dump`、`env`（隐去主密钥、`EDGEWEIR_MASTER_KEY_PREVIOUS` 与 `BETTER_AUTH_SECRET`）和编排文件写入私有临时目录。全部写入成功后才发布到 `backups/` 下的时间戳目录，并保留最近 `EDGEWEIR_BACKUP_KEEP` 份完整备份（默认 5）。见 [deploy.sh 参考](deploy-script.md#备份) |
 | Render | 数据库页 **Recovery → Create export**，见 [Render](render.md#升级) |
 | Zeabur | `postgresql` 服务中执行 `pg_dump`，或该服务的 **Backup** 页，见 [Zeabur](zeabur.md#升级) |
 | 其他平台 | 平台数据库的快照或导出，或在可访问数据库的主机上执行 `pg_dump` |
