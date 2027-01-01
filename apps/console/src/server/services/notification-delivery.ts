@@ -1,13 +1,19 @@
 import { createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isIP } from "node:net";
-import { type AlertEventKind, alertChannelConfig, smtpInput } from "@edgeweir/contract";
-import type { schema } from "@edgeweir/db";
+import {
+  type AlertChannelConfig,
+  type AlertEventKind,
+  alertChannelConfig,
+  smtpInput,
+} from "@edgeweir/contract";
+import { schema } from "@edgeweir/db";
+import { eq } from "drizzle-orm";
 import nodemailer from "nodemailer";
 import * as z from "zod";
 import { m } from "../../web/paraglide/messages.js";
 import type { AppContext } from "../lib/context";
-import { outboundAddress, postNotification, withinDeadline } from "../lib/outbound";
+import { outboundAddress, outboundPost, postNotification, withinDeadline } from "../lib/outbound";
 import { defineSetting } from "./settings";
 import { reserveSmsSend, sendSms } from "./sms";
 
@@ -54,11 +60,75 @@ function usageMetricLabel(metric: string, locale: "zh-CN" | "en") {
   }[metric];
   return label ? label({}, { locale }) : "";
 }
-export async function deliverNotification(
-  app: AppContext,
-  channel: typeof schema.alertChannel.$inferSelect,
-  event: Notification,
-) {
+type Channel = typeof schema.alertChannel.$inferSelect;
+type XConfig = Extract<AlertChannelConfig, { kind: "x" }>;
+
+async function sendXMessage(app: AppContext, channel: Channel, config: XConfig, text: string) {
+  const signal = AbortSignal.timeout(10000);
+  const send = (token: string) =>
+    outboundPost(
+      app,
+      `https://api.x.com/2/dm_conversations/with/${config.recipientId}/messages`,
+      Buffer.from(JSON.stringify({ text })),
+      { "content-type": "application/json", authorization: `Bearer ${token}` },
+      signal,
+    );
+  let response = await send(config.accessToken);
+  const { clientId, clientSecret, refreshToken } = config;
+  if (response.status === 401 && refreshToken && clientId) {
+    // X rotates refresh tokens. Serialize exchanges against tests, deliveries and channel edits.
+    const token = await app.db.transaction(async (tx) => {
+      const [current] = await tx
+        .select()
+        .from(schema.alertChannel)
+        .where(eq(schema.alertChannel.id, channel.id))
+        .for("update");
+      if (current?.configEnvelope !== channel.configEnvelope) throw new Error("channel changed");
+      const form = new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: clientId,
+      });
+      const result = await outboundPost(
+        app,
+        "https://api.x.com/2/oauth2/token",
+        Buffer.from(form.toString()),
+        {
+          "content-type": "application/x-www-form-urlencoded",
+          ...(clientSecret
+            ? {
+                authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`,
+              }
+            : {}),
+        },
+        signal,
+      );
+      if (result.status !== 200) throw new Error("X token refresh failed");
+      const data = JSON.parse(result.body.toString());
+      const updated = alertChannelConfig.parse({
+        ...config,
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token ?? refreshToken,
+      });
+      if (updated.kind !== "x") throw new Error("invalid X configuration");
+      const sealed = app.masterKey.seal(JSON.stringify(updated), channelBinding(channel.id));
+      await tx
+        .update(schema.alertChannel)
+        .set({ configEnvelope: JSON.stringify(sealed) })
+        .where(eq(schema.alertChannel.id, channel.id));
+      return updated.accessToken;
+    });
+    response = await send(token);
+  }
+  if (
+    response.status < 200 ||
+    response.status >= 300 ||
+    !JSON.parse(response.body.toString())?.data?.dm_event_id
+  )
+    throw new Error("X rejected notification");
+}
+
+export async function deliverNotification(app: AppContext, channel: Channel, event: Notification) {
   const config = alertChannelConfig.parse(
     JSON.parse(
       app.masterKey
@@ -176,6 +246,43 @@ export async function deliverNotification(
     await postNotification(app, config.url, { ...event, text, url }, config.bearer);
     return;
   }
+  if (config.kind === "slack") {
+    await postNotification(app, config.url, {
+      text: text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
+      mrkdwn: false,
+      unfurl_links: false,
+      unfurl_media: false,
+    });
+    return;
+  }
+  if (config.kind === "discord") {
+    const target = new URL(config.url);
+    target.searchParams.set("wait", "true");
+    const response = (await postNotification(app, target.toString(), {
+      content: text,
+      allowed_mentions: { parse: [] },
+      flags: 4, // SUPPRESS_EMBEDS
+    })) as { id?: string } | null;
+    if (!response?.id) throw new Error("Discord rejected notification");
+    return;
+  }
+  if (config.kind === "teams") {
+    await postNotification(app, config.url, {
+      type: "message",
+      attachments: [
+        {
+          contentType: "application/vnd.microsoft.card.adaptive",
+          content: {
+            type: "AdaptiveCard",
+            version: "1.2",
+            body: [{ type: "TextBlock", text, wrap: true }],
+          },
+        },
+      ],
+    });
+    return;
+  }
+  if (config.kind === "x") return sendXMessage(app, channel, config, text);
   if (config.kind === "telegram") {
     const response = (await postNotification(
       app,

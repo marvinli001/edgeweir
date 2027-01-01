@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { type Client, Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-node";
 import {
@@ -11,7 +11,7 @@ import {
 import { EXTENSIONS_NODE_FEATURE } from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
 import { ApplyState, NodeService } from "@edgeweir/proto";
-import { eq, like } from "drizzle-orm";
+import { eq, inArray, like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   authenticatedBodyLimit,
@@ -329,6 +329,8 @@ describe("node extensions 1.1: sidecars, secrets and site data", async () => {
   it("gives secrets only to nodes whose cluster gets the extension", async () => {
     expect((await nodeA.getExtensionSecrets({})).secrets).toEqual([]);
     await admin.extensions.updateSite({ siteId, id: ID, enabled: true, config: {} });
+    expect((await nodeA.getExtensionSecrets({})).secrets).toEqual([]);
+    await admin.extensions.update({ id: ID, enabled: true });
     const extension = (await ir()).extensions.find((e) => e.id === ID);
     expect(extension).toMatchObject({ luaApi: 2, secretVersion: 1 });
     const [secret] = (await nodeA.getExtensionSecrets({})).secrets;
@@ -418,6 +420,18 @@ describe("node extensions 1.1: sidecars, secrets and site data", async () => {
     ]);
     const view = (await admin.extensions.forSite({ siteId })).find((e) => e.id === ID);
     expect(view?.dataLimits).toEqual({ maxBytes: 16, maxItems: 2, maxTotalBytes: 24 });
+    const smaller = build(
+      (manifest) => {
+        sidecarManifest(manifest);
+        manifest.version = "1.1.0";
+        manifest.data = { max_bytes: 16, max_items: 2, max_total_bytes: 20 };
+      },
+      { "sidecar/linux-amd64/runtime": elf(62) },
+    );
+    expect(await tooLarge(admin.extensions.install(smaller))).toMatchObject({
+      limit: "max_total_bytes",
+    });
+    expect((await admin.extensions.get({ id: ID })).sha256).toBe(sha256(sidecar.bytes));
   });
 
   it("serves data items to nodes of a cluster whose site turns the extension on", async () => {
@@ -442,6 +456,15 @@ describe("node extensions 1.1: sidecars, secrets and site data", async () => {
     expect((await nodeA.getExtensionSecrets({})).secrets).toEqual([]);
     await admin.extensions.updateSite({ siteId, id: ID, enabled: true, config: {} });
     expect(await connectCode(nodeA.getExtensionData({ ...item, offset: 0n }))).toBe("ok");
+    for (const disable of [
+      (disabled: boolean) => admin.extensions.updateSettings({ disabled }),
+      (disabled: boolean) => admin.extensions.update({ id: ID, enabled: !disabled }),
+    ]) {
+      await disable(true);
+      expect((await nodeA.getExtensionSecrets({})).secrets).toEqual([]);
+      expect(await connectCode(nodeA.getExtensionData(item))).toBe("NotFound");
+      await disable(false);
+    }
   });
 
   it("keeps the details nodes report when they are a small JSON object", async () => {
@@ -476,7 +499,123 @@ describe("node extensions 1.1: sidecars, secrets and site data", async () => {
     }
   });
 
+  it("accepts only verified, healthy, in-scope sidecar receipts and replaces stale reports", async () => {
+    const revision = await ir();
+    const { revisionReceipt } = await nodeA.getConfig({});
+    const digest = sha256(sidecar.bytes);
+    const status = { protocol: 2, receipts: 1 };
+    const report = async (receipts: unknown, receipt = revisionReceipt, state = "running") => {
+      await nodeA.reportStatus({
+        appliedRevision: revision.revision,
+        appliedContentHash: revision.contentHash,
+        revisionReceipt: receipt,
+        state: ApplyState.APPLIED,
+        dataPlaneHealthy: true,
+        extensions: [
+          {
+            id: ID,
+            sha256: digest,
+            version: revision.extensions.find((e) => e.id === ID)?.version,
+            state: "loaded",
+            detailsJson: JSON.stringify({ sidecar: { state, isolated: true, status, receipts } }),
+          },
+        ],
+      });
+      return (await admin.extensions.get({ id: ID })).nodes.find((n) => n.nodeId === nodeAId)
+        ?.details.sidecar;
+    };
+    const valid = { [siteId]: digest };
+    expect(await report(valid)).toEqual({
+      state: "running",
+      status,
+      isolated: true,
+      receipts: valid,
+    });
+    for (const invalid of [
+      null,
+      [],
+      { [siteId]: digest.toUpperCase() },
+      { [siteId]: 1 },
+      { [siteId]: digest.slice(1) },
+      { ...valid, invalid: digest },
+      { ...valid, [randomUUID()]: digest },
+      Object.fromEntries(Array.from({ length: 513 }, () => [randomUUID(), digest])),
+    ]) {
+      expect(await report(invalid)).toEqual({ state: "running", status, isolated: true });
+    }
+    expect(await report(valid, "")).toEqual({ state: "running", status });
+    expect(await report(valid, revisionReceipt, "unhealthy")).toEqual({
+      state: "unhealthy",
+      status,
+    });
+    expect(await report({ [siteId]: "z".repeat(65536) })).toBeUndefined();
+    await report(valid);
+    await admin.extensions.rotateSecret({ id: ID });
+    expect((await admin.extensions.get({ id: ID })).nodes[0]?.details.sidecar).toEqual({
+      state: "running",
+      status,
+    });
+    expect(await report(valid)).toEqual({ state: "running", status });
+    expect(await connectCode(nodeA.getConfig({ revision: revision.revision }))).toBe(
+      "FailedPrecondition",
+    );
+  });
+
+  it("carries a full 512-site receipt map over mTLS and the extension API", async () => {
+    const rows = Array.from({ length: 511 }, (_, i) => ({
+      id: randomUUID(),
+      clusterId,
+      name: `site-${i}`,
+      cnamePrefix: `site-${i}`,
+    }));
+    await ctx.db.insert(schema.site).values(rows);
+    try {
+      await ctx.db
+        .insert(schema.siteDomain)
+        .values(rows.map((s) => ({ siteId: s.id, name: `${s.name}.example.test` })));
+      await ctx.db
+        .insert(schema.siteExtension)
+        .values(rows.map((s) => ({ siteId: s.id, extensionId: ID, enabled: true })));
+      await admin.extensions.rotateSecret({ id: ID });
+      const revision = await ir();
+      expect(revision.sites).toHaveLength(512);
+      const { revisionReceipt } = await nodeA.getConfig({});
+      const receipts = Object.fromEntries(
+        revision.sites.map((s) => [s.id, sha256(Buffer.from(s.id))]),
+      );
+      await nodeA.reportStatus({
+        appliedRevision: revision.revision,
+        appliedContentHash: revision.contentHash,
+        revisionReceipt,
+        state: ApplyState.APPLIED,
+        dataPlaneHealthy: true,
+        extensions: [
+          {
+            id: ID,
+            sha256: sha256(sidecar.bytes),
+            version: revision.extensions.find((e) => e.id === ID)?.version,
+            state: "loaded",
+            detailsJson: JSON.stringify({ sidecar: { state: "running", receipts } }),
+          },
+        ],
+      });
+      expect((await admin.extensions.get({ id: ID })).nodes[0]?.details.sidecar).toEqual({
+        state: "running",
+        receipts,
+      });
+    } finally {
+      await ctx.db.delete(schema.site).where(
+        inArray(
+          schema.site.id,
+          rows.map((s) => s.id),
+        ),
+      );
+      await admin.extensions.rotateSecret({ id: ID });
+    }
+  }, 60000);
+
   it("deletes data items, and uninstalling removes the rest", async () => {
+    const before = await ir();
     expect(await admin.extensions.deleteSiteData({ siteId, id: ID, name: "b" })).toEqual({
       ok: true,
     });
@@ -486,7 +625,18 @@ describe("node extensions 1.1: sidecars, secrets and site data", async () => {
     expect((await admin.extensions.listSiteData({ siteId, id: ID })).map((i) => i.name)).toEqual([
       "fn.wasm",
     ]);
+    const { secretVersion } = await admin.extensions.rotateSecret({ id: ID });
+    const stable = await ctx.db.transaction((tx) => currentStable(tx, clusterId, before));
+    await admin.clusters.rollback({ id: clusterId, revision: Number(before.revision) });
+    for (const config of [stable, await ir()]) {
+      expect(config.extensions.find((e) => e.id === ID)?.secretVersion).toBe(secretVersion);
+      expect(config.sites[0]?.extensions.find((e) => e.id === ID)?.data.map((d) => d.name)).toEqual(
+        ["fn.wasm"],
+      );
+    }
     await admin.extensions.uninstall({ id: ID });
+    await admin.clusters.rollback({ id: clusterId, revision: Number(before.revision) });
+    expect((await ir()).extensions.some((e) => e.id === ID)).toBe(false);
     expect(
       await ctx.db
         .select({ name: schema.siteExtensionData.name })

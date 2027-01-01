@@ -472,7 +472,7 @@ DNS 调度按集群绑定（`dns_binding`，模式为不管理、手动或自动
 | 小时统计 | 90 天 |
 | 天统计 | 365 天 |
 
-告警（`alerts.sweep`，每分钟）检测节点离线、节点时钟偏差（最近一次心跳上报的偏差达到告警策略的秒数，与节点离线一样每个节点一条）、证书即将到期、源站不可用与 5xx 过高（CC 防护升级 `cc_mitigation` 由节点事件触发，节点不再报告升级后恢复），生成 `alert_event`，按 `alert_subscription` 生成 `alert_delivery`，经 `alert_channel`（webhook、邮件、钉钉、企业微信或 Telegram）发送；订阅按渠道，覆盖一组网站（`alert_subscription_site`）或全部网站（`all_sites`）；投递时重新检查渠道是否启用与订阅是否仍然有效，「接收所有告警」的渠道接收全部告警。集群告警（配置金丝雀回滚、DNS 大面积摘除被阻止、DNS 对账持续失败 `dns_reconcile_failed`（连续失败 5 分钟，成功或不再需要写入时解除）、调度规则作用于节点 `scheduling_action` 等）由各自的流程触发与解除，集群删除时一并解除，只投递到「接收所有告警」的渠道。访问日志与 AccessKey 的使用见 [访问日志与 AccessKey](docs/guide/access-logs.md)。
+告警（`alerts.sweep`，每分钟）检测节点离线、节点时钟偏差（最近一次心跳上报的偏差达到告警策略的秒数，与节点离线一样每个节点一条）、证书即将到期、源站不可用与 5xx 过高（CC 防护升级 `cc_mitigation` 由节点事件触发，节点不再报告升级后恢复），生成 `alert_event`，按 `alert_subscription` 生成 `alert_delivery`，经 `alert_channel`（Webhook、邮件、Slack、Discord、Microsoft Teams、Telegram、X 私信、钉钉、企业微信或短信）发送；订阅按渠道，覆盖一组网站（`alert_subscription_site`）或全部网站（`all_sites`）；投递时重新检查渠道是否启用与订阅是否仍然有效，「接收所有告警」的渠道接收全部告警。集群告警（配置金丝雀回滚、DNS 大面积摘除被阻止、DNS 对账持续失败 `dns_reconcile_failed`（连续失败 5 分钟，成功或不再需要写入时解除）、调度规则作用于节点 `scheduling_action` 等）由各自的流程触发与解除，集群删除时一并解除，只投递到「接收所有告警」的渠道。访问日志与 AccessKey 的使用见 [访问日志与 AccessKey](docs/guide/access-logs.md)。
 
 ## 后台任务
 

@@ -6,25 +6,27 @@ import {
   alertKind,
   alertPolicy,
 } from "@edgeweir/contract";
-import {
-  Add01Icon,
-  Mail01Icon,
-  Message01Icon,
-  SmartPhone01Icon,
-  TelegramIcon,
-  WebhookIcon,
-} from "@hugeicons/core-free-icons";
+import { Add01Icon, Mail01Icon, WebhookIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as React from "react";
+import aliyunLogo from "@/assets/alert-channels/aliyun.svg";
+import dingtalkLogo from "@/assets/alert-channels/dingtalk.svg";
+import discordLogo from "@/assets/alert-channels/discord.svg";
+import slackLogo from "@/assets/alert-channels/slack.svg";
+import teamsLogo from "@/assets/alert-channels/teams.svg";
+import telegramLogo from "@/assets/alert-channels/telegram.svg";
+import tencentLogo from "@/assets/alert-channels/tencent.svg";
+import wecomLogo from "@/assets/alert-channels/wecom.svg";
+import xLogo from "@/assets/alert-channels/x.svg";
 import { AlertActivityCard, alertLabel } from "@/components/alert-activity";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { DropdownMenuItem } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { Input } from "@/components/arc/input/input";
 import { FormDialog } from "@/components/form-dialog";
-import { FormSelect } from "@/components/form-select";
+import { FormSelect, type Option } from "@/components/form-select";
 import { Field, FieldLabel } from "@/components/layout/form";
 import {
   Panel,
@@ -65,21 +67,47 @@ const kindLabel = (kind: AlertChannelConfig["kind"]) =>
   ({
     webhook: m.alert_channel_webhook,
     email: m.alert_channel_email,
+    slack: m.alert_channel_slack,
+    discord: m.alert_channel_discord,
+    teams: m.alert_channel_teams,
+    x: m.alert_channel_x,
     dingtalk: m.alert_channel_dingtalk,
     wecom: m.alert_channel_wecom,
     telegram: m.alert_channel_telegram,
     aliyun_sms: m.alert_channel_aliyun_sms,
     tencent_sms: m.alert_channel_tencent_sms,
   })[kind]();
-const KIND_ICON: Record<AlertChannelConfig["kind"], typeof WebhookIcon> = {
-  webhook: WebhookIcon,
-  email: Mail01Icon,
-  dingtalk: Message01Icon,
-  wecom: Message01Icon,
-  telegram: TelegramIcon,
-  aliyun_sms: SmartPhone01Icon,
-  tencent_sms: SmartPhone01Icon,
+const channelLogos = {
+  slack: slackLogo,
+  discord: discordLogo,
+  teams: teamsLogo,
+  telegram: telegramLogo,
+  x: xLogo,
+  dingtalk: dingtalkLogo,
+  wecom: wecomLogo,
+  aliyun_sms: aliyunLogo,
+  tencent_sms: tencentLogo,
 };
+
+function ChannelIcon({ kind }: { kind: AlertChannelConfig["kind"] }) {
+  if (kind === "email" || kind === "webhook")
+    return (
+      <HugeiconsIcon
+        icon={kind === "email" ? Mail01Icon : WebhookIcon}
+        strokeWidth={2}
+        className="size-4 shrink-0"
+        aria-hidden="true"
+      />
+    );
+  return (
+    <img
+      src={channelLogos[kind]}
+      alt=""
+      className={cn("size-4 shrink-0", kind === "x" && "dark:invert")}
+    />
+  );
+}
+
 type ConfigField = {
   name: string;
   label: () => string;
@@ -101,20 +129,30 @@ const smsFields = (maxParamLength: number): ConfigField[] => [
 ];
 const endpointField: ConfigField = { name: "url", label: m.alert_endpoint };
 const CONFIG_FIELDS: Record<AlertChannelConfig["kind"], ConfigField[]> = {
+  email: [{ name: "to", label: m.alert_recipients, type: "list" }],
   webhook: [
     endpointField,
     { name: "bearer", label: m.alert_bearer, type: "secret", optional: true },
   ],
-  email: [{ name: "to", label: m.alert_recipients, type: "list" }],
+  slack: [{ ...endpointField, type: "secret" }],
+  discord: [{ ...endpointField, type: "secret" }],
+  teams: [{ name: "url", label: m.alert_teams_endpoint, type: "secret" }],
+  telegram: [
+    { name: "token", label: m.alert_bot_token, type: "secret" },
+    { name: "chatId", label: m.alert_chat_id },
+  ],
+  x: [
+    { name: "recipientId", label: m.alert_x_recipient },
+    { name: "accessToken", label: m.alert_x_access_token, type: "secret" },
+    { name: "refreshToken", label: m.alert_x_refresh_token, type: "secret", optional: true },
+    { name: "clientId", label: m.alert_x_client_id, optional: true },
+    { name: "clientSecret", label: m.alert_x_client_secret, type: "secret", optional: true },
+  ],
   dingtalk: [
     endpointField,
     { name: "secret", label: m.alert_signing_secret, type: "secret", optional: true },
   ],
   wecom: [endpointField],
-  telegram: [
-    { name: "token", label: m.alert_bot_token, type: "secret" },
-    { name: "chatId", label: m.alert_chat_id },
-  ],
   aliyun_sms: [
     { name: "accessKeyId", label: m.alert_access_key_id },
     { name: "accessKeySecret", label: m.alert_access_key_secret, type: "secret" },
@@ -154,7 +192,7 @@ function AlertsPage() {
           <SmtpSettings className="animate-enter" style={{ animationDelay: "60ms" }} />
         </PanelStack>
         <PanelStack>
-          <SubscriptionsCard channels={(channels.data ?? []).filter((c) => c.enabled)} />
+          <SubscriptionsCard channels={channels.data ?? []} />
           <PolicyCard />
           <AlertActivityCard />
         </PanelStack>
@@ -213,11 +251,7 @@ function ChannelsCard({ channels }: { channels: QueryResult<Channel[]> }) {
                   {...rowActivationHandlers}
                 >
                   <span className="grid size-9 place-items-center rounded-md text-muted-foreground faint-well">
-                    <HugeiconsIcon
-                      icon={KIND_ICON[channel.kind as AlertChannelConfig["kind"]] ?? WebhookIcon}
-                      strokeWidth={2}
-                      className="size-4"
-                    />
+                    <ChannelIcon kind={channel.kind as AlertChannelConfig["kind"]} />
                   </span>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -311,14 +345,20 @@ type Subscription = {
 const SITE_BADGES = 6;
 
 /** Site alerts go to the channel a subscription covers them with (and to every-alert channels). */
-function SubscriptionsCard({ channels }: { channels: { id: string; name: string }[] }) {
+function SubscriptionsCard({ channels }: { channels: Channel[] }) {
   const subscriptions = useQuery(orpc.alerts.subscriptions.queryOptions());
   const dialog = useDialogState<Subscription | "new">();
   const queries = useQueryClient();
   // One subscription per channel: the others are edited from their row.
+  const channelIcon = (id: string) => {
+    const kind = channels.find((c) => c.id === id)?.kind;
+    return kind && <ChannelIcon kind={kind as AlertChannelConfig["kind"]} />;
+  };
   const available = channels.filter(
-    (c) => !subscriptions.data?.some((sub) => sub.channelId === c.id),
+    (c) => c.enabled && !subscriptions.data?.some((sub) => sub.channelId === c.id),
   );
+  const editing = dialog.value && dialog.value !== "new" ? dialog.value : undefined;
+  const choices = editing ? [{ id: editing.channelId, name: editing.channelName }] : available;
   return (
     <Panel className="animate-enter" style={{ animationDelay: "120ms" }}>
       <PanelHeader>
@@ -342,7 +382,9 @@ function SubscriptionsCard({ channels }: { channels: { id: string; name: string 
           empty={
             <EmptyState
               compact
-              title={channels.length ? m.alert_no_subscriptions() : m.alert_no_available_channels()}
+              title={
+                available.length ? m.alert_no_subscriptions() : m.alert_no_available_channels()
+              }
             />
           }
         >
@@ -361,6 +403,7 @@ function SubscriptionsCard({ channels }: { channels: { id: string; name: string 
                 >
                   <div className="flex min-w-0 flex-col gap-2">
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                      {channelIcon(sub.channelId)}
                       <button
                         type="button"
                         className={cn(
@@ -440,8 +483,8 @@ function SubscriptionsCard({ channels }: { channels: { id: string; name: string 
       {dialog.value ? (
         <SubscriptionDialog
           key={dialog.key}
-          channels={available}
-          initial={dialog.value === "new" ? undefined : dialog.value}
+          channels={choices.map((c) => ({ value: c.id, label: c.name, icon: channelIcon(c.id) }))}
+          initial={editing}
           open={dialog.open}
           onOpenChange={dialog.onOpenChange}
         />
@@ -569,11 +612,16 @@ function ChannelDialog({
       ) : null}
       <FormSelect
         id="channel-kind"
+        popupClassName="max-h-[var(--available-height)]"
         disabled={!replaceConfig}
         label={m.alert_channel_kind()}
         value={kind}
         onChange={(value) => setKind(value as typeof kind)}
-        options={CHANNEL_KINDS.map((kind) => ({ value: kind, label: kindLabel(kind) }))}
+        options={CHANNEL_KINDS.map((kind) => ({
+          value: kind,
+          label: kindLabel(kind),
+          icon: <ChannelIcon kind={kind} />,
+        }))}
       />
       {replaceConfig && kind === "tencent_sms" ? (
         <FormSelect
@@ -630,10 +678,10 @@ function SubscriptionDialog({
   open,
   onOpenChange,
 }: {
-  channels: { id: string; name: string }[];
+  channels: Option[];
   initial?: Subscription;
 } & DialogProps) {
-  const [channelId, setChannelId] = React.useState(initial?.channelId ?? channels[0]?.id ?? ""),
+  const [channelId, setChannelId] = React.useState(channels[0]?.value ?? ""),
     [allSites, setAllSites] = React.useState(initial?.allSites ?? false),
     [sites, setSites] = React.useState<ReadonlyMap<string, string>>(
       () => new Map(initial?.sites.map((site) => [site.id, site.name])),
@@ -643,9 +691,6 @@ function SubscriptionDialog({
   const meta = { invalidates: [orpc.alerts.key()] };
   const subscribe = useMutation({ ...orpc.alerts.subscribe.mutationOptions(), meta }),
     update = useMutation({ ...orpc.alerts.updateSubscription.mutationOptions(), meta });
-  const channelOptions = initial
-    ? [{ value: initial.channelId, label: initial.channelName }]
-    : channels.map((c) => ({ value: c.id, label: c.name }));
   return (
     <FormDialog
       open={open}
@@ -666,7 +711,7 @@ function SubscriptionDialog({
         id="alert-channel"
         label={m.alert_channel_label()}
         value={channelId}
-        options={channelOptions}
+        options={channels}
         onChange={setChannelId}
         disabled={!!initial}
       />

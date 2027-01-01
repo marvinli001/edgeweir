@@ -2,7 +2,6 @@ import type { L4App } from "@edgeweir/contract";
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { Badge } from "@/components/arc/badge/badge";
 import { CopyButton } from "@/components/copy-button";
@@ -10,6 +9,7 @@ import { L4OverviewTraffic } from "@/components/l4/app-overview-traffic";
 import { DnsTarget, L4NodesWarning, ProtocolBadge } from "@/components/l4/common";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
 import { WorkspaceOverview } from "@/components/layout/workspace-overview";
+import { LinkButton } from "@/components/link-button";
 import { CnamePrefixActions } from "@/components/site/cname-prefix";
 import { StatusDot } from "@/components/status-dot";
 import { TimeAgo } from "@/components/time-ago";
@@ -95,15 +95,19 @@ export function L4AppOverview({
                 </div>
                 <div>
                   <dt>{m.sites_col_cluster()}</dt>
-                  <dd>
-                    <Link
+                  <dd className="min-w-0">
+                    <LinkButton
                       to="/clusters"
                       search={{ cluster: app.clusterId, tab: "ports" }}
-                      className="flex items-center gap-1 rounded-sm text-primary-ink focus-ring hover:underline"
+                      variant="secondary"
+                      size="sm"
+                      className="max-w-full"
                     >
-                      {app.clusterName}
+                      <span className="truncate" title={app.clusterName}>
+                        {app.clusterName}
+                      </span>
                       <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} className="size-3.5" />
-                    </Link>
+                    </LinkButton>
                   </dd>
                 </div>
               </dl>

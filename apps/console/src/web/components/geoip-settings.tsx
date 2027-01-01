@@ -1,4 +1,6 @@
 import { nodeSupportsFeature } from "@edgeweir/contract";
+import { ArrowUpRight01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useQuery } from "@tanstack/react-query";
 import type * as React from "react";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
@@ -10,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/layout/table";
+import { ButtonAnchor } from "@/components/link-button";
 import { enterDelay } from "@/components/page";
 import { EmptyState, QueryView } from "@/components/states";
 import { StatusDot } from "@/components/status-dot";
@@ -47,14 +50,16 @@ export function GeoIpSettings({
     <Panel className={cn("@container/geo", className)} style={style}>
       <PanelHeader className="flex flex-wrap items-center justify-between gap-3">
         <PanelTitle>{m.geo_title()}</PanelTitle>
-        <a
-          className="rounded-md text-sm text-primary-ink underline-offset-4 outline-none focus-ring hover:underline"
+        <ButtonAnchor
+          variant="secondary"
+          size="sm"
           href="https://github.com/marvinli001/edgeweir/blob/master/docs/guide/rules.md"
           target="_blank"
           rel="noreferrer"
         >
           {m.geo_guide()}
-        </a>
+          <HugeiconsIcon icon={ArrowUpRight01Icon} strokeWidth={2} />
+        </ButtonAnchor>
       </PanelHeader>
       <QueryView
         query={nodes}

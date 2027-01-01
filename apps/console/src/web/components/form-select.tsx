@@ -11,6 +11,18 @@ import { Field, FieldLabel } from "@/components/layout/form";
 export interface Option<T extends string = string> {
   value: T;
   label: string;
+  icon?: React.ReactNode;
+}
+
+function optionLabel(option: Option) {
+  return option.icon ? (
+    <span className="flex min-w-0 items-center gap-2">
+      {option.icon}
+      <span className="truncate">{option.label}</span>
+    </span>
+  ) : (
+    option.label
+  );
 }
 
 /**
@@ -27,6 +39,7 @@ export function OptionSelect<T extends string>({
   label,
   id,
   className = "w-full",
+  popupClassName,
   size,
   disabled,
   testId,
@@ -39,11 +52,13 @@ export function OptionSelect<T extends string>({
   label?: string;
   id?: string;
   className?: string;
+  popupClassName?: string;
   size?: "sm" | "default";
   disabled?: boolean;
   testId?: string;
   empty?: React.ReactNode;
 }) {
+  const selected = options.find((option) => option.value === value);
   return (
     <Select
       value={value}
@@ -61,15 +76,15 @@ export function OptionSelect<T extends string>({
         data-testid={testId}
       >
         <SelectValue placeholder={placeholder}>
-          {value === null ? undefined : (options.find((o) => o.value === value)?.label ?? value)}
+          {selected ? optionLabel(selected) : (value ?? undefined)}
         </SelectValue>
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className={popupClassName}>
         {options.length === 0
           ? empty
           : options.map((option) => (
               <SelectItem key={option.value} value={option.value}>
-                {option.label}
+                {optionLabel(option)}
               </SelectItem>
             ))}
       </SelectContent>
@@ -85,6 +100,7 @@ export function FormSelect<T extends string>({
   options,
   onChange,
   placeholder,
+  popupClassName,
   disabled,
   testId,
 }: {
@@ -94,6 +110,7 @@ export function FormSelect<T extends string>({
   options: readonly Option<T>[];
   onChange: (value: T) => void;
   placeholder?: string;
+  popupClassName?: string;
   disabled?: boolean;
   testId?: string;
 }) {
@@ -106,6 +123,7 @@ export function FormSelect<T extends string>({
         options={options}
         onChange={onChange}
         placeholder={placeholder}
+        popupClassName={popupClassName}
         disabled={disabled}
         testId={testId}
       />

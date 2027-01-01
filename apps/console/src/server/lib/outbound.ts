@@ -76,9 +76,9 @@ export async function outboundPost(
   target: string,
   body: Buffer,
   headers: Record<string, string>,
+  signal = AbortSignal.timeout(10000),
 ): Promise<{ status: number; body: Buffer }> {
-  // A socket inactivity timeout alone does not bound a complete delivery.
-  const signal = AbortSignal.timeout(10000);
+  signal.throwIfAborted();
   const url = new URL(target);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.hash)
     throw new Error("invalid notification URL");

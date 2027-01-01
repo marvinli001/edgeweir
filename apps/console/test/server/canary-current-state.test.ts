@@ -415,7 +415,7 @@ describe("configuration canary and current state", async () => {
     expect(await evaluateRollout(ctx, clusterId)).toBe("rolled_back");
     for (const node of [stable, canary]) expect((await config(node)).extensionsDisabled).toBe(true);
     await admin.clusters.rollback({ id: clusterId, revision: enabledRevision });
-    expect(await admin.extensions.settings()).toEqual({ disabled: true });
+    expect(await admin.extensions.settings()).toEqual({ disabled: true, cacheOnly: true });
     for (const node of [stable, canary]) expect((await config(node)).extensionsDisabled).toBe(true);
   });
 

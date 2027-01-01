@@ -6,7 +6,7 @@ Alert channels, SMTP, alert rules, cluster and DNS alerts, subscriptions and del
 
 | Term | Definition |
 | --- | --- |
-| Alert channel | A notification target: email, webhook, DingTalk, WeCom, Telegram, Alibaba Cloud SMS, or Tencent Cloud SMS. |
+| Alert channel | A notification target: email, webhook, Slack, Discord, Microsoft Teams, Telegram, X DMs, DingTalk, WeCom, Alibaba Cloud SMS, or Tencent Cloud SMS. |
 | Alert subscription | Sends some alert kinds of a set of sites (or all sites) to one channel; one per channel. |
 
 ## Alerts page
@@ -40,11 +40,17 @@ Email channels use the server in the **SMTP** card, see [SMTP](#smtp).
 | --- | --- | --- |
 | Webhook | Webhook URL, Bearer token (optional) | HTTP POST with JSON; public targets require HTTPS |
 | Email | Recipient addresses | 1–20 addresses, separated by commas or spaces |
+| Slack | Webhook URL | Copy the HTTPS URL from Incoming Webhooks for the destination channel |
+| Discord | Webhook URL | Copy the channel webhook URL. For a thread, include `thread_id`. Mentions are disabled |
+| Microsoft Teams | Workflows webhook URL | Choose “Anyone” for the Teams webhook trigger and paste the full signed URL. The workflow must post the Adaptive Card to the destination chat or channel |
+| X | DM recipient user ID, OAuth 2.0 user access token | Sends a direct message to the numeric user ID. Use `dm.write`, `dm.read`, `tweet.read` and `users.read` |
 | DingTalk | Webhook URL, Signing secret (optional) | Host must be `oapi.dingtalk.com`; with a signing secret, timestamp and HMAC-SHA256 signature are added |
 | WeCom | Webhook URL | Host must be `qyapi.weixin.qq.com` |
 | Telegram | Bot token, Chat ID | Calls the Bot API `sendMessage` with link previews disabled |
 | Alibaba Cloud SMS | AccessKey ID, AccessKey Secret, Signature name, Template code, Phone numbers, Variable length limit (1–100, default 35), Sends per hour / day (1–100 / 1–1000, default 10 / 50) | Calls `SendSms` on `dysmsapi.aliyuncs.com` (2017-05-25, signature V3 ACS3-HMAC-SHA256) |
 | Tencent Cloud SMS | Region (Guangzhou, Beijing, Nanjing), SecretId, SecretKey, SDK AppID, Signature name, Template ID, Phone numbers, Variable length limit (1–100, default 6), Sends per hour / day (1–100 / 1–1000, default 10 / 50) | Calls `SendSms` on `sms.tencentcloudapi.com` (2021-01-11, TC3-HMAC-SHA256 signature) |
+
+For ongoing X delivery, request `offline.access` and enter the refresh token and client ID together. Confidential clients also need the client secret. On HTTP 401 the console refreshes the token, saves the new credentials encrypted and retries once. Without refresh credentials, replace the user token when it expires.
 
 | Switch | Default | Effect |
 | --- | --- | --- |

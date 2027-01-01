@@ -6,7 +6,7 @@
 
 | 术语 | 定义 |
 | --- | --- |
-| 告警渠道 | 通知目标：邮件、Webhook、钉钉、企业微信、Telegram、阿里云短信或腾讯云短信。 |
+| 告警渠道 | 通知目标：邮件、Webhook、Slack、Discord、Microsoft Teams、Telegram、X 私信、钉钉、企业微信、阿里云短信或腾讯云短信。 |
 | 告警订阅 | 把一组网站（或全部网站）的若干告警种类发送到一个渠道；每个渠道一条。 |
 
 ## 告警页面
@@ -40,11 +40,17 @@
 | --- | --- | --- |
 | Webhook | Webhook 地址、Bearer 令牌（可选） | HTTP POST JSON；公网目标必须 HTTPS |
 | 邮件 | 收件地址 | 1–20 个地址，逗号或空格分隔 |
+| Slack | Webhook 地址 | 从目标频道的 Incoming Webhooks 复制 HTTPS 地址 |
+| Discord | Webhook 地址 | 复制频道的 Webhook 地址，发送到子区时附带 `thread_id`。已关闭提及通知 |
+| Microsoft Teams | Workflows Webhook 地址 | 将 Teams Webhook 触发器设为「任何人」，粘贴含签名的完整地址。工作流需将自适应卡片发送到目标聊天或频道 |
+| X | 私信接收者用户 ID、OAuth 2.0 用户访问令牌 | 向数字用户 ID 发送私信。授权范围需包含 `dm.write`、`dm.read`、`tweet.read`、`users.read` |
 | 钉钉 | Webhook 地址、签名密钥（可选） | 主机必须为 `oapi.dingtalk.com`；填写签名密钥时附加 timestamp 与 HMAC-SHA256 签名 |
 | 企业微信 | Webhook 地址 | 主机必须为 `qyapi.weixin.qq.com` |
 | Telegram | 机器人令牌、会话 ID | 调用 Bot API `sendMessage`，关闭链接预览 |
 | 阿里云短信 | AccessKey ID、AccessKey Secret、短信签名、模板 CODE、手机号码、变量长度上限（1–100，默认 35）、每小时 / 每天最多发送（1–100 / 1–1000，默认 10 / 50） | 调用 `dysmsapi.aliyuncs.com` 的 `SendSms`（2017-05-25，签名 V3 ACS3-HMAC-SHA256） |
 | 腾讯云短信 | 地域（广州、北京、南京）、SecretId、SecretKey、SDK AppID、短信签名、模板 ID、手机号码、变量长度上限（1–100，默认 6）、每小时 / 每天最多发送（1–100 / 1–1000，默认 10 / 50） | 调用 `sms.tencentcloudapi.com` 的 `SendSms`（2021-01-11，签名 TC3-HMAC-SHA256） |
+
+长期使用 X 告警时，授权范围加上 `offline.access`，同时填写刷新令牌和客户端 ID。机密客户端还需填写客户端密钥。收到 HTTP 401 后，控制台会刷新令牌、加密保存新凭据并重试一次。未配置刷新凭据时，用户访问令牌过期后需手动更换。
 
 | 开关 | 默认值 | 作用 |
 | --- | --- | --- |

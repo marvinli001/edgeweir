@@ -19,6 +19,7 @@ import {
   PanelStack,
   PanelTitle,
 } from "@/components/layout/panel";
+import { ButtonAnchor } from "@/components/link-button";
 import { LogRetentionCard } from "@/components/log-retention";
 import { LoginAllowListCard } from "@/components/login-allow-list";
 import { McpSettingsCard } from "@/components/mcp-settings";
@@ -210,12 +211,16 @@ function SystemInfo() {
                 </span>
               </Row>
               <Row label={m.system_openapi()}>
-                <a
-                  className="rounded-sm font-mono text-[13px] text-primary-ink underline-offset-4 outline-none focus-ring hover:underline"
+                <ButtonAnchor
+                  variant="secondary"
+                  size="sm"
+                  className="max-w-full"
                   href="/api/v1/openapi.json"
                 >
-                  /api/v1/openapi.json
-                </a>
+                  <span className="font-mono text-[13px] whitespace-normal">
+                    /api/v1/openapi.json
+                  </span>
+                </ButtonAnchor>
               </Row>
               <Row label={m.system_ca_fingerprint()}>
                 <code

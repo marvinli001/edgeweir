@@ -55,6 +55,17 @@ const endpoint = z
     const u = parseUrl(s);
     return !!u && ["http:", "https:"].includes(u.protocol) && !u.username && !u.password && !u.hash;
   });
+function providerWebhook(matches: (url: URL) => boolean) {
+  return endpoint.refine((value) => {
+    const url = parseUrl(value);
+    return url?.protocol === "https:" && !url.port && matches(url);
+  });
+}
+const xCredential = z
+  .string()
+  .min(1)
+  .max(4096)
+  .regex(/^[!-~]+$/);
 const smsCredential = z.string().regex(/^[A-Za-z0-9]{1,128}$/);
 const smsSecret = z.string().min(1).max(256);
 const smsSignName = z.string().trim().min(1).max(64);
@@ -73,6 +84,43 @@ const smsFields = {
 export const alertChannelConfig = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("webhook"), url: endpoint, bearer: z.string().max(4096).optional() }),
   z.object({ kind: z.literal("email"), to: z.array(z.email()).min(1).max(20) }),
+  z.object({
+    kind: z.literal("slack"),
+    url: providerWebhook(
+      (url) =>
+        ["hooks.slack.com", "hooks.slack-gov.com"].includes(url.hostname) &&
+        /^\/services\/[^/]+\/[^/]+\/[^/]+$/.test(url.pathname),
+    ),
+  }),
+  z.object({
+    kind: z.literal("discord"),
+    url: providerWebhook(
+      (url) =>
+        ["discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com"].includes(
+          url.hostname,
+        ) && /^\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w.-]+$/.test(url.pathname),
+    ),
+  }),
+  z.object({
+    kind: z.literal("teams"),
+    url: providerWebhook(
+      (url) =>
+        (url.hostname.endsWith(".api.powerplatform.com") ||
+          url.hostname.endsWith(".logic.azure.com")) &&
+        /\/workflows\/[^/]+\/triggers\/[^/]+\/paths\/invoke$/.test(url.pathname) &&
+        !!url.searchParams.get("sig"),
+    ),
+  }),
+  z
+    .object({
+      kind: z.literal("x"),
+      recipientId: z.string().regex(/^\d{1,19}$/),
+      accessToken: xCredential,
+      refreshToken: xCredential.optional(),
+      clientId: xCredential.optional(),
+      clientSecret: xCredential.optional(),
+    })
+    .refine((c) => (c.clientId ? !!c.refreshToken : !c.refreshToken && !c.clientSecret)),
   z.object({
     kind: z.literal("dingtalk"),
     url: endpoint.refine((s) => parseUrl(s)?.hostname === "oapi.dingtalk.com"),

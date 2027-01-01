@@ -907,6 +907,14 @@ Older entries may carry codes that are not in these lists.
 | `webhook` | `url` | string | yes | An `http` or `https` URL, ≤4096 characters, without user name, password or fragment |
 | `webhook` | `bearer` | string | no | ≤4096 characters; sent as a Bearer token |
 | `email` | `to` | `array<string>` | yes | 1–20 e-mail addresses |
+| `slack` | `url` | string | yes | HTTPS Incoming Webhook on `hooks.slack.com` or `hooks.slack-gov.com` |
+| `discord` | `url` | string | yes | HTTPS channel webhook on `discord.com`, `canary.discord.com`, `ptb.discord.com` or `discordapp.com` |
+| `teams` | `url` | string | yes | HTTPS Workflows trigger URL on `*.api.powerplatform.com` or `*.logic.azure.com` including `sig` |
+| `x` | `recipientId` | string | yes | 1–19 digits, DM recipient user ID |
+| `x` | `accessToken` | string | yes | OAuth 2.0 user access token. All X credentials accept 1–4096 printable ASCII characters excluding spaces |
+| `x` | `refreshToken` | string | no | Supply together with `clientId` for automatic refresh |
+| `x` | `clientId` | string | no | Required with `refreshToken` |
+| `x` | `clientSecret` | string | no | For confidential clients with refresh credentials |
 | `dingtalk` | `url` | string | yes | As `webhook.url`; the host must be `oapi.dingtalk.com` |
 | `dingtalk` | `secret` | string | no | ≤4096 characters; signing secret |
 | `wecom` | `url` | string | yes | As `webhook.url`; the host must be `qyapi.weixin.qq.com` |

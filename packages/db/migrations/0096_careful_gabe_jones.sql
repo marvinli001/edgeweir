@@ -1,0 +1,1 @@
+ALTER TABLE "node_minute_stats" ADD COLUMN "ext_counters" jsonb DEFAULT '{}'::jsonb NOT NULL;

@@ -199,12 +199,12 @@ export function LoginForm({
                 {pending ? <Spinner /> : null}
                 {m.security_2fa_verify()}
               </Button>
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="secondary"
                   size="sm"
-                  className="px-0 text-primary-ink hover:bg-transparent hover:underline"
+                  className="grow"
                   onClick={() => setView("password")}
                 >
                   <HugeiconsIcon icon={ArrowLeft01Icon} strokeWidth={2} />
@@ -212,9 +212,9 @@ export function LoginForm({
                 </Button>
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="secondary"
                   size="sm"
-                  className="px-0 text-primary-ink hover:bg-transparent hover:underline"
+                  className="grow"
                   onClick={() => setView(kind === "backup" ? "totp" : "backup")}
                 >
                   {kind === "backup" ? m.login_use_totp() : m.login_use_backup_code()}

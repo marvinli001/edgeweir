@@ -1,9 +1,9 @@
 import type { AnalyticsRange } from "@edgeweir/contract";
-import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { ChangeIndicator, OpenCardButton, OpenCardHint } from "@/components/analytics/panel";
 import { RangeSelect } from "@/components/analytics/range-select";
-import { Panel, PanelHeader, PanelTitle } from "@/components/layout/panel";
+import { Panel, PanelAction, PanelHeader, PanelTitle } from "@/components/layout/panel";
+import { LinkButton } from "@/components/link-button";
 import { m } from "@/lib/i18n";
 import { workspaceLink } from "@/lib/workspace-link";
 
@@ -23,14 +23,13 @@ export function WorkspaceTraffic({
   return (
     <Panel className="@container/traffic pb-0" data-testid="workspace-traffic">
       <PanelHeader className="gap-2">
-        <PanelTitle>{m.l4_stats_traffic()}</PanelTitle>
-        <RangeSelect value={range} ranges={ranges} onChange={setRange} />
-        <Link
-          {...workspaceLink(href)}
-          className="inline-flex min-h-7 items-center rounded-sm text-sm font-medium text-primary-ink hover:underline focus-ring pointer-coarse:min-h-11"
-        >
-          {m.scope_full_statistics()}
-        </Link>
+        <PanelTitle className="flex-auto">{m.l4_stats_traffic()}</PanelTitle>
+        <PanelAction className="ml-0 max-w-full flex-wrap">
+          <RangeSelect value={range} ranges={ranges} onChange={setRange} />
+          <LinkButton {...workspaceLink(href)} variant="secondary" size="sm">
+            {m.scope_full_statistics()}
+          </LinkButton>
+        </PanelAction>
       </PanelHeader>
       <div className="divide-y divide-border">{children}</div>
     </Panel>

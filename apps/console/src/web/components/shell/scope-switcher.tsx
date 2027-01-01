@@ -1,12 +1,13 @@
 import { ArrowDown01Icon, ArrowUp01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 import { Button } from "@/components/arc/button/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/arc/popover/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/arc/tooltip/tooltip";
 import { SearchField } from "@/components/layout/search-field";
 import { Spinner } from "@/components/layout/spinner";
+import { LinkButton } from "@/components/link-button";
 import { Dot, type StatusTone } from "@/components/status-dot";
 import { m } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -254,9 +255,9 @@ export function ScopeSwitcher({
             {m.scope_no_matches()}
           </div>
         ) : null}
-        <Link
+        <LinkButton
           {...workspaceLink(back.href)}
-          className="flex min-h-9 items-center border-t px-2 text-sm font-medium text-primary-ink focus-ring pointer-coarse:min-h-11"
+          variant="secondary"
           onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
@@ -264,7 +265,7 @@ export function ScopeSwitcher({
           }}
         >
           {back.label}
-        </Link>
+        </LinkButton>
       </PopoverContent>
     </Popover>
   );

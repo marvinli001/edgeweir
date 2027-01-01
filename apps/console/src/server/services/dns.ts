@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { decodeNodeConfig } from "@edgeweir/config-compiler";
 import {
   type DnsBinding,
   type DnsBindingInput,
@@ -10,6 +11,7 @@ import {
   type DnsRevisionReason,
   dnsBindingInput,
   dnsProtection,
+  EXTENSIONS_CACHE_ONLY_FEATURE,
   forbiddenOriginRange,
   formatIp,
   parseIp,
@@ -465,7 +467,11 @@ export async function compileBindingPlan(
   relative(policy.domain, zone);
   const manual = policy.mode === "manual";
   const sites = await db
-    .selectDistinct({ id: schema.site.id, prefix: schema.site.cnamePrefix })
+    .selectDistinct({
+      id: schema.site.id,
+      prefix: schema.site.cnamePrefix,
+      enabled: schema.site.enabled,
+    })
     .from(schema.site)
     .innerJoin(schema.siteDomain, eq(schema.siteDomain.siteId, schema.site.id))
     // Disabled sites keep their records; nodes answer them with the disabled page.
@@ -537,11 +543,63 @@ export async function compileBindingPlan(
     for (const ip of ips) add(name, ip.includes(":") ? "AAAA" : "A", ip, line);
   };
   const receiptOf = new Map(receipts.map((r) => [r.nodeId, r]));
+  // No DNS grace for an edge that never applied the site's persistent constraint.
+  const served = sites.filter((s) => s.enabled).map((s) => s.id);
+  const guards = served.length
+    ? await db.select().from(schema.cacheGuard).where(inArray(schema.cacheGuard.siteId, served))
+    : [];
+  const protectedHashes = new Set<string>();
+  if (guards.length && receipts.length) {
+    const revisions = await db
+      .select({ hash: schema.configRevision.contentHash, ir: schema.configRevision.ir })
+      .from(schema.configRevision)
+      .where(
+        and(
+          eq(schema.configRevision.clusterId, clusterId),
+          inArray(
+            schema.configRevision.contentHash,
+            receipts.map((r) => r.appliedContentHash),
+          ),
+        ),
+      );
+    for (const row of revisions) {
+      const ir = decodeNodeConfig(row.ir);
+      if (
+        guards.every((g) => {
+          const site = ir.sites.find((s) => s.id === g.siteId);
+          if (!site) return false;
+          const wire = site.extensions.find((e) => e.id === "_cache_only");
+          return (
+            wire &&
+            JSON.parse(wire.configJson).records.some(
+              (r: { generation: string; header: string; member: string; id: string }) =>
+                r.generation === g.generation &&
+                r.header === g.header &&
+                r.member === g.member &&
+                r.id === g.extensionId,
+            )
+          );
+        })
+      )
+        protectedHashes.add(row.hash);
+    }
+  }
   // Once per node: every line and backup group of the binding asks again.
   const healthy = new Set(
     nodes
       .filter((node) => {
         if (node.status !== "active") return false;
+        if (guards.length) {
+          const applied = receiptOf.get(node.id);
+          if (
+            !node.supportedFeatures.includes(EXTENSIONS_CACHE_ONLY_FEATURE) ||
+            !applied?.revisionReceiptVerified ||
+            applied.state !== "applied" ||
+            !applied.dataPlaneHealthy ||
+            !protectedHashes.has(applied.appliedContentHash)
+          )
+            return false;
+        }
         if (manual) return true;
         const receipt = receiptOf.get(node.id),
           target = targets ? targetFor(node, targets) : undefined;

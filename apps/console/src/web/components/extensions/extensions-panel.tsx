@@ -39,6 +39,7 @@ import {
   PanelTitle,
 } from "@/components/layout/panel";
 import { Spinner } from "@/components/layout/spinner";
+import { ButtonAnchor } from "@/components/link-button";
 import { enterDelay } from "@/components/page";
 import { ItemMenu } from "@/components/row-menu";
 import { SafetyNote } from "@/components/safety-note";
@@ -90,7 +91,11 @@ function Names({
   if (list.length === 0) return <span className="text-muted-foreground">—</span>;
   return list.map((name) => (
     <Badge key={name} size="sm" tone="neutral" className="font-mono">
-      {capabilities && name === "early_hints" ? m.extensions_capability_early_hints() : name}
+      {capabilities && name === "cache_only"
+        ? m.extensions_capability_cache_only()
+        : capabilities && name === "early_hints"
+          ? m.extensions_capability_early_hints()
+          : name}
     </Badge>
   ));
 }
@@ -288,6 +293,11 @@ function InstallDialog({
             </Fact>
             <Fact label={m.extensions_capabilities()}>
               <Names list={manifest.capabilities} capabilities />
+              {manifest.cache_only && (
+                <code>
+                  {manifest.cache_only.header} {JSON.stringify(manifest.cache_only.member)}
+                </code>
+              )}
             </Fact>
             <Fact label={m.extensions_scope()}>
               {manifest.scope === "node" ? m.extensions_scope_node() : m.extensions_scope_site()}
@@ -646,14 +656,18 @@ function DetailBody({
         ) : null}
         {detail.manifest.homepage ? (
           <Fact label={m.extensions_homepage()}>
-            <a
+            <ButtonAnchor
+              variant="secondary"
+              size="sm"
               href={detail.manifest.homepage}
               target="_blank"
               rel="noreferrer noopener"
-              className="rounded-sm font-mono text-[13px] text-primary-ink underline-offset-4 outline-none focus-ring hover:underline"
+              className="max-w-full"
             >
-              {detail.manifest.homepage}
-            </a>
+              <span className="font-mono text-[13px] whitespace-normal">
+                {detail.manifest.homepage}
+              </span>
+            </ButtonAnchor>
           </Fact>
         ) : null}
         <Fact label={m.extensions_capabilities()}>

@@ -422,6 +422,13 @@ export interface SiteModel {
    * Extensions the site turns on with the site's configuration (JSON);
    * compiled only for extensions in CompileInput.extensions, in their order.
    */
+  cacheGuards?: {
+    id: string;
+    header: string;
+    member: string;
+    generation: string;
+    ready: boolean;
+  }[];
   extensions?: {
     id: string;
     configJson: string;

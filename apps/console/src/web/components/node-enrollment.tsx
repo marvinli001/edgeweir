@@ -7,7 +7,6 @@ import {
   urlHostScope,
 } from "@edgeweir/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import * as React from "react";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
@@ -174,13 +173,9 @@ export function NodeChannelCheckStatus({
       <Dot tone={CHECK_TONE[result]} small />
       {checkText(result, line)}
       {line && result !== "ok" ? (
-        <Link
-          to="/system"
-          className="font-medium text-foreground underline-offset-4 hover:underline"
-          data-testid="node-channel-fix"
-        >
+        <LinkButton to="/system" variant="secondary" size="sm" data-testid="node-channel-fix">
           {m.node_channel_line_fix()}
-        </Link>
+        </LinkButton>
       ) : null}
     </span>
   );
@@ -275,17 +270,21 @@ export function EnrollProgress({
             <>
               {m.enroll_step_enrolled()}
               {node ? (
-                <Link
+                <LinkButton
                   {...workspaceLink(
                     nodeHref(node.id, "overview", {
                       returnTo: `/clusters?cluster=${node.clusterId}`,
                     }),
                   )}
-                  className="font-medium underline-offset-4 hover:underline"
+                  variant="secondary"
+                  size="sm"
+                  className="max-w-full"
                   data-testid="enroll-node-link"
                 >
-                  {node.name}
-                </Link>
+                  <span className="truncate" title={node.name}>
+                    {node.name}
+                  </span>
+                </LinkButton>
               ) : null}
             </>
           ),
@@ -335,7 +334,7 @@ export function EnrollProgress({
                   className={
                     step.tone === "idle" && !step.pulse
                       ? "text-muted-foreground"
-                      : "flex items-center gap-1.5"
+                      : "flex min-w-0 flex-wrap items-center gap-1.5"
                   }
                 >
                   {step.label}

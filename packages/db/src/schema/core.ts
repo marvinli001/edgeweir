@@ -652,6 +652,24 @@ export const siteTag = pgTable(
   (t) => [primaryKey({ columns: [t.siteId, t.tagId] }), index("site_tag_tag_idx").on(t.tagId)],
 );
 
+export const cacheGuard = pgTable(
+  "cache_guard",
+  {
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => site.id, { onDelete: "cascade" }),
+    extensionId: text("extension_id").notNull(),
+    header: text("header").notNull(),
+    member: text("member").notNull(),
+    generation: text("generation").notNull(),
+    activation: text("activation").notNull().default(""),
+  },
+  (t) => [
+    primaryKey({ columns: [t.siteId, t.extensionId] }),
+    uniqueIndex("cache_guard_marker").on(t.siteId, t.header, t.member),
+  ],
+);
+
 export const siteDomain = pgTable(
   "site_domain",
   {
@@ -927,6 +945,7 @@ export const nodeMinuteStats = pgTable(
     wafRules: jsonb("waf_rules").$type<Record<string, number>>().notNull().default({}),
     /** Id of a rule with the log action → matched requests (bounded, heaviest first). */
     loggedRules: jsonb("logged_rules").$type<Record<string, number>>().notNull().default({}),
+    extCounters: jsonb("ext_counters").$type<Record<string, number>>().notNull().default({}),
     /** Requests access authentication refused (access-auth-v1). */
     authFailures: bigint("auth_failures", { mode: "number" }).notNull().default(0),
     ...statsDimensionColumns(),

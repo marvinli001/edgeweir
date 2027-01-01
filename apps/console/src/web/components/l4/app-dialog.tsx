@@ -10,7 +10,6 @@ import {
 import { Add01Icon, Cancel01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import * as React from "react";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
@@ -35,6 +34,7 @@ import {
 } from "@/components/layout/form";
 import { Panel, PanelContent, PanelHeader, PanelTitle } from "@/components/layout/panel";
 import { Spinner } from "@/components/layout/spinner";
+import { LinkButton } from "@/components/link-button";
 import { SafetyNote } from "@/components/safety-note";
 import { NumberField, SettingsGroup, SwitchField } from "@/components/site/fields";
 import { nextDraftKey } from "@/components/site/save-site";
@@ -797,15 +797,16 @@ function PoolsHint({
   if (!loaded) return null;
   if (pools.length === 0)
     return (
-      <SafetyNote className="flex flex-wrap items-center gap-x-2" data-testid="l4-app-pools-none">
+      <SafetyNote className="flex flex-wrap items-center gap-2" data-testid="l4-app-pools-none">
         <span>{m.l4_pools_none({ protocol: protocolLabel(protocol) })}</span>
-        <Link
+        <LinkButton
           to="/clusters"
           search={{ cluster: clusterId, tab: "ports" }}
-          className="text-foreground underline underline-offset-4"
+          variant="secondary"
+          size="sm"
         >
           {m.l4_pools_setup()}
-        </Link>
+        </LinkButton>
       </SafetyNote>
     );
   return (

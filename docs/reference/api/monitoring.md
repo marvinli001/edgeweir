@@ -907,6 +907,14 @@
 | `webhook` | `url` | string | 是 | `http` 或 `https` URL，≤4096 字符，不含用户名、密码与片段 |
 | `webhook` | `bearer` | string | 否 | ≤4096 字符；作为 Bearer 令牌发送 |
 | `email` | `to` | `array<string>` | 是 | 1–20 个电子邮件地址 |
+| `slack` | `url` | string | 是 | `hooks.slack.com` 或 `hooks.slack-gov.com` 的 HTTPS Incoming Webhook |
+| `discord` | `url` | string | 是 | `discord.com`、`canary.discord.com`、`ptb.discord.com` 或 `discordapp.com` 的 HTTPS 频道 Webhook |
+| `teams` | `url` | string | 是 | `*.api.powerplatform.com` 或 `*.logic.azure.com` 的 HTTPS Workflows 触发地址，含 `sig` |
+| `x` | `recipientId` | string | 是 | 1–19 位数字，私信接收者用户 ID |
+| `x` | `accessToken` | string | 是 | OAuth 2.0 用户访问令牌。X 各凭据均为 1–4096 个可打印 ASCII 字符，不含空格 |
+| `x` | `refreshToken` | string | 否 | 与 `clientId` 同时填写以自动刷新令牌 |
+| `x` | `clientId` | string | 否 | 与 `refreshToken` 同时填写 |
+| `x` | `clientSecret` | string | 否 | 机密客户端刷新令牌时用 |
 | `dingtalk` | `url` | string | 是 | 同 `webhook.url`，主机须为 `oapi.dingtalk.com` |
 | `dingtalk` | `secret` | string | 否 | ≤4096 字符；加签密钥 |
 | `wecom` | `url` | string | 是 | 同 `webhook.url`，主机须为 `qyapi.weixin.qq.com` |

@@ -10,6 +10,7 @@ import {
   type ExtensionSummary,
   extensionManifest,
   extensionRequiredFeatures,
+  MAX_EXTENSION_COUNTERS,
   maskExtensionConfig,
   type NodeExtensionState,
   nodeSupportsFeature,
@@ -32,7 +33,16 @@ import {
 } from "../lib/extension-package";
 import { lockListenerPorts } from "../lib/locks";
 import { assertNodeFeatures } from "../lib/node-features";
+import { isOnline } from "../lib/node-online";
 import { type Actor, recordAudit } from "./audit";
+import {
+  activation,
+  activeNodes,
+  bindGuard,
+  conflictsWithGuard,
+  guardsFor,
+  protection,
+} from "./cache-guards";
 import {
   nodeExtensionClusters,
   readNodeExtensionSettings,
@@ -279,7 +289,7 @@ function canonicalJson(value: Record<string, unknown>): string {
  */
 export async function loadExtensionInput(
   db: Executor,
-  sites: SiteModel[],
+  sites: Pick<SiteModel, "id" | "domains" | "extensions" | "cacheGuards">[],
   clusterId?: string,
 ): Promise<{ extensions: ExtensionModel[]; extensionsDisabled: boolean }> {
   const installed = await db
@@ -311,8 +321,37 @@ export async function loadExtensionInput(
     }
     rows.push(row);
   }
-  if (rows.length === 0) return { extensions: [], extensionsDisabled: false };
   const siteIds = sites.map((s) => s.id);
+  const guards = await guardsFor(db, siteIds);
+  if (guards.length) {
+    const nodes = clusterId ? (await activeNodes(db, clusterId)).map((r) => r.node.id) : [];
+    for (const site of sites) {
+      site.cacheGuards = guards
+        .filter((g) => g.siteId === site.id)
+        .map((g) => {
+          const row = rows.find((r) => r.extension.id === g.extensionId);
+          return {
+            id: g.extensionId,
+            header: g.header,
+            member: g.member,
+            generation: g.generation,
+            ready: !!(
+              clusterId &&
+              row?.extension.enabled &&
+              !disabled &&
+              g.activation ===
+                activation(
+                  clusterId,
+                  nodes,
+                  site.domains.map((d) => d.name),
+                  row.version.sha256,
+                )
+            ),
+          };
+        });
+    }
+  }
+  if (rows.length === 0) return { extensions: [], extensionsDisabled: disabled };
   const entries = siteIds.length
     ? await db
         .select()
@@ -325,6 +364,13 @@ export async function loadExtensionInput(
         )
     : [];
   const manifests = new Map(rows.map((row) => [row.extension.id, manifestOf(row.version)]));
+  const incompatible = new Set(
+    rows
+      .filter(
+        ({ extension, version }) => extension.enabled && conflictsWithGuard(manifestOf(version)),
+      )
+      .map(({ extension }) => extension.id),
+  );
   // Data items of the enabled entries whose extension takes data (version 1.1).
   const withData = entries.filter((entry) => manifests.get(entry.extensionId)?.data);
   const items = withData.length
@@ -365,6 +411,8 @@ export async function loadExtensionInput(
               .map(({ name, sha256, size }) => ({ name, sha256, size }))
           : [],
       }));
+    if (site.cacheGuards?.length && site.extensions.some((entry) => incompatible.has(entry.id)))
+      for (const guard of site.cacheGuards) guard.ready = false;
   }
   const extensions = rows.map(({ extension, version, key }): ExtensionModel => {
     const manifest = manifests.get(extension.id) ?? manifestOf(version);
@@ -642,6 +690,11 @@ async function activate(
   if (existing.activeVersion === version) return;
   const before = versions.find((v) => v.version === existing.activeVersion);
   const manifest = manifestOf(target);
+  if (
+    before &&
+    JSON.stringify(manifestOf(before).cache_only) !== JSON.stringify(manifest.cache_only)
+  )
+    fail("EXTENSION_SCOPE_CHANGE", "an installed extension cannot change its cache constraint");
   if (before && manifestOf(before).scope !== manifest.scope)
     fail("EXTENSION_SCOPE_CHANGE", "an installed extension cannot change scope");
   const nodeSettings =
@@ -665,6 +718,33 @@ async function activate(
     .select()
     .from(schema.siteExtension)
     .where(eq(schema.siteExtension.extensionId, existing.id));
+  if (before && manifestOf(before).data) {
+    const items = await tx
+      .select({
+        largest: sql<number>`max(${schema.siteExtensionData.size})`,
+        total: sql<number>`sum(${schema.siteExtensionData.size})`,
+        count: sql<number>`count(*)`,
+      })
+      .from(schema.siteExtensionData)
+      .where(eq(schema.siteExtensionData.extensionId, existing.id))
+      .groupBy(schema.siteExtensionData.siteId);
+    for (const item of items) {
+      if (!manifest.data)
+        fail("EXTENSION_DATA_NOT_SUPPORTED", "the installed extension still has site data");
+      const limits = manifest.data;
+      for (const [limit, size] of [
+        ["max_bytes", item.largest],
+        ["max_total_bytes", item.total],
+        ["max_items", item.count],
+      ] as const) {
+        if (Number(size) > limits[limit])
+          fail("EXTENSION_DATA_TOO_LARGE", "stored data exceeds the target manifest", {
+            limit,
+            max: limits[limit],
+          });
+      }
+    }
+  }
   for (const entry of sites) {
     await tx
       .update(schema.siteExtension)
@@ -858,6 +938,11 @@ export async function updateExtension(
       failureMode: input.failureMode ?? (row.failureMode as "open" | "closed"),
       config,
     };
+    if (!enabled)
+      await tx
+        .update(schema.cacheGuard)
+        .set({ activation: "" })
+        .where(eq(schema.cacheGuard.extensionId, row.id));
     await tx.update(schema.extension).set(changed).where(eq(schema.extension.id, row.id));
     const revisions = await publishUsing(tx, actor, clusters, "extension_updated", row.id);
     await recordAudit(tx, actor, {
@@ -928,6 +1013,10 @@ export async function uninstallExtension(db: Database, id: string, actor: Actor)
     const manifest = manifestOf(await activeVersion(tx, row));
     await assertFieldsKept(tx, id, manifest, null);
     const clusters = await clustersUsing(tx, id);
+    await tx
+      .update(schema.cacheGuard)
+      .set({ activation: "" })
+      .where(eq(schema.cacheGuard.extensionId, id));
     await tx.delete(schema.extension).where(eq(schema.extension.id, id));
     await refreshExtensionFields(tx);
     const revisions = await publishUsing(tx, actor, clusters, "extension_removed", id);
@@ -969,6 +1058,7 @@ export async function updateExtensionSettings(
         set: { value: { disabled: input.disabled } },
       });
     if (!input.disabled) await validateEnabledNodeExtensions(tx);
+    else await tx.update(schema.cacheGuard).set({ activation: "" });
     // Stable history can still reference an extension after its current binding is removed.
     const clusters = await tx.select({ id: schema.cluster.id }).from(schema.cluster);
     const published = await publishClusters(
@@ -1000,7 +1090,7 @@ export async function listSiteExtensions(
   db: Executor,
   siteId: string,
 ): Promise<SiteExtensionView[]> {
-  await requireSite(db, siteId);
+  const site = await requireSite(db, siteId);
   const rows = await db
     .select({ extension: schema.extension, version: schema.extensionVersion })
     .from(schema.extension)
@@ -1016,15 +1106,20 @@ export async function listSiteExtensions(
     .select()
     .from(schema.siteExtension)
     .where(eq(schema.siteExtension.siteId, siteId));
-  return rows
-    .filter(({ version }) => manifestOf(version).scope === "site")
-    .map(({ extension, version }) =>
-      siteView(
-        extension,
-        version,
-        entries.find((e) => e.extensionId === extension.id),
-      ),
-    );
+  return Promise.all(
+    rows
+      .filter(({ version }) => manifestOf(version).scope === "site")
+      .map(async ({ extension, version }) => ({
+        ...siteView(
+          extension,
+          version,
+          entries.find((e) => e.extensionId === extension.id),
+        ),
+        ...(manifestOf(version).cache_only
+          ? { protection: await protection(db, site, extension.id, version.sha256) }
+          : {}),
+      })),
+  );
 }
 
 function siteView(
@@ -1073,6 +1168,32 @@ async function requireSite(db: Executor, siteId: string) {
   return site;
 }
 
+/** Minute history survives uninstall and is independent of the current manifest. */
+export async function siteExtensionStats(
+  db: Database,
+  input: { siteId: string; id: string; range: "24h" | "7d" },
+  now = Date.now(),
+) {
+  await requireSite(db, input.siteId);
+  const end = Math.floor(now / 60_000) * 60_000;
+  const to = new Date(end).toISOString();
+  const from = new Date(end - (input.range === "7d" ? 7 : 1) * 86_400_000).toISOString();
+  const rows = await db.execute<{ key: string; total: string }>(sql`
+    select c.key, least(9007199254740991::numeric, sum(c.value::numeric)) as total
+    from ${schema.nodeMinuteStats} m
+    cross join lateral jsonb_each_text(m.ext_counters) c
+    where m.site_id = ${input.siteId}::uuid
+      and m.minute >= ${from}::timestamptz and m.minute < ${to}::timestamptz
+      and starts_with(c.key, ${`ext.${input.id}.`})
+    group by c.key order by c.key collate "C" limit ${MAX_EXTENSION_COUNTERS}
+  `);
+  return {
+    from,
+    to,
+    totals: Object.fromEntries(rows.rows.map(({ key, total }) => [key, Number(total)])),
+  };
+}
+
 export async function updateSiteExtension(
   db: Database,
   input: { siteId: string; id: string; enabled: boolean; config: Record<string, unknown> },
@@ -1101,13 +1222,21 @@ export async function updateSiteExtension(
       unmaskExtensionConfig(schemaOf(manifest, "site"), input.config, entry?.config ?? {}),
       !input.enabled,
     );
-    if (input.enabled && !entry?.enabled)
+    if (input.enabled && (!entry?.enabled || manifest.cache_only))
       await assertNodeFeatures(
         tx,
         [site.clusterId],
         extensionRequiredFeatures(manifest),
         "nodes without extension support",
       );
+    await bindGuard(
+      tx,
+      site,
+      manifest,
+      version.sha256,
+      input.enabled,
+      !!entry?.enabled && canonicalJson(entry.config) === canonicalJson(config),
+    );
     const [row] = await tx
       .insert(schema.siteExtension)
       .values({ siteId: site.id, extensionId: extension.id, enabled: input.enabled, config })
@@ -1126,7 +1255,10 @@ export async function updateSiteExtension(
         configChanged: JSON.stringify(config) !== JSON.stringify(entry?.config ?? null),
       },
     });
-    return siteView(extension, version, row);
+    const view = siteView(extension, version, row);
+    if (manifest.cache_only)
+      view.protection = await protection(tx, site, extension.id, version.sha256);
+    return view;
   });
 }
 
@@ -1262,15 +1394,25 @@ function nodeStates(
   extension: ExtensionRow,
   version: VersionRow,
   clusters: Set<string>,
-  nodes: (typeof schema.node.$inferSelect)[],
+  nodes: { node: typeof schema.node.$inferSelect; latest: boolean }[],
 ): NodeExtensionState[] {
   const features = extensionRequiredFeatures(manifestOf(version));
   return nodes
-    .filter((node) => clusters.has(node.clusterId) && node.status === "active")
-    .map((node) => {
+    .filter(({ node }) => clusters.has(node.clusterId) && node.status === "active")
+    .map(({ node, latest }) => {
       const reported = node.extensionStatus.find((s) => s.id === extension.id);
       const supported = features.every((f) => nodeSupportsFeature(node.supportedFeatures, f));
       const current = reported && reported.sha256 === version.sha256;
+      const details = reported?.details ?? {};
+      const sidecar = details.sidecar;
+      if (
+        typeof sidecar === "object" &&
+        sidecar &&
+        (!supported || !current || !latest || !isOnline(node.lastSeenAt) || !extension.enabled)
+      ) {
+        if ("receipts" in sidecar) delete sidecar.receipts;
+        if ("isolated" in sidecar) delete sidecar.isolated;
+      }
       return {
         nodeId: node.id,
         nodeName: node.name,
@@ -1280,7 +1422,7 @@ function nodeStates(
         message: reported?.message ?? "",
         faults: reported?.faults ?? 0,
         trips: reported?.trips ?? 0,
-        details: reported?.details ?? {},
+        details,
       };
     });
 }
@@ -1313,8 +1455,19 @@ async function summaries(
     .from(schema.siteExtension)
     .innerJoin(schema.site, eq(schema.site.id, schema.siteExtension.siteId))
     .where(eq(schema.siteExtension.enabled, true));
-  const nodes = await db.select().from(schema.node);
   const disabled = (await getExtensionSettings(db)).disabled;
+  const st = schema.nodeConfigStatus;
+  const rev = schema.configRevision;
+  // Recheck the heartbeat at read time: a publish may precede the next report.
+  const nodes = await db
+    .select({
+      node: schema.node,
+      latest: sql<boolean>`not ${disabled} and ${st.revisionReceiptVerified}
+        and ${st.appliedRevision} = (select max(${rev.revision}) from ${rev}
+          where ${rev.clusterId} = ${schema.node.clusterId})`,
+    })
+    .from(schema.node)
+    .leftJoin(st, eq(st.nodeId, schema.node.id));
   const results = [];
   for (const { extension, version } of rows) {
     const manifest = manifestOf(version);
@@ -1541,7 +1694,7 @@ export async function secretsForNode(
         )
           continue;
       }
-    } else if (!manifest.secret || !siteIds.has(row.id)) continue;
+    } else if (!row.enabled || disabled || !manifest.secret || !siteIds.has(row.id)) continue;
     const { current, previous } = openSecrets(masterKey, row.id, row.envelope);
     secrets.push({
       id: row.id,
@@ -1564,6 +1717,7 @@ export async function dataForNode(
   item: { extensionId: string; siteId: string; sha256: string },
   offset = 0,
 ): Promise<{ data: Uint8Array; total: number } | null> {
+  if ((await getExtensionSettings(db)).disabled) return null;
   const [row] = await db
     .select(chunkOf(schema.siteExtensionData.content, offset))
     .from(schema.siteExtensionData)
@@ -1575,12 +1729,15 @@ export async function dataForNode(
       ),
     )
     .innerJoin(schema.site, eq(schema.site.id, schema.siteExtensionData.siteId))
+    .innerJoin(schema.extension, eq(schema.extension.id, schema.siteExtensionData.extensionId))
     .where(
       and(
         eq(schema.siteExtensionData.siteId, item.siteId),
         eq(schema.siteExtensionData.extensionId, item.extensionId),
         eq(schema.siteExtensionData.sha256, item.sha256),
+        eq(schema.extension.enabled, true),
         eq(schema.siteExtension.enabled, true),
+        eq(schema.site.enabled, true),
         eq(schema.site.clusterId, clusterId),
       ),
     )

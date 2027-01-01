@@ -1,10 +1,12 @@
 import type { OverviewCard, Traffic } from "@edgeweir/contract";
+import { Add01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { MetricChart } from "@/components/analytics/metric-chart";
 import { MetricCard } from "@/components/analytics/panel";
 import { RequestRateCard } from "@/components/analytics/request-rate-card";
 import { FlowNumber } from "@/components/effects/number-flow";
+import { LinkButton } from "@/components/link-button";
 import { Meter } from "@/components/meter";
 import { QueryView } from "@/components/states";
 import { LiveDot } from "@/components/status-dot";
@@ -151,17 +153,19 @@ function NodesTile({ online, total }: { online: number; total: number }) {
               optimum={100}
               label={m.clusters_nodes_count({ online, total })}
             />
+            <LinkButton to="/clusters" size="sm" variant="secondary" className="self-start">
+              {m.clusters_title()}
+            </LinkButton>
           </>
         ) : (
-          <span className="text-muted-foreground">{m.nodes_empty_title()}</span>
+          <div className="flex flex-col items-start gap-3">
+            <span className="text-muted-foreground">{m.nodes_empty_title()}</span>
+            <LinkButton to="/clusters" search={{ enroll: true }} size="sm">
+              <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
+              {m.nav_add_node()}
+            </LinkButton>
+          </div>
         )}
-        <Link
-          to="/clusters"
-          search={total ? {} : { enroll: true }}
-          className="w-fit rounded-sm text-primary-ink focus-ring hover:underline"
-        >
-          {total ? m.clusters_title() : m.enroll_title()}
-        </Link>
       </div>
     </MetricCard>
   );

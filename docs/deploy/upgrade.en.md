@@ -2,6 +2,12 @@
 
 Console image versions and channels, version pinning, signature verification, upgrade steps per deployment, startup migrations, and node compatibility.
 
+## Clusters with site extensions
+
+Back up the database, master key and separate decryption material before upgrading. After the console upgrade, verify migrations 0096 and 0097 and check `cacheOnly: true` on `GET /api/v1/extensions/settings`. Upgrade nodes one at a time. Verify health, revision acknowledgements and actual support for `extensions-cache-only-v1` or `extensions-early-hints-v1` at every ingress before enabling a package that requires it.
+
+Check the signed package digest, publisher, scope and target architectures. The new manifest must accommodate all stored site data. Verify loaded digests per site using the [extension protocol](../reference/extensions.en.md). Pause expansion on offline nodes, old revisions or missing receipts. With a marked cold-cache request, verify a local 503 with `Cache-Control: no-store` and zero additional origin requests. Check normal navigation too.
+
 ## Versioning
 
 | Item | Rule |

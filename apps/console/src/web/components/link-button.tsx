@@ -1,5 +1,5 @@
 /*
- * A router link drawn as an Arc Button. Navigation stays an anchor (href, middle-click, open in a
+ * A link drawn as an Arc Button. Navigation stays an anchor (href, middle-click, open in a
  * new tab), so it borrows Button's styles instead of rendering a <button>; there is no press scale.
  */
 import { createLink } from "@tanstack/react-router";
@@ -8,7 +8,7 @@ import type { ButtonSize, ButtonVariant } from "@/components/arc/button/button";
 import styles from "@/components/arc/button/button.module.css";
 import { cn } from "@/lib/utils";
 
-function ButtonAnchor({
+export function ButtonAnchor({
   variant = "primary",
   size = "md",
   className,

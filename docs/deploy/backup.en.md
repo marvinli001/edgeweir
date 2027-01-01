@@ -2,6 +2,12 @@
 
 Backup and restore of the database, master key, ClickHouse, and node state; node resynchronization, restore acceptance, and restore drills.
 
+## Extension recovery checks
+
+Keep the full PostgreSQL snapshot including `cache_guard`, site bindings, data items, packages, trusted keys and revisions. Protect backups as sensitive data. Keep decryption keys and revocations separately. Restore on an isolated network and reconcile revocations, rotations and cache constraints introduced since the snapshot. Keep ingress isolated while protection or key validity is uncertain. Disregard historical heartbeats in the snapshot.
+
+Restore current signed packages, ciphertext and keys for authorized targets. Republish and wait for fresh healthy heartbeats. Verify the target revision, content hash and site receipts on each node. Check marked requests, ordinary traffic and rejection of revoked bindings before resuming scheduling.
+
 ## What to back up
 
 | Object | Location | Method | Constraint |
