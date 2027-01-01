@@ -1265,16 +1265,30 @@ update_template() {
   fi
 }
 
-check_key_downgrade() {
-  local result query
-  query="select exists (select from apikey where enabled and key like 'ip1:%' union all select from service_account_key where revoked_at is null and key_hash like 'ip1:%')"
+downgrade_query() {
   if [[ $(deploy_mode) == host ]]; then
-    db_parse "$(database_url)" || die "无法确认密钥来源限制，已停止回退。"
-    result=$(pg_client psql -XAtq -v ON_ERROR_STOP=1 -c "$query") || die "密钥来源检查失败，已停止回退。"
+    db_parse "$(database_url)" || return 1
+    pg_client psql -XAtq -v ON_ERROR_STOP=1 -c "$1"
   else
-    result=$(compose exec -T postgres psql -U edgeweir -d edgeweir -XAtq -v ON_ERROR_STOP=1 -c "$query") || die "密钥来源检查失败，已停止回退。"
+    compose exec -T postgres psql -U edgeweir -d edgeweir -XAtq -v ON_ERROR_STOP=1 -c "$1"
   fi
+}
+
+check_key_downgrade() {
+  local result
+  result=$(downgrade_query "select exists (select from apikey where enabled and key like 'ip1:%' union all select from service_account_key where revoked_at is null and key_hash like 'ip1:%')") || die "密钥来源检查失败，已停止回退。"
   [[ $result == f ]] || die "仍有受来源限制的密钥或无法确认限制状态，已停止回退。请保留兼容认证入口或先吊销相关密钥。"
+}
+
+check_address_downgrade() {
+  local result
+  result=$(downgrade_query "select exists (
+    select from node_ip where source = 'configured' group by node_id having max(level) > 2 or count(*) > 8
+    union all select from system_setting where key like 'cluster.addresses.%' and (value->>'maxBackupLevel')::int > 2
+    union all select from dns_binding, jsonb_array_elements(lines) as line,
+      jsonb_array_elements(line->'overrides') as target where jsonb_array_length(target->'addresses') > 8
+  )") || die "调度地址检查失败，已停止回退。"
+  [[ $result == f ]] || die "调度地址不兼容或无法确认，已停止回退。请将备用层级和集群上限降至 2 以内，每节点和每个 DNS 指定目标至多保留 8 个地址。"
 }
 
 cmd_update() {
@@ -1303,6 +1317,7 @@ cmd_update() {
         warn "这是回退：数据库迁移只向前执行，只有两个版本之间没有新增迁移时才能直接换回旧镜像。"
         confirm "继续？" n || die "已取消。"
         check_key_downgrade
+        check_address_downgrade
         ;;
       unknown) info "无法判断 ${version} 是否早于 ${current}：数据库迁移只向前执行，不要换回更早的版本。" ;;
     esac

@@ -82,6 +82,17 @@ describe("deploy.sh", () => {
     expect(check("f").status).toBe(0);
   });
 
+  it("refuses extended address settings and failed checks before downgrade", () => {
+    const check = (result: string) =>
+      run('deploy_mode(){ echo bundled; }; compose(){ echo "$RESULT"; }; check_address_downgrade', {
+        RESULT: result,
+      });
+    expect(check("t").status).not.toBe(0);
+    expect(check("").status).not.toBe(0);
+    expect(check("f").status).toBe(0);
+    expect(run("downgrade_query(){ return 1; }; check_address_downgrade").status).not.toBe(0);
+  });
+
   it("parses as bash", () => {
     execFileSync("bash", ["-n", script]);
   });
