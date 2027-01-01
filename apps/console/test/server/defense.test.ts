@@ -182,6 +182,21 @@ describe("defense channel", async () => {
     expect(event).toMatchObject({ count: 105, decision: "ban", receivedNodes: 3 });
     if (!event) throw new Error("no event");
     expect((await rpcError(admin.bans.delete({ id: event.id }))).code).toBe("BAN_NOT_FOUND");
+    await ctx.db
+      .update(schema.nodeConfigStatus)
+      .set({ appliedRevision: 2 })
+      .where(eq(schema.nodeConfigStatus.nodeId, first.id));
+    const mixed = await defenseSnapshot(ctx.db, first, [], p.since + 20);
+    expect(mixed.rules[0]?.configRevision).toBe(2n);
+    expect(mixed.rules[0]?.epoch).not.toBe(p.epoch);
+    await ctx.db.update(schema.nodeConfigStatus).set({ appliedRevision: 2 });
+    const settled = await defenseSnapshot(ctx.db, first, [], p.since + 25);
+    expect(settled.rules[0]?.epoch).not.toBe(mixed.rules[0]?.epoch);
+    expect((await admin.defense.get({ id })).events[0]).toMatchObject({
+      id: event.id,
+      expires: event.expires,
+      revoked: false,
+    });
     const [paused] = await Promise.allSettled([
       admin.defense.pause({ id, expectedRevision: p.revision, paused: true }),
       admin.defense.revoke({ id, eventId: event.id, owner: "defense" }),

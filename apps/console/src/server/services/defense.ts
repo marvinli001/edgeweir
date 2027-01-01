@@ -34,6 +34,11 @@ const conflict = (): never =>
   fail("DEFENSE_CONFLICT", "defense revision, domain or node capability changed");
 const cap = 32;
 
+// A rollout resets the counting window. Only a change of members or support
+// invalidates active decisions. The node expects a 64-character epoch.
+const epochPart = (value: unknown) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 32);
+
 async function membership(db: Executor, clusterId: string) {
   const nodes = await db
     .select({
@@ -56,10 +61,9 @@ async function membership(db: Executor, clusterId: string) {
     supported &&
     revision > 0 &&
     nodes.every((n) => n.verified && n.state === "applied" && n.revision === revision);
-  const epoch = createHash("sha256")
-    .update(JSON.stringify([clusterId, revision, ready, nodes.map((n) => n.id)]))
-    .digest("hex");
-  return { nodes, ready, supported, revision, epoch };
+  const members = epochPart([clusterId, supported, nodes.map((n) => n.id)]);
+  const epoch = members + epochPart([revision, ready]);
+  return { nodes, ready, supported, revision, members, epoch };
 }
 type Members = Awaited<ReturnType<typeof membership>>;
 
@@ -401,7 +405,7 @@ export async function defenseSnapshot(
         await tx.update(P).set({ paused: true }).where(eq(P.siteId, p.siteId));
         continue;
       }
-      if (p.epoch !== m.epoch) {
+      if (!p.epoch.startsWith(m.members)) {
         await withdraw(tx, p, now);
         await tx
           .insert(E)
@@ -422,6 +426,8 @@ export async function defenseSnapshot(
             cooldown: 0,
           })
           .onConflictDoNothing();
+      }
+      if (p.epoch !== m.epoch) {
         await tx
           .update(P)
           .set({ epoch: m.epoch, since: boundary(now) + 5, closed: end })
@@ -430,7 +436,8 @@ export async function defenseSnapshot(
         await settle(tx, p, m, end, now);
         await tx.update(P).set({ closed: end }).where(eq(P.siteId, p.siteId));
       }
-      if (!m.nodes.some((n) => n.id === node.id)) continue;
+      const member = m.nodes.find((n) => n.id === node.id);
+      if (!member) continue;
       rules.push({
         siteId: p.siteId,
         revision: p.revision,
@@ -440,7 +447,7 @@ export async function defenseSnapshot(
         path: s.path,
         prefix: s.prefix,
         methods: s.methods,
-        configRevision: BigInt(m.revision),
+        configRevision: BigInt(member.revision ?? 0),
       });
       const live = await tx
         .select()
