@@ -1,5 +1,8 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
+  "cb_multi": "按站点 ID 分批",
+  "cb_csv_sites": "站点 ID,域名（手动分组再加 ,组名）",
+  "cb_site_error": "第 {line} 行站点 ID 无效",
   "cb_title": "批量证书",
   "cb_site": "站点",
   "cb_mode": "分组",

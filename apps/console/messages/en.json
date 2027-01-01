@@ -1,5 +1,8 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
+  "cb_multi": "Multiple sites from CSV",
+  "cb_csv_sites": "Site ID,domain (add ,group for manual groups)",
+  "cb_site_error": "Invalid site ID on line {line}",
   "cb_title": "Certificate batches",
   "cb_site": "Site",
   "cb_mode": "Grouping",

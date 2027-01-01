@@ -1,4 +1,4 @@
-import { type BatchInput, siteCertificateIds } from "@edgeweir/contract";
+import { type BatchInput, type BatchPreview, siteCertificateIds } from "@edgeweir/contract";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/arc/button/button";
@@ -12,6 +12,7 @@ import { Spinner } from "@/components/layout/spinner";
 import { SafetyNote } from "@/components/safety-note";
 import { SwitchField } from "@/components/site/fields";
 import { certificateErrorText } from "@/lib/certificate-errors";
+import { certificateImport } from "@/lib/certificate-import";
 import { formatDateTime, m } from "@/lib/i18n";
 import { client, errorMessage, orpc } from "@/lib/orpc";
 import { randomUuid } from "@/lib/uuid";
@@ -20,6 +21,8 @@ const label = (code: string) =>
   (m as unknown as Record<string, () => string>)[`cb_${code.toLowerCase()}`]?.() ??
   certificateErrorText(code);
 export function CertificateBatches() {
+  const [multi, setMulti] = useState(false);
+  const [submitted, setSubmitted] = useState<Record<string, string>>({});
   const [fileTooLarge, setFileTooLarge] = useState(false);
   const [text, setText] = useState(""),
     [email, setEmail] = useState(""),
@@ -37,7 +40,7 @@ export function CertificateBatches() {
   const credentials = useQuery(orpc.dnsCredentials.list.queryOptions());
   const https = useQuery({
     ...orpc.https.get.queryOptions({ input: { id: siteId } }),
-    enabled: !!siteId,
+    enabled: !!siteId && !multi,
   });
   const certs = useQuery(orpc.certificates.list.queryOptions());
   const history = useQuery(orpc.certificateBatches.list.queryOptions({ input: {} }));
@@ -48,39 +51,38 @@ export function CertificateBatches() {
     meta: { background: true },
   });
   const account = accounts.data?.find((a) => a.id === accountId);
-  const items = text.split(/\r?\n/).flatMap((row, index) => {
-    if (!row.trim()) return [];
-    const parts = row.split(",").map((v) => v.trim().replace(/^"([^"]*)"$/, "$1"));
-    return [
-      {
-        line: index + 1,
-        name: parts.length > (grouping === "manual" ? 2 : 1) ? "" : (parts[0] ?? ""),
-        group: parts[1],
-      },
-    ];
-  });
-  const input = {
+  const parsed = certificateImport(text, siteId, multi, grouping === "manual");
+  const contact = account?.email ?? email;
+  const requests: BatchInput[] = [...parsed.sites].map(([target, items]) => ({
     items,
-    siteId,
+    siteId: target,
     grouping,
     bind,
-    replaceIds: bind ? replaceIds : [],
-    email: account?.email ?? email,
+    supervised: false,
+    replaceIds: bind && !multi ? replaceIds : [],
+    email: contact,
     accountId: account?.id,
     ca: account?.ca ?? undefined,
     keyType,
-    challenge: credential ? ("dns01" as const) : ("http01" as const),
+    challenge: credential ? "dns01" : "http01",
     dnsCredentialId: credential || undefined,
-  };
+  }));
   const preview = useMutation({
-    mutationFn: async (value: typeof input) => ({
-      input: value,
-      result: await client.certificateBatches.preview(value),
-      idempotencyKey: randomUuid(),
-    }),
+    mutationFn: async (inputs: BatchInput[]) => {
+      const plans: { input: BatchInput; result: BatchPreview; key: string }[] = [];
+      for (const input of inputs) {
+        plans.push({
+          input,
+          result: await client.certificateBatches.preview(input),
+          key: randomUuid(),
+        });
+      }
+      return { inputs, plans };
+    },
   });
   const current =
-    JSON.stringify(input) === JSON.stringify(preview.data?.input) ? preview.data : undefined;
+    JSON.stringify(requests) === JSON.stringify(preview.data?.inputs) ? preview.data : undefined;
+  const siteName = (id: string) => sites.data?.items.find((s) => s.id === id)?.name ?? id;
   const open = (id: string) => {
     setBatch(id);
     page(0);
@@ -94,23 +96,31 @@ export function CertificateBatches() {
   });
   const busy = action.isPending || preview.isPending;
   const error = action.error ?? preview.error ?? detail.error ?? history.error ?? sites.error;
-  const tooLarge = fileTooLarge || items.length > 500 || new Blob([text]).size > 131072;
+  const tooLarge = fileTooLarge || parsed.count > 500 || new Blob([text]).size > 131072;
   return (
     <Panel>
       <PanelHeader>
         <PanelTitle>{m.cb_title()}</PanelTitle>
       </PanelHeader>
       <PanelContent form="stacked">
-        <FormSelect
-          id="cb-site"
-          label={m.cb_site()}
-          value={siteId || null}
-          options={(sites.data?.items ?? []).map((s) => ({ value: s.id, label: s.name }))}
-          onChange={(v) => {
-            setSite(v);
-            setReplace([]);
-          }}
+        <SwitchField
+          id="cb-multi"
+          label={m.cb_multi()}
+          checked={multi}
+          onCheckedChange={setMulti}
         />
+        {!multi && (
+          <FormSelect
+            id="cb-site"
+            label={m.cb_site()}
+            value={siteId || null}
+            options={(sites.data?.items ?? []).map((s) => ({ value: s.id, label: s.name }))}
+            onChange={(v) => {
+              setSite(v);
+              setReplace([]);
+            }}
+          />
+        )}
         <FormSelect
           id="cb-account"
           label={m.cb_account_label()}
@@ -170,7 +180,7 @@ export function CertificateBatches() {
         />
         {grouping !== "perDomain" && <SafetyNote>{m.cb_disclose()}</SafetyNote>}
         <Field>
-          <FieldLabel htmlFor="cb-text">{m.cb_names()}</FieldLabel>
+          <FieldLabel htmlFor="cb-text">{multi ? m.cb_csv_sites() : m.cb_names()}</FieldLabel>
           <Textarea
             id="cb-text"
             rows={4}
@@ -194,10 +204,14 @@ export function CertificateBatches() {
               if (f.size <= 131072) setText(await f.text());
             }}
           />
+          {!!parsed.invalidSite && (
+            <FieldError>{m.cb_site_error({ line: parsed.invalidSite })}</FieldError>
+          )}
           {tooLarge && <FieldError>{m.cb_limit()}</FieldError>}
         </Field>
         <SwitchField id="cb-bind" label={m.cb_bind()} checked={bind} onCheckedChange={setBind} />
         {bind &&
+          !multi &&
           https.data &&
           siteCertificateIds(https.data).map((id) => (
             <label htmlFor={id} className="flex items-center gap-2" key={id}>
@@ -213,43 +227,70 @@ export function CertificateBatches() {
           ))}
         <Button
           className="self-start"
-          disabled={busy || !siteId || !input.email || !items.length || tooLarge}
-          onClick={() => preview.mutate(input)}
+          disabled={
+            busy ||
+            (!multi && !siteId) ||
+            !contact ||
+            !parsed.count ||
+            !!parsed.invalidSite ||
+            tooLarge
+          }
+          onClick={() => {
+            setSubmitted({});
+            preview.mutate(requests);
+          }}
         >
           {preview.isPending && <Spinner />}
           {m.cb_preview()}
         </Button>
         {current && !tooLarge && (
           <>
-            <strong>
-              {m.cb_summary({ orders: current.result.newOrders, slots: current.result.slots })}
-            </strong>
-            {!current.result.caaChecked && <SafetyNote>{m.cb_caa_unchecked()}</SafetyNote>}
-            <ul className="max-h-80 overflow-auto text-sm">
-              {current.result.groups.map((g) => (
-                <li key={g.lines.join()} className="py-2 wrap-anywhere">
-                  {g.lines.join(", ")} · {g.names.join(", ")} ·{" "}
-                  {g.reasons.map(label).join(", ") || label(g.action)}{" "}
-                  {g.retryAt && formatDateTime(g.retryAt)}
-                </li>
-              ))}
-            </ul>
+            {current.plans.map(({ input, result, key }) => (
+              <div key={key} className="min-w-0 wrap-anywhere">
+                <strong>
+                  {siteName(input.siteId)} ·{" "}
+                  {m.cb_summary({ orders: result.newOrders, slots: result.slots })}
+                </strong>
+                {submitted[key] && (
+                  <Button size="sm" onClick={() => open(submitted[key] as string)}>
+                    {m.cb_history()}
+                  </Button>
+                )}
+                {!result.caaChecked && <SafetyNote>{m.cb_caa_unchecked()}</SafetyNote>}
+                <ul className="max-h-80 overflow-auto text-sm">
+                  {result.groups.map((g) => (
+                    <li key={g.lines.join()} className="py-2 wrap-anywhere">
+                      {g.lines.join(", ")} · {g.names.join(", ")} ·{" "}
+                      {g.reasons.map(label).join(", ") || label(g.action)}{" "}
+                      {g.retryAt && formatDateTime(g.retryAt)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
             <Button
               disabled={
                 busy ||
-                current.result.groups.some(
-                  (g) => g.action === "blocked" && !g.reasons.includes("duplicate"),
+                current.plans.every((p) => submitted[p.key]) ||
+                current.plans.some((p) =>
+                  p.result.groups.some(
+                    (g) => g.action === "blocked" && !g.reasons.includes("duplicate"),
+                  ),
                 )
               }
               onClick={() =>
                 action.mutate(async () => {
-                  const row = await client.certificateBatches.create({
-                    ...current.input,
-                    revision: current.result.revision,
-                    idempotencyKey: current.idempotencyKey,
-                  });
-                  open(row.id);
-                  preview.reset();
+                  for (const plan of current.plans) {
+                    if (submitted[plan.key]) continue;
+                    const row = await client.certificateBatches.create({
+                      ...plan.input,
+                      revision: plan.result.revision,
+                      idempotencyKey: plan.key,
+                    });
+                    setSubmitted((previous) => ({ ...previous, [plan.key]: row.id }));
+                    open(row.id);
+                  }
+                  if (!multi) preview.reset();
                 })
               }
             >
@@ -265,11 +306,7 @@ export function CertificateBatches() {
           onChange={open}
           options={(history.data ?? []).map((r) => ({
             value: r.id,
-            label: [
-              sites.data?.items.find((s) => s.id === r.siteId)?.name,
-              formatDateTime(r.createdAt),
-              r.total,
-            ].join(" · "),
+            label: [siteName(r.siteId), formatDateTime(r.createdAt), r.total].join(" · "),
           }))}
         />
         {detail.isLoading && <Spinner />}
