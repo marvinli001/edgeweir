@@ -67,6 +67,7 @@ export function StreamPoliciesCard({ site }: { site: Site }) {
     !streamPolicies.safeParse(policies).success ||
     (rows.length > 0 && !streamRequest.safeParse(sample).success);
   const result = preview.data;
+  const matched = result?.matchedPolicy == null ? undefined : policies[result.matchedPolicy];
   const disabled =
     invalid ||
     !result ||
@@ -77,7 +78,11 @@ export function StreamPoliciesCard({ site }: { site: Site }) {
     setRows(next);
   };
   return (
-    <Panel className="animate-enter" style={{ animationDelay: "100ms" }}>
+    <Panel
+      data-testid="stream-policies"
+      className="animate-enter"
+      style={{ animationDelay: "100ms" }}
+    >
       <DraftForm
         dirty={dirty}
         pending={busy}
@@ -310,10 +315,20 @@ export function StreamPoliciesCard({ site }: { site: Site }) {
                 {preview.error ? (
                   <FieldError>{errorMessage(preview.error)}</FieldError>
                 ) : result && rows.length ? (
-                  <span role="status" className="text-sm">
-                    {result.matchedPolicy === null
-                      ? m.stream_miss()
-                      : m.stream_hit({ index: result.matchedPolicy + 1 })}
+                  <span role="status" className="min-w-0 text-sm wrap-anywhere">
+                    {matched && result.matchedPolicy !== null
+                      ? [
+                          m.stream_hit({ index: result.matchedPolicy + 1 }),
+                          matched.path ? m.stream_exact() : m.stream_prefix(),
+                          matched.path ?? matched.pathPrefix,
+                          m.stream_decision({
+                            request: matched.requestBuffering ? m.rules_on() : m.site_rule_off(),
+                            response: matched.responseBuffering ? m.rules_on() : m.site_rule_off(),
+                            cache: matched.bypassCache ? m.stream_bypass() : m.stream_cache_rules(),
+                            seconds: matched.idleTimeoutSeconds,
+                          }),
+                        ].join(" · ")
+                      : m.stream_miss()}
                   </span>
                 ) : null}
               </div>
