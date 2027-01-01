@@ -7,6 +7,7 @@ import {
   alertEventKind,
   alertKind,
   type SmtpInput,
+  siteCertificateIds,
 } from "@edgeweir/contract";
 import { schema } from "@edgeweir/db";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
@@ -454,19 +455,32 @@ interface Condition {
 /** The alert conditions that hold at `now`, keyed like alert_state (exported for tests). */
 export async function alertConditions(app: AppContext, policy: AlertPolicy, now: number) {
   const sites = await app.db
-    .selectDistinct({
+    .select({
       id: schema.site.id,
       name: schema.site.name,
       clusterId: schema.site.clusterId,
       certificateId: schema.site.certificateId,
+      additionalCertificateIds: sql<string[]>`array(
+        select certificate_id from ${schema.siteCertificate} where site_id = ${schema.site}.id
+      )`,
     })
     .from(schema.site)
-    .innerJoin(schema.siteDomain, eq(schema.siteDomain.siteId, schema.site.id))
-    .where(eq(schema.site.enabled, true));
+    .where(
+      and(
+        eq(schema.site.enabled, true),
+        inArray(
+          schema.site.id,
+          app.db.select({ id: schema.siteDomain.siteId }).from(schema.siteDomain),
+        ),
+      ),
+    );
   const nodes = await app.db.select().from(schema.node),
     receipts = await app.db.select().from(schema.nodeConfigStatus),
-    certificates = await app.db.select().from(schema.certificate),
     domains = await app.db.select().from(schema.siteDomain);
+  const expiringCertificates = await app.db
+    .select({ id: schema.certificate.id })
+    .from(schema.certificate)
+    .where(lte(schema.certificate.notAfter, new Date(now + policy.certificateHours * 3600000)));
   const health = await app.db.select().from(schema.originHealth);
   const origins = await app.db
     .select({ id: schema.origin.id, siteId: schema.originPool.siteId })
@@ -483,7 +497,7 @@ export async function alertConditions(app: AppContext, policy: AlertPolicy, now:
   const offlineSince = now - policy.nodeOfflineSeconds * 1000;
   // Lookup tables first: the checks below run for every site, node and origin.
   const receiptOf = new Map(receipts.map((r) => [r.nodeId, r]));
-  const certificateOf = new Map(certificates.map((c) => [c.id, c]));
+  const expiringIds = new Set(expiringCertificates.map((c) => c.id));
   const metricOf = new Map(traffic.rows.map((r) => [r.site_id, r]));
   const domainOf = new Map<string, string>();
   for (const d of domains) if (!domainOf.has(d.siteId)) domainOf.set(d.siteId, d.name);
@@ -534,9 +548,8 @@ export async function alertConditions(app: AppContext, policy: AlertPolicy, now:
     const add = (kind: AlertKind, resourceId: string) =>
       active.set(keyOf(kind, site.id, resourceId), { ...base, kind, resourceId });
     const members = membersOf.get(site.clusterId) ?? [];
-    const cert = site.certificateId ? certificateOf.get(site.certificateId) : undefined;
-    if (cert?.notAfter && cert.notAfter.getTime() <= now + policy.certificateHours * 3600000)
-      add("certificate_expiring", cert.id);
+    for (const id of siteCertificateIds(site))
+      if (expiringIds.has(id)) add("certificate_expiring", id);
     const originIds = (originsOf.get(site.id) ?? []).map((o) => o.id);
     // The alert holds while some member node has every origin of the site unavailable.
     if (originIds.length && members.some((n) => originIds.every((id) => down.has(`${n.id}|${id}`))))
