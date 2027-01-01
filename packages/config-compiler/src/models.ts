@@ -4,10 +4,10 @@ import type {
   CategoryPolicy,
   CHALLENGE_ALTERNATIVES,
   ChallengeProviderKind,
-  PUZZLE_KINDS,
-  StreamPolicy,
   L4Access,
   L4Bandwidth,
+  PUZZLE_KINDS,
+  StreamPolicy,
 } from "@edgeweir/contract";
 import type { CertificateRef, EdgeRule, HttpChallenge, TlsOptions } from "@edgeweir/proto";
 import type { Expression } from "@edgeweir/rule-engine";

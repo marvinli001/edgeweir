@@ -964,7 +964,8 @@ async function cloneOrigins(tx: Tx, source: SiteRow, cloneId: string, masterKey:
     .from(schema.origin)
     .where(eq(schema.origin.poolId, sourcePool.id))
     .orderBy(asc(schema.origin.createdAt), asc(schema.origin.id));
-  if (origins.some((o) => o.obs || o.obsSecretEnvelope)) fail("OBS_INVALID", "Cannot clone an OBS credential");
+  if (origins.some((o) => o.obs || o.obsSecretEnvelope))
+    fail("OBS_INVALID", "Cannot clone an OBS credential");
   // As creating a site: the allow list may have narrowed since the source's origins were saved.
   await assertOriginsAllowed(tx, origins);
   const base = Date.now();
