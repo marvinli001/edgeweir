@@ -688,7 +688,7 @@ curl -fsS -X PATCH -H "x-api-key: $EDGEWEIR_API_KEY" -H 'content-type: applicati
 
 `GET /sites/{id}/waf/catalog` · 读
 
-读取对应网站的目录。响应含 `catalogVersion`（`crs-4.29.0-v1`）、`crsVersion`（`4.29.0`）、`modSecurityVersion`（`3.0.19`）、`availableModes` 和 `categories`。版本描述目录要求。可用档位取全部活动节点的交集。无活动节点或任一节点缺少 `modsecurity-v1` 或 `waf-categories-crs-4.29.0-v1` 时为空。观察另需 `waf-observe-crs-4.29.0-v1`。
+读取对应网站的目录。响应含 `catalogVersion`（`crs-4.29.0-v1`）、`crsVersion`（`4.29.0`）、`modSecurityVersion`（`3.0.19`）、`availableModes` 和 `categories`。版本描述目录要求。可用档位取全部活动节点的交集。无活动节点或任一节点缺少 `modsecurity-v1` 或 `waf-categories-crs-4-29-0-v1` 时为空。观察另需 `waf-observe-crs-4-29-0-v1`。
 
 目录还返回网站 WAF 的 `updatedAt`。以相同网站设置下的全部继承为基准，`categoryDiff` 返回已保存覆盖的新增、移除、降级规则 ID 数组（`added`、`removed`、`downgraded`）。已保存的目录版本不匹配时返回 `null`。
 

@@ -688,7 +688,7 @@ Response: [Site CRS](#site-crs-object). Never saved: the defaults `mode` `off`, 
 
 `GET /sites/{id}/waf/catalog` · read
 
-Returns `catalogVersion` (`crs-4.29.0-v1`), `crsVersion` (`4.29.0`), `modSecurityVersion` (`3.0.19`), `availableModes` and `categories`. Versions identify catalog requirements. Modes are the intersection across active nodes. No active nodes or any node missing `modsecurity-v1` or `waf-categories-crs-4.29.0-v1` gives an empty list. Observe also requires `waf-observe-crs-4.29.0-v1`.
+Returns `catalogVersion` (`crs-4.29.0-v1`), `crsVersion` (`4.29.0`), `modSecurityVersion` (`3.0.19`), `availableModes` and `categories`. Versions identify catalog requirements. Modes are the intersection across active nodes. No active nodes or any node missing `modsecurity-v1` or `waf-categories-crs-4-29-0-v1` gives an empty list. Observe also requires `waf-observe-crs-4-29-0-v1`.
 
 The catalog includes the site's WAF `updatedAt`. `categoryDiff` compares saved coverage with full inheritance at the same site settings. It returns `added`, `removed` and `downgraded` ID arrays or `null` for an incompatible saved catalog.
 
